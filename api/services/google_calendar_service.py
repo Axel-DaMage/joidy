@@ -374,10 +374,11 @@ def get_cached_events(
     start: datetime | None = None,
     end: datetime | None = None,
     calendar_id: str | None = None,
+    user_id: int = 1,
 ) -> list[GoogleCalendarEvent]:
     """Read events from the local cache, ordered by start."""
     query = db.query(GoogleCalendarEvent).filter(
-        GoogleCalendarEvent.user_id == 1,
+        GoogleCalendarEvent.user_id == user_id,
         GoogleCalendarEvent.status != "cancelled",
     )
     if calendar_id:

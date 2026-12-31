@@ -38,6 +38,11 @@ class AgentAction(Base):
     STATUS_EXPIRED = "expired"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    # Owner of the action — pending confirmations and the audit trail are
+    # per-user so one account can never see/confirm/reject another's staged
+    # writes. Defaults to the bootstrap admin (1) like the other
+    # single-user-scoped tables (#2552).
+    user_id: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     tool: Mapped[str] = mapped_column(String(64), nullable=False)
     arguments: Mapped[dict] = mapped_column(JSON, default=dict)
     args_digest: Mapped[str] = mapped_column(String(32), default="")
@@ -54,6 +59,6 @@ class AgentAction(Base):
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     __table_args__ = (
-        Index("ix_agent_actions_status_created", "status", "created_at"),
-        Index("ix_agent_actions_tool_digest_pending", "tool", "args_digest", "status"),
+        Index("ix_agent_actions_user_status_created", "user_id", "status", "created_at"),
+        Index("ix_agent_actions_user_tool_digest_pending", "user_id", "tool", "args_digest", "status"),
     )

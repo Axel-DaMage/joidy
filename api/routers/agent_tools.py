@@ -64,7 +64,7 @@ def _check_tool_names(names: list[str]) -> None:
         raise HTTPException(status_code=422, detail=f"Unknown tools: {', '.join(sorted(unknown))}")
 
 
-@router.get("")
+@router.get("", dependencies=[Depends(get_current_user)])
 def list_tools(db: Session = Depends(get_db)) -> dict[str, Any]:
     """Registered tools + effective enabled/auto-confirm state."""
     cfg = agent_tools.get_tool_settings(db)
@@ -80,12 +80,12 @@ def list_tools(db: Session = Depends(get_db)) -> dict[str, Any]:
     }
 
 
-@router.get("/settings")
+@router.get("/settings", dependencies=[Depends(get_current_user)])
 def get_settings(db: Session = Depends(get_db)) -> dict[str, Any]:
     return agent_tools.get_tool_settings(db)
 
 
-@router.put("/settings")
+@router.put("/settings", dependencies=[Depends(get_current_user)])
 def put_settings(payload: ToolSettingsIn, db: Session = Depends(get_db)) -> dict[str, Any]:
     _check_tool_names(list(payload.enabled or {}) + list(payload.auto_confirm or []))
     return agent_tools.save_tool_settings(
@@ -100,8 +100,10 @@ def get_actions(
     status: str | None = None,
     limit: int = 50,
     db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Audit trail: pending confirmations + resolved write actions."""
+    """Audit trail: pending confirmations + resolved write actions, scoped to
+    the authenticated owner (#2552)."""
     if status and status not in {
         "pending",
         "executed",
@@ -110,7 +112,7 @@ def get_actions(
         "expired",
     }:
         raise HTTPException(status_code=422, detail=f"Invalid status '{status}'")
-    return {"actions": agent_tools.list_actions(db, status=status, limit=limit)}
+    return {"actions": agent_tools.list_actions(db, status=status, limit=limit, user_id=user_id)}
 
 
 @router.post("/actions/confirm")
@@ -125,7 +127,7 @@ def confirm_actions(
     agent staged in a turn ("create a goal AND schedule focus time" = one
     approval). Each result reports independently.
     """
-    return {"results": agent_tools.confirm_actions(db, payload.ids, actor=f"user:{user_id}")}
+    return {"results": agent_tools.confirm_actions(db, payload.ids, actor=f"user:{user_id}", user_id=user_id)}
 
 
 @router.post("/actions/{action_id}/reject")
@@ -134,7 +136,7 @@ def reject_action(
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
 ) -> dict[str, Any]:
-    row = agent_tools.reject_action(db, action_id, actor=f"user:{user_id}")
+    row = agent_tools.reject_action(db, action_id, actor=f"user:{user_id}", user_id=user_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Action not found")
     return {"action": row}
@@ -182,7 +184,7 @@ async def agent_chat(
 
     session = await asyncio.to_thread(_chat_preamble, db, user_id, req)
     context = await asyncio.to_thread(_gather_chat_context, db)
-    pending_before = {a["id"] for a in agent_tools.pending_actions(db)}
+    pending_before = {a["id"] for a in agent_tools.pending_actions(db, user_id=user_id)}
 
     async with http_client(timeout=90.0) as client:
         try:
@@ -237,7 +239,7 @@ async def agent_chat(
             {"error": True, "status": data.get("status") or "error", **(extra or {})},
         )
 
-    new_pending = [a for a in agent_tools.pending_actions(db) if a["id"] not in pending_before]
+    new_pending = [a for a in agent_tools.pending_actions(db, user_id=user_id) if a["id"] not in pending_before]
     return {
         **data,
         "session_id": session.id,

@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from typing import Annotated, Any
 
+import tool_registry
 from agent_loop import run_agent_loop
 from circuit_breaker import CircuitBreakerError, CircuitState, emb_circuit_breaker, llm_circuit_breaker
 from clients import aclose_clients, get_embedding_client, get_llm_client
@@ -1294,6 +1295,9 @@ class AgentRequest(BaseModel):
     # Optional per-request cap, clamped to the configured hard ceiling —
     # callers can only ever *lower* the bound.
     max_iterations: int | None = Field(default=None, ge=1, le=settings.agent_max_iterations)
+    # Resolved by the api caller from the requester's JWT — forwarded to the
+    # api agent-tools endpoints so staged actions stay owner-scoped (#2552).
+    user_id: int = Field(default=1, ge=1)
 
 
 @app.post("/agent")
@@ -1337,6 +1341,11 @@ async def agent(req: AgentRequest) -> dict[str, Any]:
             transcript,
             system_prompt=_build_chat_system_prompt(req.context, for_agent=True),
             max_iterations=iteration_cap,
+            # Bind the caller's user_id so every api tool callback stages and
+            # executes owner-scoped actions (#2552). Resolved through the
+            # module so tests can monkeypatch tool_registry.execute_tool
+            # (same seam agent_loop's default executor uses).
+            executor=lambda name, args: tool_registry.execute_tool(name, args, user_id=req.user_id),
         )
         status = "success" if result.terminated_by == "completed" else "degraded"
         return {

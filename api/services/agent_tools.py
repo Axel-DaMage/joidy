@@ -828,16 +828,17 @@ def _repo_parts(full_name: str) -> tuple[str, str]:
     return owner, repo
 
 
-def _run_executor(fn: Callable, db: Session, args: BaseModel) -> dict[str, Any]:
+def _run_executor(fn: Callable, db: Session, args: BaseModel, user_id: int) -> dict[str, Any]:
     """Run an executor; async router/service calls get a private event loop.
 
     Callers are always sync contexts (threadpool endpoint or
     ``asyncio.to_thread``), so ``asyncio.run`` cannot collide with a running
     loop. HTTPException / reconsent errors map to closed error payloads —
-    the write path must fail closed, never raise through.
+    the write path must fail closed, never raise through. ``user_id`` is the
+    requesting owner — integration executors act on that user's accounts.
     """
     try:
-        result = fn(db, args)
+        result = fn(db, args, user_id)
         if inspect.isawaitable(result):
 
             async def _resolve() -> Any:
@@ -871,7 +872,7 @@ def _result(value: Any) -> dict[str, Any]:
 # ── Read executors ─────────────────────────────────────────────────────────
 
 
-def _tool_search_notes(db: Session, args: SearchNotesArgs) -> dict[str, Any]:
+def _tool_search_notes(db: Session, args: SearchNotesArgs, user_id: int = 1) -> dict[str, Any]:
     pattern = f"%{_escape_like(args.query)}%"
     notes = (
         db.query(Note)
@@ -895,7 +896,7 @@ def _tool_search_notes(db: Session, args: SearchNotesArgs) -> dict[str, Any]:
     }
 
 
-def _tool_get_note(db: Session, args: GetNoteArgs) -> dict[str, Any]:
+def _tool_get_note(db: Session, args: GetNoteArgs, user_id: int = 1) -> dict[str, Any]:
     note = db.query(Note).filter(Note.id == args.note_id).first()
     if note is None:
         return {"error": "note not found", "note_id": args.note_id}
@@ -910,7 +911,7 @@ def _tool_get_note(db: Session, args: GetNoteArgs) -> dict[str, Any]:
     }
 
 
-async def _tool_semantic_search_notes(db: Session, args: SemanticSearchNotesArgs) -> dict[str, Any]:
+async def _tool_semantic_search_notes(db: Session, args: SemanticSearchNotesArgs, user_id: int = 1) -> dict[str, Any]:
     """Embed the query via ai-service and run the pgvector scan (#353)."""
     from config import settings
     from routers.notes import _semantic_search_db
@@ -929,7 +930,7 @@ async def _tool_semantic_search_notes(db: Session, args: SemanticSearchNotesArgs
     return _semantic_search_db(db, embedding, 0.3, args.limit)
 
 
-def _tool_list_goals(db: Session, args: ListGoalsArgs) -> dict[str, Any]:
+def _tool_list_goals(db: Session, args: ListGoalsArgs, user_id: int = 1) -> dict[str, Any]:
     goals = db.query(Goal).order_by(Goal.created_at.desc()).limit(_MAX_GOALS).all()
     return {
         "goals": [
@@ -946,7 +947,7 @@ def _tool_list_goals(db: Session, args: ListGoalsArgs) -> dict[str, Any]:
     }
 
 
-def _tool_get_goal_content(db: Session, args: GetGoalContentArgs) -> dict[str, Any]:
+def _tool_get_goal_content(db: Session, args: GetGoalContentArgs, user_id: int = 1) -> dict[str, Any]:
     from routers.goals import get_goal_content
 
     try:
@@ -955,7 +956,7 @@ def _tool_get_goal_content(db: Session, args: GetGoalContentArgs) -> dict[str, A
         return {"error": "goal not found", "goal_id": args.goal_id}
 
 
-def _tool_list_streaks(db: Session, args: ListStreaksArgs) -> dict[str, Any]:
+def _tool_list_streaks(db: Session, args: ListStreaksArgs, user_id: int = 1) -> dict[str, Any]:
     from routers.personal_streaks import _streak_to_dict
 
     streaks = db.query(PersonalStreak).order_by(PersonalStreak.id.asc()).limit(_MAX_LIST_LIMIT).all()
@@ -979,7 +980,7 @@ def _tool_list_streaks(db: Session, args: ListStreaksArgs) -> dict[str, Any]:
     return {"streaks": out, "count": len(out)}
 
 
-def _tool_list_calendar_tasks(db: Session, args: ListCalendarTasksArgs) -> dict[str, Any]:
+def _tool_list_calendar_tasks(db: Session, args: ListCalendarTasksArgs, user_id: int = 1) -> dict[str, Any]:
     from routers.calendar_tasks import _task_out
 
     query = db.query(CalendarTask).order_by(CalendarTask.date.asc().nulls_last(), CalendarTask.id.asc())
@@ -991,20 +992,20 @@ def _tool_list_calendar_tasks(db: Session, args: ListCalendarTasksArgs) -> dict[
     return {"tasks": [_jsonable(_task_out(t)) for t in tasks], "count": len(tasks)}
 
 
-async def _tool_github_list_repos(db: Session, args: GithubListReposArgs) -> dict[str, Any]:
+async def _tool_github_list_repos(db: Session, args: GithubListReposArgs, user_id: int = 1) -> dict[str, Any]:
     from routers.integrations.github import list_repos
 
     return _result(await list_repos(per_page=args.limit))
 
 
-async def _tool_github_list_issues(db: Session, args: GithubListIssuesArgs) -> dict[str, Any]:
+async def _tool_github_list_issues(db: Session, args: GithubListIssuesArgs, user_id: int = 1) -> dict[str, Any]:
     from routers.integrations.github import get_repo_issues
 
     owner, repo = _repo_parts(args.repo)
     return _result(await get_repo_issues(owner, repo, state=args.state, per_page=args.limit))
 
 
-async def _tool_github_activity(db: Session, args: GithubActivityArgs) -> dict[str, Any]:
+async def _tool_github_activity(db: Session, args: GithubActivityArgs, user_id: int = 1) -> dict[str, Any]:
     from services.github_activity import fetch_weekly_activity
 
     data = await fetch_weekly_activity()
@@ -1018,7 +1019,7 @@ async def _tool_github_activity(db: Session, args: GithubActivityArgs) -> dict[s
     }
 
 
-async def _tool_gmail_search(db: Session, args: GmailSearchArgs) -> dict[str, Any]:
+async def _tool_gmail_search(db: Session, args: GmailSearchArgs, user_id: int = 1) -> dict[str, Any]:
     from routers.integrations.gmail import list_gmail_messages
 
     return _result(
@@ -1027,15 +1028,15 @@ async def _tool_gmail_search(db: Session, args: GmailSearchArgs) -> dict[str, An
             max_results=args.max_results,
             account_id=args.account_id,
             db=db,
-            user=1,
+            user=user_id,
         )
     )
 
 
-def _tool_gcal_list_events(db: Session, args: GcalListEventsArgs) -> dict[str, Any]:
+def _tool_gcal_list_events(db: Session, args: GcalListEventsArgs, user_id: int = 1) -> dict[str, Any]:
     from services.google_calendar_service import get_cached_events
 
-    events = get_cached_events(db, start=args.start, end=args.end, calendar_id=args.calendar_id)
+    events = get_cached_events(db, start=args.start, end=args.end, calendar_id=args.calendar_id, user_id=user_id)
     events = events[: args.limit]
     return {
         "events": [
@@ -1055,7 +1056,7 @@ def _tool_gcal_list_events(db: Session, args: GcalListEventsArgs) -> dict[str, A
     }
 
 
-async def _tool_contacts_list(db: Session, args: ContactsListArgs) -> dict[str, Any]:
+async def _tool_contacts_list(db: Session, args: ContactsListArgs, user_id: int = 1) -> dict[str, Any]:
     from routers.integrations.contacts import list_contacts
 
     return _result(
@@ -1063,7 +1064,7 @@ async def _tool_contacts_list(db: Session, args: ContactsListArgs) -> dict[str, 
             q=args.query,
             page_size=args.limit,
             db=db,
-            user={"id": 1},
+            user={"id": user_id},
         )
     )
 
@@ -1072,7 +1073,7 @@ async def _tool_contacts_list(db: Session, args: ContactsListArgs) -> dict[str, 
 # Each returns a compact result dict; previews live in _PREVIEW_BUILDERS.
 
 
-def _tool_create_note(db: Session, args: CreateNoteArgs) -> dict[str, Any]:
+def _tool_create_note(db: Session, args: CreateNoteArgs, user_id: int = 1) -> dict[str, Any]:
     from services.note_service import create_note
 
     note, _gami = create_note(
@@ -1086,7 +1087,7 @@ def _tool_create_note(db: Session, args: CreateNoteArgs) -> dict[str, Any]:
     return {"note_id": note.id, "title": note.title}
 
 
-def _tool_update_note(db: Session, args: UpdateNoteArgs) -> dict[str, Any]:
+def _tool_update_note(db: Session, args: UpdateNoteArgs, user_id: int = 1) -> dict[str, Any]:
     from services.note_service import update_note
 
     note, _gami = update_note(
@@ -1101,7 +1102,7 @@ def _tool_update_note(db: Session, args: UpdateNoteArgs) -> dict[str, Any]:
     return {"note_id": note.id, "title": note.title, "updated": True}
 
 
-def _tool_create_goal(db: Session, args: CreateGoalArgs) -> dict[str, Any]:
+def _tool_create_goal(db: Session, args: CreateGoalArgs, user_id: int = 1) -> dict[str, Any]:
     from routers.goals import GoalCreate, create_goal
 
     result = create_goal(
@@ -1116,7 +1117,7 @@ def _tool_create_goal(db: Session, args: CreateGoalArgs) -> dict[str, Any]:
     return {"goal_id": result.get("id"), "title": result.get("title"), "state": result.get("state")}
 
 
-def _tool_update_goal(db: Session, args: UpdateGoalArgs) -> dict[str, Any]:
+def _tool_update_goal(db: Session, args: UpdateGoalArgs, user_id: int = 1) -> dict[str, Any]:
     from routers.goals import GoalUpdate, update_goal
 
     result = update_goal(
@@ -1132,7 +1133,7 @@ def _tool_update_goal(db: Session, args: UpdateGoalArgs) -> dict[str, Any]:
     return {"goal_id": result.get("id"), "title": result.get("title"), "updated": True}
 
 
-def _tool_set_goal_state(db: Session, args: SetGoalStateArgs) -> dict[str, Any]:
+def _tool_set_goal_state(db: Session, args: SetGoalStateArgs, user_id: int = 1) -> dict[str, Any]:
     from fastapi import BackgroundTasks
     from routers.goals import GoalUpdate, complete_goal, pause_goal, resume_goal, update_goal
 
@@ -1148,7 +1149,7 @@ def _tool_set_goal_state(db: Session, args: SetGoalStateArgs) -> dict[str, Any]:
     return {"goal_id": args.goal_id, "state": goal.get("state"), "action": args.action}
 
 
-def _tool_checkin_streak(db: Session, args: CheckinStreakArgs) -> dict[str, Any]:
+def _tool_checkin_streak(db: Session, args: CheckinStreakArgs, user_id: int = 1) -> dict[str, Any]:
     from routers.personal_streaks import CheckInData, checkin
 
     result = checkin(args.streak_id, CheckInData(note=args.note), db)
@@ -1159,7 +1160,7 @@ def _tool_checkin_streak(db: Session, args: CheckinStreakArgs) -> dict[str, Any]
     }
 
 
-def _tool_freeze_streak(db: Session, args: FreezeStreakArgs) -> dict[str, Any]:
+def _tool_freeze_streak(db: Session, args: FreezeStreakArgs, user_id: int = 1) -> dict[str, Any]:
     from routers.personal_streaks import use_freeze
 
     result = use_freeze(args.streak_id, db)
@@ -1170,7 +1171,7 @@ def _tool_freeze_streak(db: Session, args: FreezeStreakArgs) -> dict[str, Any]:
     }
 
 
-def _tool_create_calendar_task(db: Session, args: CreateCalendarTaskArgs) -> dict[str, Any]:
+def _tool_create_calendar_task(db: Session, args: CreateCalendarTaskArgs, user_id: int = 1) -> dict[str, Any]:
     from routers.calendar_tasks import CalendarTaskCreate, create_task
 
     result = create_task(
@@ -1188,7 +1189,7 @@ def _tool_create_calendar_task(db: Session, args: CreateCalendarTaskArgs) -> dic
     return _result(result)
 
 
-def _tool_complete_calendar_task(db: Session, args: CompleteCalendarTaskArgs) -> dict[str, Any]:
+def _tool_complete_calendar_task(db: Session, args: CompleteCalendarTaskArgs, user_id: int = 1) -> dict[str, Any]:
     from routers.calendar_tasks import _get_or_404, toggle_done
 
     task = _get_or_404(db, args.task_id)
@@ -1201,7 +1202,7 @@ def _tool_complete_calendar_task(db: Session, args: CompleteCalendarTaskArgs) ->
     return _result(result)
 
 
-async def _tool_github_create_issue(db: Session, args: GithubCreateIssueArgs) -> dict[str, Any]:
+async def _tool_github_create_issue(db: Session, args: GithubCreateIssueArgs, user_id: int = 1) -> dict[str, Any]:
     from routers.integrations.github import CreateIssueRequest, create_issue
 
     owner, repo = _repo_parts(args.repo)
@@ -1214,21 +1215,21 @@ async def _tool_github_create_issue(db: Session, args: GithubCreateIssueArgs) ->
     )
 
 
-async def _tool_github_comment_issue(db: Session, args: GithubCommentIssueArgs) -> dict[str, Any]:
+async def _tool_github_comment_issue(db: Session, args: GithubCommentIssueArgs, user_id: int = 1) -> dict[str, Any]:
     from routers.integrations.github import CreateCommentRequest, add_comment
 
     owner, repo = _repo_parts(args.repo)
     return _result(await add_comment(owner, repo, args.issue_number, CreateCommentRequest(body=args.body)))
 
 
-async def _tool_github_close_issue(db: Session, args: GithubCloseIssueArgs) -> dict[str, Any]:
+async def _tool_github_close_issue(db: Session, args: GithubCloseIssueArgs, user_id: int = 1) -> dict[str, Any]:
     from routers.integrations.github import close_issue
 
     owner, repo = _repo_parts(args.repo)
     return _result(await close_issue(owner, repo, args.issue_number))
 
 
-async def _tool_gmail_send(db: Session, args: GmailSendArgs) -> dict[str, Any]:
+async def _tool_gmail_send(db: Session, args: GmailSendArgs, user_id: int = 1) -> dict[str, Any]:
     from routers.integrations.gmail import GmailSendIn, send_gmail_message
 
     return _result(
@@ -1236,18 +1237,18 @@ async def _tool_gmail_send(db: Session, args: GmailSendArgs) -> dict[str, Any]:
             GmailSendIn(to=args.to, subject=args.subject, body=args.body, cc=args.cc),
             account_id=args.account_id,
             db=db,
-            user=1,
+            user=user_id,
         )
     )
 
 
-async def _tool_gmail_archive(db: Session, args: GmailArchiveArgs) -> dict[str, Any]:
+async def _tool_gmail_archive(db: Session, args: GmailArchiveArgs, user_id: int = 1) -> dict[str, Any]:
     from routers.integrations.gmail import archive_gmail_message
 
-    return _result(await archive_gmail_message(args.message_id, account_id=args.account_id, db=db, user=1))
+    return _result(await archive_gmail_message(args.message_id, account_id=args.account_id, db=db, user=user_id))
 
 
-async def _tool_gcal_create_event(db: Session, args: GcalCreateEventArgs) -> dict[str, Any]:
+async def _tool_gcal_create_event(db: Session, args: GcalCreateEventArgs, user_id: int = 1) -> dict[str, Any]:
     from routers.integrations.google import GoogleEventWriteIn, google_calendar_create_event
 
     def _point(value: str) -> dict[str, str]:
@@ -1265,12 +1266,12 @@ async def _tool_gcal_create_event(db: Session, args: GcalCreateEventArgs) -> dic
                 calendar_id=args.calendar_id,
             ),
             db=db,
-            user={"id": 1},
+            user={"id": user_id},
         )
     )
 
 
-async def _tool_gcal_update_event(db: Session, args: GcalUpdateEventArgs) -> dict[str, Any]:
+async def _tool_gcal_update_event(db: Session, args: GcalUpdateEventArgs, user_id: int = 1) -> dict[str, Any]:
     from routers.integrations.google import GoogleEventPatchIn, google_calendar_update_event
 
     patch: dict[str, Any] = {}
@@ -1290,16 +1291,18 @@ async def _tool_gcal_update_event(db: Session, args: GcalUpdateEventArgs) -> dic
             GoogleEventPatchIn(**patch),
             calendar_id=args.calendar_id,
             db=db,
-            user={"id": 1},
+            user={"id": user_id},
         )
     )
 
 
-async def _tool_gcal_delete_event(db: Session, args: GcalDeleteEventArgs) -> dict[str, Any]:
+async def _tool_gcal_delete_event(db: Session, args: GcalDeleteEventArgs, user_id: int = 1) -> dict[str, Any]:
     from routers.integrations.google import google_calendar_delete_event
 
     return _result(
-        await google_calendar_delete_event(args.google_event_id, calendar_id=args.calendar_id, db=db, user={"id": 1})
+        await google_calendar_delete_event(
+            args.google_event_id, calendar_id=args.calendar_id, db=db, user={"id": user_id}
+        )
     )
 
 
@@ -1319,25 +1322,25 @@ def _contact_write_in(args: ContactWriteArgs) -> Any:
     )
 
 
-async def _tool_contacts_create(db: Session, args: ContactsCreateArgs) -> dict[str, Any]:
+async def _tool_contacts_create(db: Session, args: ContactsCreateArgs, user_id: int = 1) -> dict[str, Any]:
     from routers.integrations.contacts import create_contact
 
-    return _result(await create_contact(_contact_write_in(args), db=db, user={"id": 1}))
+    return _result(await create_contact(_contact_write_in(args), db=db, user={"id": user_id}))
 
 
-async def _tool_contacts_update(db: Session, args: ContactsUpdateArgs) -> dict[str, Any]:
+async def _tool_contacts_update(db: Session, args: ContactsUpdateArgs, user_id: int = 1) -> dict[str, Any]:
     from routers.integrations.contacts import update_contact
 
-    return _result(await update_contact(args.resource_name, _contact_write_in(args), db=db, user={"id": 1}))
+    return _result(await update_contact(args.resource_name, _contact_write_in(args), db=db, user={"id": user_id}))
 
 
-async def _tool_contacts_delete(db: Session, args: ContactsDeleteArgs) -> dict[str, Any]:
+async def _tool_contacts_delete(db: Session, args: ContactsDeleteArgs, user_id: int = 1) -> dict[str, Any]:
     from routers.integrations.contacts import delete_contact
 
-    return _result(await delete_contact(args.resource_name, db=db, user={"id": 1}))
+    return _result(await delete_contact(args.resource_name, db=db, user={"id": user_id}))
 
 
-ToolExecutor = Callable[[Session, Any], dict[str, Any]]
+ToolExecutor = Callable[[Session, Any, int], dict[str, Any]]
 
 _TOOL_EXECUTORS: dict[str, Callable[..., Any]] = {
     "search_notes": _tool_search_notes,
@@ -1598,23 +1601,33 @@ def _expire_stale_pending(db: Session) -> None:
     db.commit()
 
 
-def list_actions(db: Session, status: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+def list_actions(db: Session, status: str | None = None, limit: int = 50, user_id: int = 1) -> list[dict[str, Any]]:
+    """Audit listing scoped to the owner — other users' actions never leak."""
     _expire_stale_pending(db)
-    query = db.query(AgentAction).order_by(AgentAction.created_at.desc(), AgentAction.id.desc())
+    query = (
+        db.query(AgentAction)
+        .filter(AgentAction.user_id == user_id)
+        .order_by(AgentAction.created_at.desc(), AgentAction.id.desc())
+    )
     if status:
         query = query.filter(AgentAction.status == status)
     return [serialize_action(r) for r in query.limit(max(1, min(limit, 200))).all()]
 
 
-def pending_actions(db: Session) -> list[dict[str, Any]]:
-    return list_actions(db, status=AgentAction.STATUS_PENDING)
+def pending_actions(db: Session, user_id: int = 1) -> list[dict[str, Any]]:
+    return list_actions(db, status=AgentAction.STATUS_PENDING, user_id=user_id)
 
 
-def _find_pending_duplicate(db: Session, tool: str, digest: str) -> AgentAction | None:
-    """Same tool + same args already awaiting confirmation → reuse its row."""
+def _find_pending_duplicate(db: Session, tool: str, digest: str, user_id: int) -> AgentAction | None:
+    """Same tool + same args already awaiting confirmation → reuse its row.
+
+    Dedupe is per-user: identical calls from different accounts stage
+    independent confirmations (#2552).
+    """
     return (
         db.query(AgentAction)
         .filter(
+            AgentAction.user_id == user_id,
             AgentAction.tool == tool,
             AgentAction.args_digest == digest,
             AgentAction.status == AgentAction.STATUS_PENDING,
@@ -1624,15 +1637,20 @@ def _find_pending_duplicate(db: Session, tool: str, digest: str) -> AgentAction 
     )
 
 
-def _enforce_pending_cap(db: Session) -> None:
+def _enforce_pending_cap(db: Session, user_id: int) -> None:
     """Expire the oldest pending rows once the confirmation queue is full.
 
     Called before a new pending row is inserted, so the queue stays under
-    ``_MAX_PENDING_ACTIONS`` — newest pending always wins.
+    ``_MAX_PENDING_ACTIONS`` — newest pending always wins. The cap applies
+    per user (#2552): a runaway turn on one account cannot evict another
+    account's pending confirmations.
     """
     stale = (
         db.query(AgentAction)
-        .filter(AgentAction.status == AgentAction.STATUS_PENDING)
+        .filter(
+            AgentAction.user_id == user_id,
+            AgentAction.status == AgentAction.STATUS_PENDING,
+        )
         .order_by(AgentAction.created_at.desc(), AgentAction.id.desc())
         .offset(_MAX_PENDING_ACTIONS - 1)
         .all()
@@ -1647,14 +1665,17 @@ def _enforce_pending_cap(db: Session) -> None:
     db.commit()
 
 
-def _create_pending(db: Session, name: str, parsed_args: BaseModel, preview: dict[str, Any]) -> AgentAction:
+def _create_pending(
+    db: Session, name: str, parsed_args: BaseModel, preview: dict[str, Any], user_id: int
+) -> AgentAction:
     raw_args = _jsonable(parsed_args)
     digest = args_digest(raw_args)
-    existing = _find_pending_duplicate(db, name, digest)
+    existing = _find_pending_duplicate(db, name, digest, user_id)
     if existing is not None:
         return existing
-    _enforce_pending_cap(db)
+    _enforce_pending_cap(db, user_id)
     row = AgentAction(
+        user_id=user_id,
         tool=name,
         arguments=raw_args,
         args_digest=digest,
@@ -1674,8 +1695,8 @@ def _summarize(result: dict[str, Any]) -> str:
     return text[:_RESULT_SUMMARY_CHARS]
 
 
-def _execute_write(db: Session, name: str, parsed_args: BaseModel) -> dict[str, Any]:
-    return _run_executor(_TOOL_EXECUTORS[name], db, parsed_args)
+def _execute_write(db: Session, name: str, parsed_args: BaseModel, user_id: int) -> dict[str, Any]:
+    return _run_executor(_TOOL_EXECUTORS[name], db, parsed_args, user_id)
 
 
 def confirm_actions(
@@ -1683,6 +1704,7 @@ def confirm_actions(
     action_ids: list[int],
     *,
     actor: str = "user",
+    user_id: int = 1,
 ) -> list[dict[str, Any]]:
     """Execute pending actions in id order — one user confirmation can batch
     several writes ("create goal + schedule focus time" = one approval).
@@ -1692,7 +1714,9 @@ def confirm_actions(
     """
     results: list[dict[str, Any]] = []
     for action_id in action_ids:
-        row = db.query(AgentAction).filter(AgentAction.id == action_id).first()
+        # Owner filter: a foreign user's action id reports not_found — the
+        # id itself does not leak the row's existence (#2552).
+        row = db.query(AgentAction).filter(AgentAction.id == action_id, AgentAction.user_id == user_id).first()
         if row is None:
             results.append({"id": action_id, "status": "error", "error": "not_found"})
             continue
@@ -1703,13 +1727,16 @@ def confirm_actions(
         # Atomic claim: the conditional UPDATE is the real gate — two
         # concurrent confirms cannot both observe ``pending``. The loser
         # matches 0 rows and reports already_resolved instead of
-        # double-executing the write (e.g. gmail_send twice).
+        # double-executing the write (e.g. gmail_send twice). ``user_id`` is
+        # in the WHERE as defense-in-depth: the claim can never touch a
+        # foreign owner's row (#2552).
         claimed = cast(
             CursorResult,
             db.execute(
                 update(AgentAction)
                 .where(
                     AgentAction.id == action_id,
+                    AgentAction.user_id == user_id,
                     AgentAction.status == AgentAction.STATUS_PENDING,
                 )
                 .values(status=AgentAction.STATUS_EXECUTING)
@@ -1765,7 +1792,9 @@ def confirm_actions(
 
         row.actor = actor
         try:
-            result = _execute_write(db, name, parsed)
+            # Execute as the row's owner so integration tools act on the
+            # account that staged the action.
+            result = _execute_write(db, name, parsed, row.user_id)
         except Exception:  # noqa: BLE001 — a claimed row must never dangle in ``executing``
             logger.exception("[agent-tools] write executor for %s failed", name)
             db.rollback()
@@ -1791,8 +1820,10 @@ def confirm_actions(
     return results
 
 
-def reject_action(db: Session, action_id: int, *, actor: str = "user") -> dict[str, Any] | None:
-    row = db.query(AgentAction).filter(AgentAction.id == action_id).first()
+def reject_action(db: Session, action_id: int, *, actor: str = "user", user_id: int = 1) -> dict[str, Any] | None:
+    """Reject a pending action — owner-scoped so a user cannot reject (or even
+    observe) another account's staged write (#2552)."""
+    row = db.query(AgentAction).filter(AgentAction.id == action_id, AgentAction.user_id == user_id).first()
     if row is None:
         return None
     if row.status == AgentAction.STATUS_PENDING:
@@ -1806,12 +1837,14 @@ def reject_action(db: Session, action_id: int, *, actor: str = "user") -> dict[s
 # ── Entry point (internal endpoint) ────────────────────────────────────────
 
 
-def execute_tool(db: Session, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+def execute_tool(db: Session, name: str, arguments: dict[str, Any], user_id: int = 1) -> dict[str, Any]:
     """Validate arguments and run a registered tool.
 
     Read tools execute immediately. Write tools dry-run into a pending
     ``AgentAction`` (or execute directly when allowlisted via
-    ``auto_confirm``).
+    ``auto_confirm``). ``user_id`` scopes the staged action and every
+    owner-aware executor to the requesting user — it is asserted by the
+    trusted internal caller, never taken from model arguments (#2552).
 
     Raises ``KeyError`` for an unregistered name (router → 404) and
     ``pydantic.ValidationError`` for bad arguments (router → 422) so the
@@ -1824,12 +1857,13 @@ def execute_tool(db: Session, name: str, arguments: dict[str, Any]) -> dict[str,
         return {"status": "error", "error": "tool disabled by settings", "tool": name, "code": 403}
 
     if spec["kind"] == "read":
-        return _run_executor(_TOOL_EXECUTORS[name], db, parsed_args)
+        return _run_executor(_TOOL_EXECUTORS[name], db, parsed_args, user_id)
 
     # Write path — auto-confirm allowlist executes directly (still audited).
     if is_auto_confirmed(db, name):
-        result = _execute_write(db, name, parsed_args)
+        result = _execute_write(db, name, parsed_args, user_id)
         row = AgentAction(
+            user_id=user_id,
             tool=name,
             arguments=_jsonable(parsed_args),
             args_digest=args_digest(_jsonable(parsed_args)),
@@ -1856,7 +1890,7 @@ def execute_tool(db: Session, name: str, arguments: dict[str, Any]) -> dict[str,
         preview = _PREVIEW_BUILDERS[name](db, parsed_args)
     except HTTPException as exc:
         return {"status": "error", "error": str(exc.detail), "code": exc.status_code, "tool": name}
-    row = _create_pending(db, name, parsed_args, preview)
+    row = _create_pending(db, name, parsed_args, preview, user_id)
     return {
         "status": "pending_confirmation",
         "action_id": row.id,

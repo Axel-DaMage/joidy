@@ -33,6 +33,10 @@ class ToolExecuteIn(BaseModel):
     # Bound the opaque arguments envelope: tool args are small by design and
     # key-count is the cheapest sanity bound on an untyped dict.
     arguments: dict[str, Any] = Field(default_factory=dict, max_length=512)
+    # Asserted by the trusted internal caller (ai-service), which resolves it
+    # from the requesting user's JWT — never taken from model-produced
+    # arguments (#2552).
+    user_id: int = Field(default=1, ge=1)
 
 
 def _require_internal_auth(
@@ -82,7 +86,7 @@ def execute_agent_tool(
     if tool_name not in agent_tools.TOOL_SPECS:
         raise HTTPException(status_code=404, detail=f"Unknown tool '{tool_name}'")
     try:
-        result = agent_tools.execute_tool(db, tool_name, payload.arguments)
+        result = agent_tools.execute_tool(db, tool_name, payload.arguments, user_id=payload.user_id)
     except ValidationError as exc:
         raise HTTPException(status_code=422, detail=exc.errors(include_url=False)) from exc
     return {"status": "ok", "tool": tool_name, "result": result}

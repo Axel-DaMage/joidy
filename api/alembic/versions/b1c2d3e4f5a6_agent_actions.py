@@ -29,6 +29,9 @@ def upgrade() -> None:
     op.create_table(
         "agent_actions",
         sa.Column("id", sa.Integer(), nullable=False),
+        # Owner of the action — backfills to the bootstrap admin (1) like the
+        # other single-user tables so existing rows stay valid (#2552).
+        sa.Column("user_id", sa.Integer(), server_default=sa.text("1"), nullable=False),
         sa.Column("tool", sa.String(length=64), nullable=False),
         sa.Column("arguments", sa.JSON(), nullable=True),
         sa.Column("args_digest", sa.String(length=32), nullable=True),
@@ -43,17 +46,17 @@ def upgrade() -> None:
         sa.Column("resolved_at", sa.DateTime(), nullable=True),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index("ix_agent_actions_status_created", "agent_actions", ["status", "created_at"])
+    op.create_index("ix_agent_actions_user_status_created", "agent_actions", ["user_id", "status", "created_at"])
     op.create_index(
-        "ix_agent_actions_tool_digest_pending",
+        "ix_agent_actions_user_tool_digest_pending",
         "agent_actions",
-        ["tool", "args_digest", "status"],
+        ["user_id", "tool", "args_digest", "status"],
     )
     op.create_index("ix_agent_actions_id", "agent_actions", ["id"])
 
 
 def downgrade() -> None:
     op.drop_index("ix_agent_actions_id", table_name="agent_actions")
-    op.drop_index("ix_agent_actions_tool_digest_pending", table_name="agent_actions")
-    op.drop_index("ix_agent_actions_status_created", table_name="agent_actions")
+    op.drop_index("ix_agent_actions_user_tool_digest_pending", table_name="agent_actions")
+    op.drop_index("ix_agent_actions_user_status_created", table_name="agent_actions")
     op.drop_table("agent_actions")

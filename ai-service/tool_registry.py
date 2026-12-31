@@ -595,17 +595,19 @@ def _api_tools_url(name: str) -> str:
     return f"{base.rstrip('/')}/internal/agent-tools/{safe_name}"
 
 
-async def execute_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+async def execute_tool(name: str, arguments: dict[str, Any], user_id: int = 1) -> dict[str, Any]:
     """Run a registered tool by POSTing its arguments to the api (#2549).
 
     This is the *only* data path agent tool calls take: no direct DB or vault
-    access exists in this service for agent work.
+    access exists in this service for agent work. ``user_id`` is the
+    requesting user resolved by the api caller — the api scopes pending
+    actions and owner-aware executors by it (#2552).
     """
     client = _get_tool_client()
     try:
         response = await client.post(
             _api_tools_url(name),
-            json={"arguments": arguments},
+            json={"arguments": arguments, "user_id": user_id},
             headers=_internal_headers(),
         )
     except httpx.HTTPError as exc:
