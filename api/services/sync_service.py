@@ -70,12 +70,12 @@ def detect_conflict(
     return diff > CONFLICT_TOLERANCE_SECONDS
 
 
-def list_conflicts(db: Session) -> list[dict]:
+def list_conflicts(db: Session, user_id: int = 1) -> list[dict]:
     """Return up to ``MAX_LISTED_CONFLICTS`` notes with unresolved sync conflicts."""
     rows = (
         db.query(SyncState, Note)
         .join(Note, SyncState.note_id == Note.id)
-        .filter(SyncState.conflict.is_(True))
+        .filter(Note.user_id == user_id, SyncState.conflict.is_(True))
         .order_by(Note.id)
         .limit(MAX_LISTED_CONFLICTS)
         .all()
@@ -98,6 +98,7 @@ def resolve_conflict(
     note_id: int,
     resolution: ConflictResolution,
     merged_content: str | None = None,
+    user_id: int = 1,
 ) -> dict:
     """Resolve a sync conflict for a note.
 
@@ -111,7 +112,7 @@ def resolve_conflict(
         Dict with resolution status.
     """
     sync = db.query(SyncState).filter(SyncState.note_id == note_id).first()
-    note = db.query(Note).filter(Note.id == note_id).first()
+    note = db.query(Note).filter(Note.id == note_id, Note.user_id == user_id).first()
 
     if sync is None or note is None:
         return {"status": "error", "message": "Note or sync state not found"}
@@ -154,6 +155,7 @@ def resolve_conflict(
             content=remote_content,
             from_vault=True,
             rebuild_derived_data=False,
+            user_id=user_id,
         )
         sync.conflict = False
         sync.local_mtime = to_utc_naive(sync.remote_mtime)
@@ -171,6 +173,7 @@ def resolve_conflict(
             content=merged_content,
             from_vault=False,
             rebuild_derived_data=False,
+            user_id=user_id,
         )
         sync.conflict = False
         now = to_utc_naive(datetime.now(UTC))

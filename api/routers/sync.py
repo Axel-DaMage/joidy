@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from models.note import Note
 from models.sync_state import SyncState
 from pydantic import BaseModel, field_validator
+from services.auth_service import get_current_user
 from services.sync_service import ConflictResolution, list_conflicts, resolve_conflict
 from sqlalchemy.orm import Session
 
@@ -33,9 +34,9 @@ class ResolveConflictIn(BaseModel):
 
 
 @router.get("/conflicts")
-def get_conflicts(db: Session = Depends(get_db)) -> Any:
+def get_conflicts(db: Session = Depends(get_db), user_id: int = Depends(get_current_user)) -> Any:
     """List all notes with unresolved sync conflicts."""
-    conflicts = list_conflicts(db)
+    conflicts = list_conflicts(db, user_id)
     return {"conflicts": conflicts, "count": len(conflicts)}
 
 
@@ -44,6 +45,7 @@ def resolve_note_conflict(
     note_id: int,
     payload: ResolveConflictIn,
     db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """Resolve a sync conflict for a specific note.
 
@@ -63,6 +65,7 @@ def resolve_note_conflict(
         # The field_validator above already narrowed this to the Literal set.
         resolution=cast(ConflictResolution, payload.resolution),
         merged_content=payload.merged_content,
+        user_id=user_id,
     )
 
     if result["status"] == "error":
@@ -72,17 +75,18 @@ def resolve_note_conflict(
 
 
 @router.get("/status")
-def get_sync_status(db: Session = Depends(get_db)) -> Any:
+def get_sync_status(db: Session = Depends(get_db), user_id: int = Depends(get_current_user)) -> Any:
     """Return the current vault sync status (#73).
 
     Provides the last sync time, the number of pending conflicts, and the
     total number of notes synced from the vault. The frontend polls this on
     load to display a sync status indicator.
     """
-    # Most recent successful sync across all notes.
+    # Most recent successful sync across the user's notes.
     last_sync_row = (
         db.query(SyncState.last_synced_at)
-        .filter(SyncState.last_synced_at.isnot(None))
+        .join(Note, SyncState.note_id == Note.id)
+        .filter(Note.user_id == user_id, SyncState.last_synced_at.isnot(None))
         .order_by(SyncState.last_synced_at.desc())
         .first()
     )
@@ -91,10 +95,15 @@ def get_sync_status(db: Session = Depends(get_db)) -> Any:
         last_sync_time = last_sync_row[0].isoformat() + "Z"
 
     # Pending (unresolved) conflicts.
-    pending_conflicts = db.query(SyncState).filter(SyncState.conflict.is_(True)).count()
+    pending_conflicts = (
+        db.query(SyncState)
+        .join(Note, SyncState.note_id == Note.id)
+        .filter(Note.user_id == user_id, SyncState.conflict.is_(True))
+        .count()
+    )
 
     # Total notes synced from the vault.
-    total_synced = db.query(Note).filter(Note.source == "obsidian").count()
+    total_synced = db.query(Note).filter(Note.user_id == user_id, Note.source == "obsidian").count()
 
     return {
         "last_sync_time": last_sync_time,

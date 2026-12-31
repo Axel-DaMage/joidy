@@ -61,9 +61,9 @@ def _title_from_path(path: str) -> str:
     return Path(path).stem.replace("-", " ").replace("_", " ").title()
 
 
-def _find_note_by_path(db: Session, path: str) -> Note | None:
-    """Find an existing note by its source_path."""
-    return db.query(Note).filter(Note.source_path == path).first()
+def _find_note_by_path(db: Session, path: str, user_id: int = 1) -> Note | None:
+    """Find an existing note by its source_path within one owner's vault."""
+    return db.query(Note).filter(Note.source_path == path, Note.user_id == user_id).first()
 
 
 def _update_sync_state(
@@ -101,6 +101,7 @@ def process_webhook_event(
     mtime: int | None = None,
     source: str = "obsidian",
     allow_conflict_flag: bool = True,
+    user_id: int = 1,
 ) -> dict:
     """Process a single webhook event.
 
@@ -133,7 +134,7 @@ def process_webhook_event(
     remote_mtime = to_utc_naive(datetime.fromtimestamp(mtime, tz=UTC)) if mtime else None
 
     if event == "delete":
-        note = _find_note_by_path(db, path)
+        note = _find_note_by_path(db, path, user_id)
         if note is None:
             logger.info("[webhook] Delete event for unknown path: %s", path)
             return {"status": "ok", "note_id": None, "action": "noop", "conflict": False}
@@ -143,7 +144,7 @@ def process_webhook_event(
         sync = db.query(SyncState).filter(SyncState.note_id == note_id).first()
         if sync:
             db.delete(sync)
-        delete_note(db, note_id)
+        delete_note(db, note_id, user_id=user_id)
         logger.info("[webhook] Deleted note %d for path %s", note_id, path)
         return {"status": "ok", "note_id": note_id, "action": "deleted", "conflict": False}
 
@@ -154,7 +155,7 @@ def process_webhook_event(
     title = frontmatter.get("title") or _title_from_path(path)
     tags = _extract_tags(content, frontmatter)
 
-    existing = _find_note_by_path(db, path)
+    existing = _find_note_by_path(db, path, user_id)
 
     if existing is not None:
         note, _ = update_note(
@@ -166,6 +167,7 @@ def process_webhook_event(
             source=source,
             source_path=path,
             from_vault=True,
+            user_id=user_id,
         )
         action = "updated"
     else:
@@ -177,6 +179,7 @@ def process_webhook_event(
             source=source,
             source_path=path,
             from_vault=True,
+            user_id=user_id,
         )
         action = "created"
 

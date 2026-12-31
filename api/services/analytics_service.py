@@ -52,7 +52,7 @@ def get_overview(db: Session, user_id: int, days: int = 180) -> dict:
     window_start = today - timedelta(days=days - 1)
 
     stats = db.query(UserStats).filter(UserStats.id == 1).first()
-    daily_activity, xp_map = _daily_activity(db, days, now, since)
+    daily_activity, xp_map = _daily_activity(db, days, now, since, user_id)
     prev = _prev_window(db, since, days)
 
     return {
@@ -68,7 +68,9 @@ def get_overview(db: Session, user_id: int, days: int = 180) -> dict:
     }
 
 
-def _daily_activity(db: Session, days: int, now: datetime, since: datetime) -> tuple[list[dict], dict[str, int]]:
+def _daily_activity(
+    db: Session, days: int, now: datetime, since: datetime, user_id: int = 1
+) -> tuple[list[dict], dict[str, int]]:
     """One row per day (oldest → newest), zero-filled for inactive days.
 
     Returns the row list plus a {ISO date: xp} map reused by mood_activity.
@@ -92,7 +94,7 @@ def _daily_activity(db: Session, days: int, now: datetime, since: datetime) -> t
     )
     notes_rows = (
         db.query(func.date(Note.created_at).label("d"), func.count(Note.id).label("c"))
-        .filter(Note.created_at >= since)
+        .filter(Note.user_id == user_id, Note.created_at >= since)
         .group_by(func.date(Note.created_at))
         .all()
     )
@@ -212,7 +214,8 @@ def _goals(db: Session) -> dict:
 
     Aggregated in SQL (``GROUP BY`` state / temporality) instead of scanning
     every goal row in Python (#1523). Averages are rounded in Python to keep
-    half-even rounding identical across PostgreSQL/SQLite backends.
+    half-even rounding identical across PostgreSQL/SQLite backends. Goals stay
+    unscoped until #2592 adds ``Goal.user_id``.
     """
     state_rows = db.query(Goal.state, func.count(Goal.id)).group_by(Goal.state).all()
 

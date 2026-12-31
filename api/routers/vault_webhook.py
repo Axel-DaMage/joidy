@@ -88,7 +88,7 @@ class VaultWebhookOut(BaseModel):
     conflict: bool
 
 
-def _verify_access(request: Request, db: Session) -> str:
+def _verify_access(request: Request, db: Session) -> tuple[str, int]:
     """Verify webhook access via shared secret header or JWT fallback.
 
     If ``VAULT_WEBHOOK_SECRET`` is configured, the request must carry a
@@ -99,20 +99,22 @@ def _verify_access(request: Request, db: Session) -> str:
     is never left wide open. In development without ``AUTH_PASSWORD`` the
     unauthenticated path applies to loopback clients only (#1282).
 
-    Returns the presented secret (empty string when absent) so callers can
-    gate privileged writes on it (#1314).
+    Returns ``(presented_secret, user_id)``: the secret so callers can gate
+    privileged writes on it (#1314), and the resolved note owner — the JWT
+    subject when a Bearer token authenticated the request, else ``1`` (the
+    bootstrap owner whose vault the shared secret writes into, #2591).
     """
     provided = request.headers.get("X-Webhook-Secret", "")
 
     if settings.vault_webhook_secret:
         if not hmac.compare_digest(provided, settings.vault_webhook_secret):
             raise HTTPException(status_code=401, detail="Invalid webhook secret")
-        return provided
+        return provided, 1
 
     # No webhook secret configured — fall back to JWT auth. In development
     # without AUTH_PASSWORD the bypass applies to loopback clients only.
     if not _effective_auth_password() and _is_loopback(_connection_host(request)):
-        return provided
+        return provided, 1
 
     auth_header = request.headers.get("Authorization", "")
     if not auth_header.startswith("Bearer "):
@@ -135,7 +137,7 @@ def _verify_access(request: Request, db: Session) -> str:
         raise HTTPException(status_code=401, detail="Invalid or expired token") from None
     except ForbiddenError as e:
         raise HTTPException(status_code=403, detail=e.detail) from None
-    return provided
+    return provided, user_id
 
 
 def _conflict_writes_allowed(secret: str) -> bool:
@@ -158,7 +160,7 @@ def _process_vault_webhook(
     db: Session,
 ) -> Any:
     """Shared implementation for the canonical and deprecated routes."""
-    provided = _verify_access(request, db)
+    provided, user_id = _verify_access(request, db)
 
     try:
         result = process_webhook_event(
@@ -171,6 +173,7 @@ def _process_vault_webhook(
             # compatibility with existing rows and sync-state queries.
             source="obsidian",
             allow_conflict_flag=_conflict_writes_allowed(provided),
+            user_id=user_id,
         )
         return result
     except ValueError:

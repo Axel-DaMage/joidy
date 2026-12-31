@@ -63,7 +63,7 @@ class TestExecuteTool(unittest.IsolatedAsyncioTestCase):
         headers = client.post.call_args.kwargs["headers"]
         self.assertEqual(headers["X-Internal-Secret"], "s3cr3t")
         body = client.post.call_args.kwargs["json"]
-        self.assertEqual(body, {"arguments": {"query": "x"}})
+        self.assertEqual(body, {"arguments": {"query": "x"}, "user_id": 1})
 
     async def test_no_secret_header_when_unset(self):
         client = self._client(_FakeResponse(200, {"result": {}}))

@@ -107,12 +107,15 @@ def _snippet(content: str, query: str) -> str:
     return text[start : start + _SEARCH_SNIPPET_CHARS].strip()
 
 
-def _tool_search_notes(db: Session, args: SearchNotesArgs) -> dict[str, Any]:
+def _tool_search_notes(db: Session, args: SearchNotesArgs, user_id: int = 1) -> dict[str, Any]:
     pattern = f"%{_escape_like(args.query)}%"
     notes = (
         db.query(Note)
         .outerjoin(NoteTag, NoteTag.note_id == Note.id)
-        .filter(or_(Note.title.ilike(pattern, escape="\\"), Note.content.ilike(pattern, escape="\\")))
+        .filter(
+            Note.user_id == user_id,
+            or_(Note.title.ilike(pattern, escape="\\"), Note.content.ilike(pattern, escape="\\")),
+        )
         .order_by(Note.updated_at.desc())
         .limit(args.limit)
         .all()
@@ -131,8 +134,8 @@ def _tool_search_notes(db: Session, args: SearchNotesArgs) -> dict[str, Any]:
     }
 
 
-def _tool_get_note(db: Session, args: GetNoteArgs) -> dict[str, Any]:
-    note = db.query(Note).filter(Note.id == args.note_id).first()
+def _tool_get_note(db: Session, args: GetNoteArgs, user_id: int = 1) -> dict[str, Any]:
+    note = db.query(Note).filter(Note.id == args.note_id, Note.user_id == user_id).first()
     if note is None:
         return {"error": "note not found", "note_id": args.note_id}
     content = note.content or ""
@@ -146,8 +149,11 @@ def _tool_get_note(db: Session, args: GetNoteArgs) -> dict[str, Any]:
     }
 
 
-def _tool_list_goals(db: Session, args: ListGoalsArgs) -> dict[str, Any]:
-    goals = db.query(Goal).order_by(Goal.created_at.desc()).limit(_MAX_GOALS).all()
+def _tool_list_goals(db: Session, args: ListGoalsArgs, user_id: int = 1) -> dict[str, Any]:
+    goals = (
+        # Goals stay unscoped until #2592 adds Goal.user_id.
+        db.query(Goal).order_by(Goal.created_at.desc()).limit(_MAX_GOALS).all()
+    )
     return {
         "goals": [
             {
@@ -163,7 +169,7 @@ def _tool_list_goals(db: Session, args: ListGoalsArgs) -> dict[str, Any]:
     }
 
 
-ToolExecutor = Callable[[Session, Any], dict[str, Any]]
+ToolExecutor = Callable[[Session, Any, int], dict[str, Any]]
 
 _TOOL_EXECUTORS: dict[str, ToolExecutor] = {
     "search_notes": _tool_search_notes,
@@ -172,13 +178,15 @@ _TOOL_EXECUTORS: dict[str, ToolExecutor] = {
 }
 
 
-def execute_tool(db: Session, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+def execute_tool(db: Session, name: str, arguments: dict[str, Any], user_id: int = 1) -> dict[str, Any]:
     """Validate arguments and run a registered read tool.
 
     Raises ``KeyError`` for an unregistered name (router → 404) and
     ``pydantic.ValidationError`` for bad arguments (router → 422) so the
     ai-service loop gets a clean signal to feed back to the model.
+    ``user_id`` scopes every query to the requesting owner (#2591) — it is
+    asserted by the trusted internal caller, never by the model.
     """
     spec = TOOL_SPECS[name]
     parsed_args = spec["args_model"].model_validate(arguments)
-    return _TOOL_EXECUTORS[name](db, parsed_args)
+    return _TOOL_EXECUTORS[name](db, parsed_args, user_id)

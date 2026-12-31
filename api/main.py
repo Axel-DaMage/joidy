@@ -867,8 +867,8 @@ def health_cache() -> dict[str, Any]:
     return get_cache_stats()
 
 
-@app.get("/debug", dependencies=[Depends(get_current_user)])
-def debug_info() -> dict[str, Any]:
+@app.get("/debug")
+def debug_info(user_id: int = Depends(get_current_user)) -> dict[str, Any]:
     """Debug endpoint with safe diagnostic information.
 
     Disabled in production and the bundled desktop app — exposes internal
@@ -894,12 +894,13 @@ def debug_info() -> dict[str, Any]:
             result = conn.execute(
                 text("""
                 SELECT
-                    (SELECT COUNT(*) FROM notes) as notes_count,
-                    (SELECT COUNT(*) FROM tags) as tags_count,
+                    (SELECT COUNT(*) FROM notes WHERE user_id = :user_id) as notes_count,
+                    (SELECT COUNT(*) FROM tags WHERE user_id = :user_id) as tags_count,
                     (SELECT COUNT(*) FROM skills) as skills_count,
                     (SELECT COUNT(*) FROM goals) as goals_count,
-                    (SELECT COUNT(*) FROM embedding_failures) as embeddings_failed
-            """)
+                    (SELECT COUNT(*) FROM embedding_failures WHERE user_id = :user_id) as embeddings_failed
+            """),
+                {"user_id": user_id},
             ).fetchone()
 
             if result is not None:
@@ -927,7 +928,13 @@ def debug_info() -> dict[str, Any]:
         from models.note import EmbeddingFailure
 
         with SessionLocal() as db:
-            recent_failures = db.query(EmbeddingFailure).order_by(EmbeddingFailure.updated_at.desc()).limit(5).all()
+            recent_failures = (
+                db.query(EmbeddingFailure)
+                .filter(EmbeddingFailure.user_id == user_id)
+                .order_by(EmbeddingFailure.updated_at.desc())
+                .limit(5)
+                .all()
+            )
 
             debug_data["recent_failures"] = [
                 {

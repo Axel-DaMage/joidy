@@ -26,7 +26,7 @@ EXPORT_ZIP_SPOOL_BYTES = 16 * 1024 * 1024
 EXPORT_STREAM_CHUNK_BYTES = 64 * 1024
 
 
-def iter_notes_batched(db: Session, limit: int = EXPORT_MAX_NOTES) -> Iterator[Note]:
+def iter_notes_batched(db: Session, limit: int = EXPORT_MAX_NOTES, user_id: int = 1) -> Iterator[Note]:
     """Yield notes in batches using SQL pagination so that not all notes (and
     their tag relationships) are loaded into memory at once.
 
@@ -40,6 +40,7 @@ def iter_notes_batched(db: Session, limit: int = EXPORT_MAX_NOTES) -> Iterator[N
         batch = (
             db.query(Note)
             .options(selectinload(Note.tags).selectinload(NoteTag.tag))
+            .filter(Note.user_id == user_id)
             .order_by(Note.created_at.desc())
             .limit(batch_size)
             .offset(offset)
@@ -117,14 +118,14 @@ def note_to_html(note: Note) -> str:
 
 
 @router.get("/notes/markdown")
-def export_notes_markdown(db: Session = Depends(get_db), user: dict = Depends(get_current_user)) -> Any:
+def export_notes_markdown(db: Session = Depends(get_db), user_id: int = Depends(get_current_user)) -> Any:
     """Export all notes as a single markdown file."""
-    if db.query(Note).count() == 0:
+    if db.query(Note).filter(Note.user_id == user_id).count() == 0:
         raise HTTPException(status_code=404, detail="No notes to export")
 
     def generate() -> Any:
         first = True
-        for note in iter_notes_batched(db):
+        for note in iter_notes_batched(db, user_id=user_id):
             if not first:
                 yield b"\n---\n\n"
             first = False
@@ -138,9 +139,9 @@ def export_notes_markdown(db: Session = Depends(get_db), user: dict = Depends(ge
 
 
 @router.get("/notes/html")
-def export_notes_html(db: Session = Depends(get_db), user: dict = Depends(get_current_user)) -> Any:
+def export_notes_html(db: Session = Depends(get_db), user_id: int = Depends(get_current_user)) -> Any:
     """Export all notes as a single HTML file."""
-    if db.query(Note).count() == 0:
+    if db.query(Note).filter(Note.user_id == user_id).count() == 0:
         raise HTTPException(status_code=404, detail="No notes to export")
 
     export_date = datetime.now(UTC).date()
@@ -162,7 +163,7 @@ def export_notes_html(db: Session = Depends(get_db), user: dict = Depends(get_cu
   <p>Exported on {export_iso}</p>
   <hr>
 """.encode()
-        for note in iter_notes_batched(db):
+        for note in iter_notes_batched(db, user_id=user_id):
             yield f'<div class="note">{note_to_html(note)}</div>'.encode()
         yield b"\n</body>\n</html>"
 
@@ -185,9 +186,9 @@ def _iter_file_chunks(
 
 
 @router.get("/notes/zip")
-def export_notes_zip(db: Session = Depends(get_db), user: dict = Depends(get_current_user)) -> Any:
+def export_notes_zip(db: Session = Depends(get_db), user_id: int = Depends(get_current_user)) -> Any:
     """Export all notes as individual markdown files in a ZIP."""
-    if db.query(Note).count() == 0:
+    if db.query(Note).filter(Note.user_id == user_id).count() == 0:
         raise HTTPException(status_code=404, detail="No notes to export")
 
     # Small archives stay in RAM; anything past EXPORT_ZIP_SPOOL_BYTES rolls
@@ -199,7 +200,7 @@ def export_notes_zip(db: Session = Depends(get_db), user: dict = Depends(get_cur
             # Notes are fetched in batches so that not all notes (and their tag
             # relationships) are held in memory at once — the per-note ORM
             # objects are released between batches.
-            for note in iter_notes_batched(db):
+            for note in iter_notes_batched(db, user_id=user_id):
                 safe_title = "".join(c for c in note.title if c.isalnum() or c in " -_").strip()[:50]
                 if not safe_title:
                     safe_title = "unnamed"
