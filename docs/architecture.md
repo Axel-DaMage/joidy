@@ -646,7 +646,7 @@ VAPID_PUBLIC_KEY=               # + VAPID_PRIVATE_KEY, VAPID_CLAIM_EMAIL
 - **Excepciones públicas y autenticación específica:**
   - `/auth/*`, `/config/setup-status`, `/config/setup`, `/health`, `/health/ready`, `/`
   - `/ws`: autenticado mediante subprotocolo `Sec-WebSocket-Protocol` (`["bearer", token]`); los tokens en query string (`?token=`) son rechazados
-  - `/uploads/*`: servido por `SafeStaticFiles`, requiere JWT (header Bearer o `?token=` para `<img>`/`<a>` en notas), fuerza `X-Content-Type-Options: nosniff` y `Content-Disposition: attachment` para extensiones no-imagen
+  - `/uploads/*`: servido por `SafeStaticFiles`, requiere JWT de una cuenta activa (header Bearer o `?token=` para `<img>`/`<a>` en notas); las cuentas desactivadas/eliminadas son rechazadas como en `get_current_user` (#2674), fuerza `X-Content-Type-Options: nosniff` y `Content-Disposition: attachment` para extensiones no-imagen
   - Webhooks y callbacks OAuth: validados por firma/secreto propio (HMAC `X-Hub-Signature-256` en GitHub, estado HMAC en Gmail/Google/Strava/Spotify, `X-Telegram-Bot-Api-Secret-Token` en Telegram, `VAULT_WEBHOOK_SECRET` en el webhook del vault)
 - **Guardias de arranque (`APP_ENV=production`):** la API rechaza iniciar (`RuntimeError`) si `AUTH_PASSWORD` está vacía o si `SECRET_KEY` es un placeholder. Fuera de producción, si `AUTH_PASSWORD` no está configurada, el bypass de desarrollo solo acepta clientes loopback (`127.0.0.0/8`, `::1`).
 - **Documentación OpenAPI y `/debug`:** `/docs`, `/redoc`, `/openapi.json` y `/debug` se deshabilitan en producción (`APP_ENV=production`).

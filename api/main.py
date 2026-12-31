@@ -59,7 +59,11 @@ from routers.integrations import contacts, github, gmail, google, spotify, strav
 from routers.integrations import health as integration_health
 from services import telegram_service
 from services.auth_service import (
+    _connection_host,
     _effective_auth_password,
+    _enforce_active_user,
+    _is_loopback,
+    db_session_from_scope,
     get_current_user,
     get_current_user_or_internal,
     verify_token,
@@ -654,14 +658,16 @@ except OSError:
 
 
 class SafeStaticFiles(StaticFiles):
-    """StaticFiles hardened for user-uploaded content (#1279).
+    """StaticFiles hardened for user-uploaded content (#1279, #2674).
 
     - **Auth**: requests must carry a valid JWT, either as an
       ``Authorization: Bearer`` header or a ``?token=`` query param — the
       latter so ``<img src>``/``<a href>`` embeds in rendered notes work
       (same pattern as the ``/ws`` endpoint). Mirrors ``get_current_user``:
-      bypassed outside production when AUTH_PASSWORD is unset, fails closed
-      in production.
+      bypassed outside production when AUTH_PASSWORD is unset for loopback
+      clients only (#1282), fails closed in production, and the users row is
+      authoritative once seeded — a deactivated account gets 403, a deleted
+      one 401 (#2587, #2674).
     - ``X-Content-Type-Options: nosniff`` on every response.
     - ``Content-Disposition: attachment`` for active-content extensions
       (.svg/.html/.htm/.xhtml/.xml), so stored markup can never render
@@ -673,33 +679,67 @@ class SafeStaticFiles(StaticFiles):
     _INLINE_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif"})
 
     @staticmethod
+    def _enforce_active_row(scope: Scope, user_id: int) -> Response | None:
+        """Apply the #2587 users-row check to a resolved ``user_id`` (#2674).
+
+        A still-valid JWT may map to an account the admin deactivated (→ 403,
+        the same ``Account disabled`` as ``require_user``) or deleted (→ 401)
+        — signature verification alone cannot see those admin actions. An
+        empty users table keeps the legacy single-user mode untouched.
+        """
+        try:
+            with db_session_from_scope(scope) as db:
+                _enforce_active_user(db, user_id)
+        except ForbiddenError as e:
+            return JSONResponse({"detail": e.detail}, status_code=403)
+        except AuthenticationError as e:
+            return JSONResponse(
+                {"detail": e.detail},
+                status_code=401,
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        return None
+
+    @staticmethod
     def _unauthorized(scope: Scope) -> Response | None:
-        """Return a 401 response unless the request carries a valid token."""
-        if not _effective_auth_password():
-            # Dev bypass, mirroring get_current_user: no AUTH_PASSWORD means
-            # open access outside production and fail-closed in production.
-            if settings.app_env == "production":
-                return JSONResponse(
-                    {"detail": "Authentication not configured. Set AUTH_PASSWORD in .env."},
-                    status_code=401,
-                    headers={"WWW-Authenticate": "Bearer"},
-                )
-            return None
+        """Return a 401/403 response unless the request carries a valid token
+        for an active account."""
+        auth_configured = bool(_effective_auth_password())
+        if not auth_configured and settings.app_env == "production":
+            # Fail closed in production, mirroring get_current_user.
+            return JSONResponse(
+                {"detail": "Authentication not configured. Set AUTH_PASSWORD in .env."},
+                status_code=401,
+                headers={"WWW-Authenticate": "Bearer"},
+            )
 
         request = Request(scope)
+        if not auth_configured and _is_loopback(_connection_host(request)):
+            # Dev bypass — same loopback-only, user-1 resolution as
+            # get_current_user (#1282): a non-loopback client means the dev
+            # server is LAN-exposed and must present a token like any
+            # authenticated deployment, and a seeded users row stays
+            # authoritative even in dev (#2587).
+            return SafeStaticFiles._enforce_active_row(scope, 1)
+
         token = ""
         scheme, _, param = request.headers.get("authorization", "").partition(" ")
         if scheme.lower() == "bearer":
             token = param.strip()
         if not token:
             token = request.query_params.get("token", "")
-        if token and verify_token(token):
-            return None
-        return JSONResponse(
-            {"detail": "Not authenticated"},
-            status_code=401,
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        payload = verify_token(token) if token else None
+        if payload is None:
+            return JSONResponse(
+                {"detail": "Not authenticated"},
+                status_code=401,
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        try:
+            user_id = int(payload.get("sub", 0))
+        except (TypeError, ValueError):
+            user_id = 0
+        return SafeStaticFiles._enforce_active_row(scope, user_id)
 
     async def get_response(self, path: str, scope: Scope) -> Response:
         denied = self._unauthorized(scope)

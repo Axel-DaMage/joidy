@@ -12,8 +12,17 @@ from contextlib import suppress
 from typing import Any
 
 from config import settings
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-from services.auth_service import _connection_host, _effective_auth_password, _is_loopback, verify_token
+from database import get_db
+from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
+from services.auth_service import (
+    _connection_host,
+    _effective_auth_password,
+    _enforce_active_user,
+    _is_loopback,
+    verify_token,
+)
+from services.exceptions import AuthenticationError, ForbiddenError
+from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
 
@@ -190,29 +199,37 @@ def _offered_subprotocols(websocket: WebSocket) -> list[str]:
     return [p.strip() for p in header.split(",") if p.strip()]
 
 
-def _ws_token_from_subprotocols(websocket: WebSocket) -> str | None:
-    """Return a verified access JWT offered via ``Sec-WebSocket-Protocol``.
+def _ws_user_id_from_subprotocols(websocket: WebSocket) -> int | None:
+    """Return the user id from a verified access JWT offered via ``Sec-WebSocket-Protocol``.
 
     Browser WebSocket clients cannot set arbitrary headers, so the JWT is
     offered as a subprotocol next to the ``bearer`` marker —
     ``new WebSocket(url, ["bearer", token])``. This keeps credentials out of
     the request URL: query-string tokens end up in proxy access logs and
-    browser history (#1285).
+    browser history (#1285). The ``sub`` claim is returned so the handshake
+    can re-check the ``users`` row (#2674).
     """
     for offered in _offered_subprotocols(websocket)[:4]:
         if offered == WS_AUTH_SUBPROTOCOL:
             continue
-        if verify_token(offered):
-            return offered
+        payload = verify_token(offered)
+        if payload:
+            try:
+                return int(payload.get("sub", 0)) or None
+            except (TypeError, ValueError):
+                return None
     return None
 
 
 @router.websocket("/ws")
-async def websocket_endpoint(websocket: WebSocket) -> None:
+async def websocket_endpoint(websocket: WebSocket, db: Session = Depends(get_db)) -> None:
     """Main WebSocket endpoint for real-time updates.
 
     Validates the JWT via the ``Sec-WebSocket-Protocol`` handshake header —
-    ``?token=`` query credentials are not accepted (#1285).
+    ``?token=`` query credentials are not accepted (#1285) — and re-checks
+    the resolved account's ``users`` row, so a deactivated or deleted account
+    loses the realtime channel at the next handshake instead of at token
+    expiry (#2674).
     In development without AUTH_PASSWORD, auth is bypassed for loopback
     clients only (#1282).
     """
@@ -226,9 +243,28 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
         return
 
     if auth_configured or not _is_loopback(_connection_host(websocket)):
-        if not _ws_token_from_subprotocols(websocket):
+        user_id = _ws_user_id_from_subprotocols(websocket)
+        if user_id is None:
             await websocket.close(code=4001, reason="Missing or invalid authentication token")
             return
+    else:
+        # Dev loopback bypass resolves the same legacy user-1 row as
+        # get_current_user (#1282).
+        user_id = 1
+
+    # The JWT signature says nothing about admin actions: enforce the users
+    # row exactly like get_current_user (#2587). Both rejection paths reuse
+    # the existing 4001 auth close so clients run their normal
+    # refresh-and-reconnect flow; the reason string keeps the distinction
+    # between a deleted account and a deactivated one (#2674).
+    try:
+        _enforce_active_user(db, user_id)
+    except ForbiddenError:
+        await websocket.close(code=4001, reason="Account disabled")
+        return
+    except AuthenticationError:
+        await websocket.close(code=4001, reason="Missing or invalid authentication token")
+        return
 
     # Answer with the ``bearer`` marker when the client offered it, so the
     # browser's subprotocol negotiation completes cleanly.

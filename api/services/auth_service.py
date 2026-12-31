@@ -5,6 +5,8 @@ JWT Authentication Service.
 import ipaddress
 import logging
 import secrets
+from collections.abc import Generator, Iterator, MutableMapping
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -325,6 +327,36 @@ def _enforce_active_user(db: Session, user_id: int) -> int:
             headers={"WWW-Authenticate": "Bearer"},
         )
     return user_id
+
+
+@contextmanager
+def db_session_from_scope(scope: MutableMapping[str, Any]) -> Iterator[Session]:
+    """Yield a short-lived DB session for auth checks outside FastAPI routes.
+
+    Auth surfaces that run below FastAPI's dependency layer — the ``/uploads``
+    ``SafeStaticFiles`` mount — cannot receive a session through
+    ``Depends(get_db)``, so ``_enforce_active_user`` needs another way in.
+    Resolving ``get_db`` through the ASGI app's ``dependency_overrides`` keeps
+    test (and embedder) overrides honored exactly like a routed endpoint;
+    unmodified, ``get_db`` itself yields a pooled ``SessionLocal`` that is
+    closed when this context exits (#2674).
+    """
+    app = scope.get("app")
+    get_db_fn = app.dependency_overrides.get(get_db, get_db) if app is not None else get_db
+    resolved = get_db_fn()
+    if isinstance(resolved, Session):
+        # Callable override returning a bare session — the caller owns it.
+        yield resolved
+        return
+    try:
+        db: Session = next(resolved)
+        yield db
+    finally:
+        # ``get_db`` and generator-style overrides must be resumed past their
+        # ``yield`` so their ``finally`` blocks run — the default ``get_db``
+        # closes its ``SessionLocal`` there.
+        if isinstance(resolved, Generator):
+            resolved.close()
 
 
 def get_current_user(
