@@ -29,8 +29,10 @@ def record_event(
     item_type: GitHubItemType | None = None,
     item_number: int | None = None,
     item_external_id: int | None = None,
+    user_id: int = 1,
 ) -> GitHubEvent:
     event = GitHubEvent(
+        user_id=user_id,
         repo_id=repo_id,
         event_type=event_type,
         action=action,
@@ -52,8 +54,14 @@ def process_webhook_event(
     action: str,
     sender: str,
     payload: dict,
+    user_id: int = 1,
 ) -> GitHubEvent | None:
-    repo = db.execute(select(GitHubRepo).where(GitHubRepo.full_name == repo_full_name)).scalar_one_or_none()
+    repo = db.execute(
+        select(GitHubRepo).where(
+            GitHubRepo.full_name == repo_full_name,
+            GitHubRepo.user_id == user_id,
+        )
+    ).scalar_one_or_none()
     if not repo:
         logger.warning(f"Repo not found in DB: {repo_full_name}")
         return None
@@ -83,8 +91,33 @@ def process_webhook_event(
         item_type,
         item_number,
         item_external_id,
+        user_id,
     )
     return event
+
+
+# The deployment-level ``GITHUB_TOKEN`` env credential belongs to the
+# bootstrap user only — lending it to another tenant would let them act
+# with the bootstrap account's GitHub identity (#2594 security review).
+BOOTSTRAP_USER_ID = 1
+
+
+def resolve_github_token(db: Session, user_id: int = 1) -> str | None:
+    """The effective GitHub credential for ``user_id`` (#2594).
+
+    Per-user OAuth grants stored via ``POST /integrations/github/token``
+    (or the connect flow) win; the deployment-level ``GITHUB_TOKEN`` env is
+    the fallback — for the bootstrap user only. Other tenants get ``None``
+    and must connect their own account.
+    """
+    from services import integration_token_service as its
+
+    row = its.get_stored_token(db, its.PROVIDER_GITHUB, user_id)
+    if row and row.access_token:
+        return row.access_token
+    if user_id == BOOTSTRAP_USER_ID:
+        return settings.github_token or None
+    return None
 
 
 # ── GitHub REST client — organization access (#766) ─────────────────────
@@ -121,14 +154,14 @@ class ReauthRequired(HTTPException):
         )
 
 
-def enforce_required_scopes(response: httpx.Response) -> None:
+def enforce_required_scopes(response: httpx.Response, token: str | None = None) -> None:
     """Raise :class:`ReauthRequired` when the configured token lags (#766).
 
     ``X-OAuth-Scopes`` is sent for OAuth tokens and classic PATs. Fine-grained
     PATs and GitHub App tokens omit the header — the granted scopes cannot be
     determined there, so the check is skipped rather than guessing.
     """
-    if not settings.github_token:
+    if not token:
         return
     granted = response.headers.get("x-oauth-scopes")
     if not isinstance(granted, str):
@@ -162,41 +195,44 @@ def map_upstream_error(exc: httpx.HTTPStatusError) -> HTTPException:
     return HTTPException(status_code=502, detail="GitHub API error")
 
 
-def check_response(response: httpx.Response) -> None:
+def check_response(response: httpx.Response, token: str | None = None) -> None:
     """Map a failed GitHub response, then enforce required token scopes."""
     try:
         response.raise_for_status()
     except httpx.HTTPStatusError as exc:
         raise map_upstream_error(exc) from exc
-    enforce_required_scopes(response)
+    enforce_required_scopes(response, token)
 
 
-def _api_headers() -> dict[str, str]:
-    if not settings.github_token:
+def _api_headers(token: str | None = None) -> dict[str, str]:
+    # ``token`` is the caller's resolved per-user credential — falling back
+    # to the env token here would lend the bootstrap identity to any tenant
+    # (#2594 security review). Fail closed instead.
+    if not token:
         raise HTTPException(status_code=400, detail="GitHub token not configured")
     return {
         "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
         "User-Agent": "Joidy-App",
-        "Authorization": f"Bearer {settings.github_token}",
+        "Authorization": f"Bearer {token}",
     }
 
 
-async def _api_get(url: str, params: dict | None = None) -> Any:
+async def _api_get(url: str, params: dict | None = None, token: str | None = None) -> Any:
     async with http_client(timeout=30.0) as client:
-        r = await client.get(f"{GITHUB_API}{url}", headers=_api_headers(), params=params or {})
-        check_response(r)
+        r = await client.get(f"{GITHUB_API}{url}", headers=_api_headers(token), params=params or {})
+        check_response(r, token)
         return r.json()
 
 
-async def get_orgs() -> list[dict[str, Any]]:
+async def get_orgs(token: str | None = None) -> list[dict[str, Any]]:
     """Organizations the authenticated user belongs to (``GET /user/orgs``)."""
-    return list(await _api_get("/user/orgs", {"per_page": 100}))
+    return list(await _api_get("/user/orgs", {"per_page": 100}, token=token))
 
 
-async def get_org(org: str) -> dict[str, Any]:
+async def get_org(org: str, token: str | None = None) -> dict[str, Any]:
     """Organization details (``GET /orgs/{org}``)."""
-    return dict(await _api_get(f"/orgs/{org}"))
+    return dict(await _api_get(f"/orgs/{org}", token=token))
 
 
 async def get_org_repos(
@@ -206,12 +242,14 @@ async def get_org_repos(
     per_page: int = 30,
     type_: str = "all",
     sort: str = "updated",
+    token: str | None = None,
 ) -> list[dict[str, Any]]:
     """Organization repos (``GET /orgs/{org}/repos``), pass-through pagination."""
     return list(
         await _api_get(
             f"/orgs/{org}/repos",
             {"page": page, "per_page": per_page, "type": type_, "sort": sort},
+            token=token,
         )
     )
 
@@ -222,12 +260,14 @@ async def get_org_repo_branches(
     *,
     page: int = 1,
     per_page: int = 30,
+    token: str | None = None,
 ) -> list[dict[str, Any]]:
     """Branch list for an org repo (``GET /repos/{org}/{repo}/branches``)."""
     return list(
         await _api_get(
             f"/repos/{org}/{repo}/branches",
             {"page": page, "per_page": per_page},
+            token=token,
         )
     )
 
@@ -241,8 +281,15 @@ async def create_repo(
     description: str | None = None,
     private: bool = True,
     org: str | None = None,
+    *,
+    token: str | None = None,
 ) -> dict:
     """Create a GitHub repository for the authenticated user or an org (#770).
+
+    ``token`` selects the credential the call acts under (#2594/#2595):
+    ``None`` fails closed in ``_api_headers`` — it never falls back to the
+    bootstrap ``env:GITHUB_TOKEN``, so callers must resolve the caller's
+    credential (``resolve_github_token``) or reject before reaching here.
 
     Calls ``POST /user/repos`` when ``org`` is omitted or
     ``POST /orgs/{org}/repos`` when ``org`` is provided. Maps GitHub 422
@@ -259,7 +306,7 @@ async def create_repo(
 
     url = f"/orgs/{org}/repos" if org else "/user/repos"
     async with http_client(timeout=30.0) as client:
-        r = await client.post(f"{GITHUB_API}{url}", headers=_api_headers(), json=payload)
+        r = await client.post(f"{GITHUB_API}{url}", headers=_api_headers(token), json=payload)
         if r.status_code == 422:
             msg = "Repository creation failed"
             try:
@@ -280,7 +327,7 @@ async def create_repo(
                 logger.debug("Could not parse 422 response from GitHub create_repo: %s", type(exc).__name__)
             raise HTTPException(status_code=422, detail=msg)
         if r.status_code >= 400:
-            check_response(r)
+            check_response(r, token)
         return dict(r.json())
 
 
@@ -291,8 +338,12 @@ async def init_vault_repo(
     commit_message: str = "Initial commit from Joidy",
     auto_push: bool = True,
     token: str | None = None,
+    vault_id: str = "default",
 ) -> dict:
     """Initialize git in the vault, commit, and optionally push via worker (#770).
+
+    ``vault_id`` selects the caller's tenancy root (#2595): the worker maps it
+    to ``{mount}/.users/{id}`` for non-bootstrap users.
 
     Delegates git execution to the worker's ``POST /git/init-repo`` (which runs
     ``GitService.init_vault_repo`` where ``git`` and ``/vault`` live). Returns
@@ -308,7 +359,12 @@ async def init_vault_repo(
         "branch": branch,
         "commit_message": commit_message,
         "auto_push": auto_push,
-        "token": token if token is not None else (settings.github_token or None),
+        # Forward the caller's resolved credential verbatim — the env
+        # token must not leak into other tenants' git pushes (#2594).
+        "token": token,
+        # The caller's tenancy root (#2595) — the worker maps it to
+        # ``{mount}/.users/{id}`` for non-bootstrap users.
+        "vault_id": vault_id,
     }
     try:
         async with httpx.AsyncClient(timeout=_WORKER_INIT_TIMEOUT) as client:
@@ -368,23 +424,34 @@ async def init_vault_repo(
 # ── DB sync (#766) ───────────────────────────────────────────────────────
 
 
-def upsert_org(db: Session, data: dict) -> GitHubOrg:
+def upsert_org(db: Session, data: dict, user_id: int = 1) -> GitHubOrg:
     """Insert or refresh a ``github_orgs`` row from a GitHub org payload.
 
     Accepts both the ``/user/orgs`` and ``/orgs/{org}`` shapes and the
     ``owner`` object embedded in repo payloads (which carries ``id``,
-    ``login`` and ``avatar_url`` but no ``name``/``description``).
+    ``login`` and ``avatar_url`` but no ``name``/``description``). Rows are
+    per-user (#2594): the same GitHub org can exist once per joidy account.
     """
     external_id = data.get("id")
     login = data.get("login") or ""
 
     row = None
     if external_id is not None:
-        row = db.execute(select(GitHubOrg).where(GitHubOrg.external_id == external_id)).scalar_one_or_none()
+        row = db.execute(
+            select(GitHubOrg).where(
+                GitHubOrg.external_id == external_id,
+                GitHubOrg.user_id == user_id,
+            )
+        ).scalar_one_or_none()
     if row is None and login:
-        row = db.execute(select(GitHubOrg).where(GitHubOrg.login == login)).scalar_one_or_none()
+        row = db.execute(
+            select(GitHubOrg).where(
+                GitHubOrg.login == login,
+                GitHubOrg.user_id == user_id,
+            )
+        ).scalar_one_or_none()
     if row is None:
-        row = GitHubOrg(external_id=external_id or 0, login=login)
+        row = GitHubOrg(user_id=user_id, external_id=external_id or 0, login=login)
         db.add(row)
 
     if login:
@@ -399,11 +466,11 @@ def upsert_org(db: Session, data: dict) -> GitHubOrg:
     return row
 
 
-def sync_orgs_to_db(db: Session, orgs: list[dict]) -> int:
+def sync_orgs_to_db(db: Session, orgs: list[dict], user_id: int = 1) -> int:
     """Upsert the ``/user/orgs`` listing so ``github_orgs`` stays fresh."""
     for data in orgs:
         if isinstance(data, dict) and data.get("login"):
-            upsert_org(db, data)
+            upsert_org(db, data, user_id)
     db.commit()
     return len(orgs)
 
@@ -414,6 +481,7 @@ def sync_repos_to_db(
     *,
     org_login: str | None = None,
     complete: bool = False,
+    user_id: int = 1,
 ) -> dict:
     """Upsert a fetched page of org repos; flag stale rows, never delete (#766).
 
@@ -429,9 +497,14 @@ def sync_repos_to_db(
     org_row: GitHubOrg | None = None
     owner = next((r.get("owner") for r in repos if isinstance(r, dict) and r.get("owner")), None)
     if isinstance(owner, dict) and owner.get("type") == "Organization":
-        org_row = upsert_org(db, owner)
+        org_row = upsert_org(db, owner, user_id)
     elif org_login:
-        org_row = db.execute(select(GitHubOrg).where(GitHubOrg.login == org_login)).scalar_one_or_none()
+        org_row = db.execute(
+            select(GitHubOrg).where(
+                GitHubOrg.login == org_login,
+                GitHubOrg.user_id == user_id,
+            )
+        ).scalar_one_or_none()
 
     seen: set[str] = set()
     created = updated = 0
@@ -441,9 +514,15 @@ def sync_repos_to_db(
         if not full_name:
             continue
         seen.add(full_name)
-        row = db.execute(select(GitHubRepo).where(GitHubRepo.full_name == full_name)).scalar_one_or_none()
+        row = db.execute(
+            select(GitHubRepo).where(
+                GitHubRepo.full_name == full_name,
+                GitHubRepo.user_id == user_id,
+            )
+        ).scalar_one_or_none()
         if row is None:
             row = GitHubRepo(
+                user_id=user_id,
                 name=r.get("name") or full_name.split("/")[-1],
                 full_name=full_name,
                 url=r.get("html_url") or "",
@@ -469,6 +548,7 @@ def sync_repos_to_db(
             db.execute(
                 select(GitHubRepo).where(
                     GitHubRepo.org_id == org_row.id,
+                    GitHubRepo.user_id == user_id,
                     GitHubRepo.removed.is_(False),
                     GitHubRepo.full_name.notin_(seen),
                 )

@@ -1,11 +1,14 @@
-"""Tests for the integration connection-health sweep (#2515).
+"""Tests for the integration connection-health sweep (#2515, #2612).
 
 Covers the transition-detection contract: connected → degraded notifies
 once per episode, ``error`` requires two consecutive strikes, recovery
 re-arms detection, and ``not_configured`` never notifies — plus the
-per-provider probe classification and the snapshot endpoints.
+per-provider probe classification, the snapshot endpoints, sweep
+serialization (startup race) and the on-demand throttle.
 """
 
+import asyncio
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
@@ -19,7 +22,11 @@ from sqlalchemy.orm import Session
 
 @pytest.fixture
 def broadcasts(monkeypatch):
-    """Capture every WS broadcast the sweep emits."""
+    """Capture every WS broadcast the sweep emits.
+
+    The payload seen here is the service-side event — the wire ``type`` is
+    added downstream by ``notify_integration_health`` (#2612).
+    """
     sent: list[dict] = []
     monkeypatch.setattr("routers.websocket.broadcast_integration_health", sent.append)
     return sent
@@ -77,7 +84,6 @@ async def test_needs_reauth_notifies_once_per_episode(db_session, monkeypatch, b
     snap = await ihs.run_health_sweep(db_session)
     assert len(broadcasts) == 1
     event = broadcasts[0]
-    assert event["type"] == "integration_health"
     assert event["integration"] == "github"
     assert event["event"] == "degraded"
     assert event["state"] == "needs_reauth"
@@ -179,6 +185,118 @@ async def test_probe_exception_degrades_to_error_state(db_session, monkeypatch, 
     assert snap["integrations"]["fragile"]["state"] == "error"
 
 
+# ── Sweep serialization & on-demand throttle (#2612) ───────────────────
+
+
+@pytest.mark.asyncio
+async def test_concurrent_sweeps_do_not_double_broadcast(db_session, monkeypatch, broadcasts):
+    """Startup race (#2612): the lifespan loop's first pass and a lazy GET
+    sweep used to overlap — both diffed the same empty snapshot and each
+    broadcast ``degraded`` with its own ``since``, which the frontend's
+    ``state|since`` dedup cannot collapse → duplicate toast. Sweeps now
+    serialize on ``_SWEEP_LOCK``, so the second sees the persisted
+    ``notified`` latch and stays quiet."""
+    entered = asyncio.Event()
+    gate = asyncio.Event()
+
+    async def _gated_probe(db: Session) -> str:
+        entered.set()
+        await gate.wait()
+        return "needs_reauth"
+
+    _use_probes(monkeypatch, {"github": _gated_probe})
+
+    sweep1 = asyncio.create_task(ihs.run_health_sweep(db_session))
+    await entered.wait()  # sweep1 is mid-probe, holding the sweep lock
+    sweep2 = asyncio.create_task(ihs.run_health_sweep(db_session))
+    await asyncio.sleep(0)  # let sweep2 reach the lock before releasing
+    gate.set()
+    snap1, snap2 = await asyncio.gather(sweep1, sweep2)
+
+    # Two sweeps ran, one degradation episode → exactly one broadcast.
+    assert [e["event"] for e in broadcasts] == ["degraded"]
+    assert snap1["integrations"]["github"]["notified"] is True
+    assert snap2["integrations"]["github"]["notified"] is True
+
+
+@pytest.mark.asyncio
+async def test_min_interval_serves_persisted_snapshot(db_session, monkeypatch, broadcasts):
+    """On-demand throttle (#2612): a sweep younger than the window is
+    served from the persisted snapshot — probes must not re-run."""
+    calls: list[str] = []
+
+    async def _counting_probe(db: Session) -> str:
+        calls.append("probe")
+        return "connected"
+
+    _use_probes(monkeypatch, {"fake": _counting_probe})
+
+    snap1 = await ihs.run_health_sweep(db_session, min_interval_seconds=60.0)
+    snap2 = await ihs.run_health_sweep(db_session, min_interval_seconds=60.0)
+
+    assert calls == ["probe"]  # second call throttled — probes ran once
+    assert snap2["checked_at"] == snap1["checked_at"]
+
+
+@pytest.mark.asyncio
+async def test_min_interval_expired_snapshot_resweeps(db_session, monkeypatch, broadcasts):
+    """Once the persisted heartbeat ages past the window the throttle
+    lifts and the next on-demand call sweeps again."""
+    calls: list[str] = []
+
+    async def _counting_probe(db: Session) -> str:
+        calls.append("probe")
+        return "connected"
+
+    _use_probes(monkeypatch, {"fake": _counting_probe})
+
+    snap = await ihs.run_health_sweep(db_session)
+    # Age the heartbeat past the throttle window.
+    snap["checked_at"] = (datetime.now(UTC) - timedelta(seconds=3600)).isoformat()
+    ihs._save_snapshot(db_session, snap)
+
+    snap2 = await ihs.run_health_sweep(db_session, min_interval_seconds=60.0)
+
+    assert calls == ["probe", "probe"]
+    assert snap2["checked_at"] != snap["checked_at"]
+
+
+@pytest.mark.asyncio
+async def test_min_interval_default_off_for_periodic_loop(db_session, monkeypatch, broadcasts):
+    """The lifespan loop passes no window — every tick must sweep; that is
+    what keeps ``checked_at`` a real heartbeat."""
+    calls: list[str] = []
+
+    async def _counting_probe(db: Session) -> str:
+        calls.append("probe")
+        return "connected"
+
+    _use_probes(monkeypatch, {"fake": _counting_probe})
+
+    await ihs.run_health_sweep(db_session)
+    await ihs.run_health_sweep(db_session)
+
+    assert calls == ["probe", "probe"]
+
+
+@pytest.mark.asyncio
+async def test_notify_wrapper_owns_the_wire_type(monkeypatch):
+    """``type: integration_health`` is set once — by the websocket notify
+    wrapper — not duplicated in the service payload (#2612 nit)."""
+    sent: list[dict] = []
+
+    async def _capture(message: dict) -> None:
+        sent.append(message)
+
+    monkeypatch.setattr("routers.websocket.manager.broadcast", _capture)
+    from routers import websocket
+
+    await websocket.notify_integration_health({"event": "degraded", "integration": "github"})
+
+    assert sent[0]["type"] == "integration_health"
+    assert sent[0]["integration"] == "github"
+
+
 # ── Provider probe classification ──────────────────────────────────────
 
 
@@ -239,18 +357,18 @@ async def test_probe_github_upstream_outage_is_error(db_session, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_probe_google_states(db_session, monkeypatch):
-    monkeypatch.setattr(gts, "is_connected", lambda db: False)
+    monkeypatch.setattr(gts, "is_connected", lambda db, user_id=1: False)
     assert await ihs._probe_google(db_session) == ihs.STATE_NOT_CONFIGURED
 
-    monkeypatch.setattr(gts, "is_connected", lambda db: True)
+    monkeypatch.setattr(gts, "is_connected", lambda db, user_id=1: True)
     monkeypatch.setattr(gts, "has_valid_connection", AsyncMock(return_value=True))
     assert await ihs._probe_google(db_session) == ihs.STATE_CONNECTED
 
     monkeypatch.setattr(gts, "has_valid_connection", AsyncMock(return_value=False))
-    monkeypatch.setattr(gts, "grant_needs_reauth", lambda: True)
+    monkeypatch.setattr(gts, "grant_needs_reauth", lambda user_id=1: True)
     assert await ihs._probe_google(db_session) == ihs.STATE_NEEDS_REAUTH
 
-    monkeypatch.setattr(gts, "grant_needs_reauth", lambda: False)
+    monkeypatch.setattr(gts, "grant_needs_reauth", lambda user_id=1: False)
     assert await ihs._probe_google(db_session) == ihs.STATE_ERROR
 
 
@@ -271,10 +389,10 @@ async def test_probe_gmail_states(db_session, monkeypatch):
 @pytest.mark.asyncio
 async def test_probe_oauth_integration_states(db_session, monkeypatch):
     refresher = AsyncMock()
-    monkeypatch.setattr(its, "is_connected", lambda db, provider: False)
+    monkeypatch.setattr(its, "is_connected", lambda db, provider, user_id=1: False)
     assert await ihs._probe_oauth_integration(db_session, its.PROVIDER_SPOTIFY, refresher) == ihs.STATE_NOT_CONFIGURED
 
-    monkeypatch.setattr(its, "is_connected", lambda db, provider: True)
+    monkeypatch.setattr(its, "is_connected", lambda db, provider, user_id=1: True)
     monkeypatch.setattr(its, "get_valid_access_token", AsyncMock(return_value="tok"))
     assert await ihs._probe_oauth_integration(db_session, its.PROVIDER_SPOTIFY, refresher) == ihs.STATE_CONNECTED
 
@@ -312,6 +430,27 @@ def test_post_health_check_runs_fresh_sweep(client, db_session, monkeypatch, bro
     assert data["integrations"]["fake"]["state"] == "needs_reauth"
     assert data["integrations"]["fake"]["notified"] is True
     assert [e["event"] for e in broadcasts] == ["degraded"]
+
+
+def test_post_health_check_is_throttled(client, db_session, monkeypatch, broadcasts):
+    """A scripted POST /check inside the window must not fan out to
+    provider APIs again (#2612) — the second call serves the persisted
+    snapshot and ``checked_at`` does not advance."""
+    calls: list[str] = []
+
+    async def _counting_probe(db: Session) -> str:
+        calls.append("probe")
+        return "connected"
+
+    _use_probes(monkeypatch, {"fake": _counting_probe})
+
+    resp1 = client.post("/integrations/health/check")
+    resp2 = client.post("/integrations/health/check")
+
+    assert resp1.status_code == 200
+    assert resp2.status_code == 200
+    assert calls == ["probe"]
+    assert resp2.json()["checked_at"] == resp1.json()["checked_at"]
 
 
 def test_health_endpoints_require_auth(client_no_auth):

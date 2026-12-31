@@ -154,7 +154,8 @@ check-in `{"energy": 1-5}`), `/startup/complete`, `/startup/plan`,
   `ritual_startup_completed`/`_fast` + `ritual_day_closed`) never exceeds
   `ritual_primary_completed` — executing the primary goal pays at least
   as much as the whole planning loop. Ritual awards dedup on
-  `ritual:<day>:<event_type>` via `award_ritual_event()`.
+  `ritual:<user_id>:<day>:<event_type>` via `award_ritual_event()`
+  (callers that pass `user_id`; legacy key without it: `ritual:<day>:<event_type>`).
 
 ## 7. Integrations catalog
 

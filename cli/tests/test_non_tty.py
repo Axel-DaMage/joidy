@@ -101,6 +101,8 @@ PROMPT_REFUSALS = [
     (("vault", "link"), "--repo-url is required in non-interactive mode"),
     (("vault", "init-repo"), "--name is required in non-interactive mode"),
     (("auth", "login"), "--password is required in non-interactive mode"),
+    (("auth", "passwd"), "--current-password is required in non-interactive mode"),
+    (("users", "new"), "--username is required in non-interactive mode"),
 ]
 
 
@@ -138,6 +140,9 @@ DESTRUCTIVE_REFUSALS = [
     ("vault", "unlink"),
     ("vault", "conditions", "reset"),
     ("inbox", "triage", "--kind", "note", "--action", "delete", "--ref-id", "1"),
+    ("users", "rm", "3"),
+    ("users", "revoke-sessions", "3"),
+    ("auth", "sessions", "revoke", "fam-1"),
 ]
 
 

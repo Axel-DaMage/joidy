@@ -27,13 +27,23 @@ class SkillTreeServiceTests(unittest.TestCase):
         self.SessionLocal = sessionmaker(bind=self.engine)
 
         with self.engine.begin() as conn:
-            conn.execute(text("CREATE TABLE tags (id INTEGER PRIMARY KEY, name TEXT NOT NULL)"))
-            conn.execute(text("CREATE TABLE note_tags (note_id INTEGER NOT NULL, tag_id INTEGER NOT NULL)"))
+            conn.execute(
+                text(
+                    "CREATE TABLE tags (id INTEGER PRIMARY KEY, name TEXT NOT NULL, user_id INTEGER NOT NULL DEFAULT 1)"
+                )
+            )
+            conn.execute(
+                text(
+                    "CREATE TABLE note_tags (note_id INTEGER NOT NULL, tag_id INTEGER NOT NULL, "
+                    "user_id INTEGER NOT NULL DEFAULT 1)"
+                )
+            )
             conn.execute(
                 text(
                     "CREATE TABLE skills ("
                     "id INTEGER PRIMARY KEY AUTOINCREMENT, "
                     "tag_id INTEGER NOT NULL, "
+                    "user_id INTEGER NOT NULL DEFAULT 1, "
                     "note_count INTEGER NOT NULL DEFAULT 0, "
                     "level TEXT NOT NULL DEFAULT 'locked', "
                     "xp INTEGER NOT NULL DEFAULT 0, "

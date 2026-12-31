@@ -54,7 +54,10 @@ QUERY_BUDGETS: dict[str, int] = {
     # #2018 (#2160) — Analytics (sync DB work offloaded via asyncio.to_thread)
     "GET /analytics/dashboard": 18,
     "GET /analytics/overview": 14,
-    "GET /analytics/github": 2,
+    # #2594 — +1 vs the pre-tenancy count: resolve_github_token performs one
+    # indexed integration_tokens point lookup for the caller's stored OAuth
+    # grant before the live-API attempt (O(1), independent of data size).
+    "GET /analytics/github": 3,
     # #2019 (#2162) — Query-pattern fixes (DISTINCT, SQL aggregates, bounded lists, graph, indexes)
     "GET /goals/streak": 1,
     "GET /focus/stats": 5,

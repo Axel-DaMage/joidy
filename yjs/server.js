@@ -10,6 +10,7 @@
  * - Enforces viewer (read-only) vs editor/owner permissions per connection
  * - Loads/persists binary `notes.crdt_state` + derived Markdown to the API (2s debounce + on disconnect)
  * - Exposes internal endpoints for collaborator presence and vault-watcher external updates
+ * - Exposes /health (JSON liveness) and /metrics (Prometheus text format)
  *
  * Token transport (#2313): the JWT rides the `bearer` Sec-WebSocket-Protocol
  * channel (primary); the `?token=` query param is DEPRECATED — credentials in
@@ -384,6 +385,28 @@ export function createYjsServer(options = {}) {
     if (req.method === 'GET' && pathname === '/health') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ status: 'ok', rooms: rooms.size }));
+      return;
+    }
+
+    // Prometheus scrape target (#2327): /health is JSON and would fail
+    // scrape parsing, so metrics get their own text-format endpoint —
+    // reachable only on the internal compose network like the other
+    // services' /metrics (the 8003 host port is bound to BIND_ADDR).
+    if (req.method === 'GET' && pathname === '/metrics') {
+      let connections = 0;
+      for (const room of rooms.values()) connections += room.conns.size;
+      res.writeHead(200, { 'Content-Type': 'text/plain; version=0.0.4' });
+      res.end(
+        '# HELP yjs_rooms Active collaboration rooms.\n' +
+          '# TYPE yjs_rooms gauge\n' +
+          `yjs_rooms ${rooms.size}\n` +
+          '# HELP yjs_connections Active WebSocket connections.\n' +
+          '# TYPE yjs_connections gauge\n' +
+          `yjs_connections ${connections}\n` +
+          '# HELP yjs_uptime_seconds Yjs server uptime in seconds.\n' +
+          '# TYPE yjs_uptime_seconds gauge\n' +
+          `yjs_uptime_seconds ${Math.floor(process.uptime())}\n`,
+      );
       return;
     }
 

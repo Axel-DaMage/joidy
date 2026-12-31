@@ -62,7 +62,9 @@ def login(body: LoginRequest, db: Session = Depends(get_db)) -> Any:
 
     Credentials are read from the JSON request body, not query parameters,
     to avoid credentials leaking into URLs, proxy access logs, and browser
-    history (#647).
+    history (#647). A deactivated account is rejected after its password
+    verifies — running the credential check first keeps the deactivated
+    state from becoming an account-existence oracle (#2587).
 
     Returns a short-lived access token plus a longer-lived refresh token so
     sessions can be renewed without re-asking the password (#1285). The
@@ -76,6 +78,8 @@ def login(body: LoginRequest, db: Session = Depends(get_db)) -> Any:
     stored_password = user.password_hash if user is not None else _effective_auth_password()
     if stored_password and not verify_password(body.password, stored_password):
         raise HTTPException(status_code=401, detail="Invalid credentials")
+    if user is not None and not user.is_active:
+        raise HTTPException(status_code=403, detail="Account disabled")
 
     # Lazy sweep of expired refresh-token rows — keeps the registry bounded
     # without a background job. Consumed-but-unexpired rows stay: their
@@ -88,9 +92,15 @@ def login(body: LoginRequest, db: Session = Depends(get_db)) -> Any:
     username = user.username if user is not None else body.username
     role = user.role.value if user is not None else "admin"
 
+    refresh_token = issue_refresh_token(db, user_id=user_id, username=username, role=role)
+    # Stamp the new session's family on the access token too, so
+    # GET /auth/sessions can flag the caller's own family (#2588).
+    refresh_payload = verify_token(refresh_token, expected_type=TOKEN_TYPE_REFRESH) or {}
     return TokenResponse(
-        access_token=create_access_token(user_id=user_id, username=username, role=role),
-        refresh_token=issue_refresh_token(db, user_id=user_id, username=username, role=role),
+        access_token=create_access_token(
+            user_id=user_id, username=username, role=role, family_id=refresh_payload.get("fam")
+        ),
+        refresh_token=refresh_token,
     )
 
 
@@ -121,6 +131,18 @@ def refresh(body: RefreshRequest, db: Session = Depends(get_db)) -> Any:
     if not user_id or not jti:
         raise HTTPException(status_code=401, detail="Invalid or expired refresh token")
 
+    # The account the token was minted for must still exist and be active
+    # (#2587). A missing row means the account was deleted — unless the users
+    # table is entirely empty, which is the legacy single-user mode whose
+    # tokens (user_id=1) never resolve to a row and keep falling back to the
+    # JWT claims (#2586). Both rejection paths also kill the family so the
+    # presented token cannot simply be retried.
+    user = db.get(User, user_id)
+    account_gone = user is None and db.scalar(select(User.id).limit(1)) is not None
+    if account_gone or (user is not None and not user.is_active):
+        revoke_family_by_jti(db, jti)
+        raise HTTPException(status_code=401, detail="Invalid or expired refresh token")
+
     try:
         new_refresh_token = rotate_refresh_token(db, jti)
     except RefreshTokenError:
@@ -128,16 +150,15 @@ def refresh(body: RefreshRequest, db: Session = Depends(get_db)) -> Any:
         # server-side; leaking which case fired would be an oracle.
         raise HTTPException(status_code=401, detail="Invalid or expired refresh token") from None
 
-    # Re-read the users row so the rotated access token carries the account's
-    # *current* username/role — a role change takes effect on the next refresh
-    # instead of waiting for re-login (#2586). No row → fall back to the
-    # token payload (legacy/dev path).
-    user = db.get(User, user_id)
+    # The users row — re-read above — carries the account's *current*
+    # username/role, so a role change takes effect on the next refresh instead
+    # of waiting for re-login (#2586). No row → fall back to the token payload
+    # (legacy/dev path only; a deleted account never reaches this point).
     username = user.username if user is not None else payload.get("username", "user")
     role = user.role.value if user is not None else payload.get("role", "admin")
 
     return TokenResponse(
-        access_token=create_access_token(user_id=user_id, username=username, role=role),
+        access_token=create_access_token(user_id=user_id, username=username, role=role, family_id=payload.get("fam")),
         refresh_token=new_refresh_token,
     )
 

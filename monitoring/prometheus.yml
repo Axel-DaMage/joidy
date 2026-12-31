@@ -24,3 +24,19 @@ scrape_configs:
       - targets: ['worker:8001']
     metrics_path: /metrics
     scheme: http
+
+  # yjs exposes Prometheus metrics on /metrics (#2327) — /health is JSON
+  # and would fail scrape parsing.
+  - job_name: 'joidy-yjs'
+    static_configs:
+      - targets: ['yjs:8003']
+    metrics_path: /metrics
+    scheme: http
+
+  # Postgres has no metrics port; coverage comes from the postgres-exporter
+  # sidecar in docker-compose.monitoring.yml (#2327).
+  - job_name: 'joidy-postgres'
+    static_configs:
+      - targets: ['postgres-exporter:9187']
+    metrics_path: /metrics
+    scheme: http

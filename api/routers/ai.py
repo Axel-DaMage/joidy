@@ -180,6 +180,7 @@ async def cluster_notes(
     eps: float = Query(default=0.3, gt=0.0, le=2.0),
     min_samples: int = Query(default=3, ge=1, le=200),
     max_notes: int = Query(default=500, ge=1, le=2_000),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """Cluster notes by semantic similarity via the ai-service (#393)."""
     if not await ai_module_available():
@@ -188,7 +189,7 @@ async def cluster_notes(
         try:
             r = await client.post(
                 f"{settings.ai_service_url}/cluster",
-                params={"eps": eps, "min_samples": min_samples, "max_notes": max_notes},
+                params={"eps": eps, "min_samples": min_samples, "max_notes": max_notes, "user_id": user_id},
                 headers=internal_headers(),
             )
             r.raise_for_status()
@@ -198,7 +199,7 @@ async def cluster_notes(
             return {"clusters": [], "total_notes": 0, "error": "AI service unreachable"}
 
 
-def _recap_db_payload(db: Session, target_date: str, start: datetime, end: datetime) -> dict:
+def _recap_db_payload(db: Session, target_date: str, start: datetime, end: datetime, user_id: int = 1) -> dict:
     """Gather the day's activity from the DB for /daily-recap — runs off the
     event loop (``asyncio.to_thread``).
 
@@ -206,16 +207,20 @@ def _recap_db_payload(db: Session, target_date: str, start: datetime, end: datet
     hydrating full Note rows (content bodies can be megabytes) for two
     integers and ten strings (#1523).
     """
-    notes_filter = (Note.created_at >= start, Note.created_at < end)
+    notes_filter = (Note.user_id == user_id, Note.created_at >= start, Note.created_at < end)
     notes_created = db.query(Note).filter(*notes_filter).count()
     notes_edited = (
-        db.query(Note).filter(Note.updated_at >= start, Note.updated_at < end, Note.created_at < start).count()
+        db.query(Note)
+        .filter(Note.user_id == user_id, Note.updated_at >= start, Note.updated_at < end, Note.created_at < start)
+        .count()
     )
 
     # XP and goals — query gamification events and goals
     from models.goal import Goal
 
-    goals_completed = db.query(Goal).filter(Goal.completed_at >= start, Goal.completed_at < end).count()
+    goals_completed = (
+        db.query(Goal).filter(Goal.user_id == user_id, Goal.completed_at >= start, Goal.completed_at < end).count()
+    )
 
     note_titles = [row[0] for row in db.query(Note.title).filter(*notes_filter).order_by(Note.id.asc()).limit(10).all()]
 
@@ -235,6 +240,7 @@ def _recap_db_payload(db: Session, target_date: str, start: datetime, end: datet
 async def daily_recap(
     target_date: str | None = None,
     db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """Generate an AI daily recap from the day's activity (#354).
 
@@ -262,7 +268,7 @@ async def daily_recap(
     end = to_utc_datetime(day + timedelta(days=1))
 
     # Sync DB aggregation runs off the event loop (``asyncio.to_thread``).
-    payload = await asyncio.to_thread(_recap_db_payload, db, target_date, start, end)
+    payload = await asyncio.to_thread(_recap_db_payload, db, target_date, start, end, user_id)
 
     async with http_client(timeout=60.0) as client:
         try:
@@ -432,14 +438,20 @@ def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
-def _gather_chat_context(db: Session) -> dict:
+def _gather_chat_context(db: Session, user_id: int = 1) -> dict:
     """Collect personal context (goals, streaks/XP, top tags, recent notes)
     to send to the ai-service /chat endpoint.
 
     Kept lightweight: only titles/counts are sent, never full note content,
     to limit PII exposure and token usage.
     """
-    goals = db.query(Goal).filter(Goal.state == GoalState.ACTIVE).order_by(Goal.created_at.desc()).limit(10).all()
+    goals = (
+        db.query(Goal)
+        .filter(Goal.user_id == user_id, Goal.state == GoalState.ACTIVE)
+        .order_by(Goal.created_at.desc())
+        .limit(10)
+        .all()
+    )
     goal_ctx = [
         {
             "title": g.title,
@@ -451,7 +463,7 @@ def _gather_chat_context(db: Session) -> dict:
         for g in goals
     ]
 
-    stats = db.query(UserStats).filter(UserStats.id == 1).first()
+    stats = db.query(UserStats).filter(UserStats.user_id == user_id).first()
     xp = stats.total_xp if stats else None
     streaks_ctx: list[dict] = []
     if stats and stats.current_streak:
@@ -460,6 +472,7 @@ def _gather_chat_context(db: Session) -> dict:
     top_tags = (
         db.query(Tag.name, func.count(NoteTag.tag_id).label("n"))
         .join(NoteTag, NoteTag.tag_id == Tag.id)
+        .filter(Tag.user_id == user_id)
         .group_by(Tag.id)
         .order_by(func.count(NoteTag.tag_id).desc())
         .limit(5)
@@ -467,7 +480,7 @@ def _gather_chat_context(db: Session) -> dict:
     )
     top_tag_names = [t[0] for t in top_tags]
 
-    recent_notes = db.query(Note.title).order_by(Note.created_at.desc()).limit(10).all()
+    recent_notes = db.query(Note.title).filter(Note.user_id == user_id).order_by(Note.created_at.desc()).limit(10).all()
     recent_note_titles = [n[0] for n in recent_notes if n[0]]
 
     return {
@@ -541,7 +554,7 @@ async def chat(
 
     session = await asyncio.to_thread(_chat_preamble, db, user_id, req)
 
-    context = await asyncio.to_thread(_gather_chat_context, db)
+    context = await asyncio.to_thread(_gather_chat_context, db, user_id)
 
     async with http_client(timeout=60.0) as client:
         try:
@@ -550,6 +563,7 @@ async def chat(
                 json={
                     "messages": [m.model_dump() for m in req.messages],
                     "context": context,
+                    "user_id": user_id,
                 },
                 headers=internal_headers(),
             )
@@ -620,11 +634,12 @@ async def chat_stream(
     session = await asyncio.to_thread(_chat_preamble, db, user_id, req)
     session_id = session.id
 
-    context = await asyncio.to_thread(_gather_chat_context, db)
+    context = await asyncio.to_thread(_gather_chat_context, db, user_id)
     payload = {
         "messages": [m.model_dump() for m in req.messages],
         "context": context,
         "stream": True,
+        "user_id": user_id,
     }
     headers = internal_headers()
 
@@ -791,6 +806,7 @@ def _plan_suggest_db(
     open_tasks = (
         db.query(CalendarTask)
         .filter(
+            CalendarTask.user_id == user_id,
             CalendarTask.done.is_(False),
             or_(CalendarTask.date.is_(None), CalendarTask.date.between(week_start, week_end)),
         )

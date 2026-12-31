@@ -61,6 +61,7 @@ import CloudRain from 'lucide-svelte/icons/cloud-rain';
 import Code from 'lucide-svelte/icons/code';
 import CodeXml from 'lucide-svelte/icons/code-xml';
 import Coffee from 'lucide-svelte/icons/coffee';
+import Command from 'lucide-svelte/icons/command';
 import Copy from 'lucide-svelte/icons/copy';
 import CornerDownLeft from 'lucide-svelte/icons/corner-down-left';
 import Crown from 'lucide-svelte/icons/crown';
@@ -74,6 +75,7 @@ import EyeOff from 'lucide-svelte/icons/eye-off';
 import Feather from 'lucide-svelte/icons/feather';
 import File from 'lucide-svelte/icons/file';
 import FileCode from 'lucide-svelte/icons/file-code';
+import FileDown from 'lucide-svelte/icons/file-down';
 import FilePen from 'lucide-svelte/icons/file-pen';
 import FilePlus from 'lucide-svelte/icons/file-plus';
 import FileText from 'lucide-svelte/icons/file-text';
@@ -115,6 +117,7 @@ import Image from 'lucide-svelte/icons/image';
 import Inbox from 'lucide-svelte/icons/inbox';
 import Info from 'lucide-svelte/icons/info';
 import Italic from 'lucide-svelte/icons/italic';
+import Keyboard from 'lucide-svelte/icons/keyboard';
 import Languages from 'lucide-svelte/icons/languages';
 import Laugh from 'lucide-svelte/icons/laugh';
 import Layers from 'lucide-svelte/icons/layers';
@@ -141,6 +144,7 @@ import MapPin from 'lucide-svelte/icons/map-pin';
 import Maximize from 'lucide-svelte/icons/maximize';
 import Medal from 'lucide-svelte/icons/medal';
 import Meh from 'lucide-svelte/icons/meh';
+import Minimize2 from 'lucide-svelte/icons/minimize-2';
 import Minus from 'lucide-svelte/icons/minus';
 import Monitor from 'lucide-svelte/icons/monitor';
 import Moon from 'lucide-svelte/icons/moon';
@@ -169,6 +173,7 @@ import Plug from 'lucide-svelte/icons/plug';
 import Plus from 'lucide-svelte/icons/plus';
 import Power from 'lucide-svelte/icons/power';
 import Quote from 'lucide-svelte/icons/quote';
+import Redo2 from 'lucide-svelte/icons/redo-2';
 import RefreshCw from 'lucide-svelte/icons/refresh-cw';
 import Repeat from 'lucide-svelte/icons/repeat';
 import Repeat1 from 'lucide-svelte/icons/repeat-1';
@@ -216,6 +221,7 @@ import TrendingUp from 'lucide-svelte/icons/trending-up';
 import TriangleAlert from 'lucide-svelte/icons/triangle-alert';
 import Trophy from 'lucide-svelte/icons/trophy';
 import Type from 'lucide-svelte/icons/type';
+import Undo2 from 'lucide-svelte/icons/undo-2';
 import Unlink from 'lucide-svelte/icons/unlink';
 import Upload from 'lucide-svelte/icons/upload';
 import UserRound from 'lucide-svelte/icons/user-round';
@@ -288,6 +294,7 @@ export const LUCIDE_SET: Record<string, any> = {
   Code,
   CodeXml,
   Coffee,
+  Command,
   Copy,
   CornerDownLeft,
   Crown,
@@ -301,6 +308,7 @@ export const LUCIDE_SET: Record<string, any> = {
   Feather,
   File,
   FileCode,
+  FileDown,
   FilePen,
   FilePlus,
   FileText,
@@ -342,6 +350,7 @@ export const LUCIDE_SET: Record<string, any> = {
   Inbox,
   Info,
   Italic,
+  Keyboard,
   Languages,
   Laugh,
   Layers,
@@ -368,6 +377,7 @@ export const LUCIDE_SET: Record<string, any> = {
   Maximize,
   Medal,
   Meh,
+  Minimize2,
   Minus,
   Monitor,
   Moon,
@@ -396,6 +406,7 @@ export const LUCIDE_SET: Record<string, any> = {
   Plus,
   Power,
   Quote,
+  Redo2,
   RefreshCw,
   Repeat,
   Repeat1,
@@ -443,6 +454,7 @@ export const LUCIDE_SET: Record<string, any> = {
   TriangleAlert,
   Trophy,
   Type,
+  Undo2,
   Unlink,
   Upload,
   UserRound,

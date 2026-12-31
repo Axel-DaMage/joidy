@@ -382,8 +382,8 @@ async def list_gmail_accounts(
     return [eas.serialize_account(a) for a in accounts]
 
 
-@router.get("/accounts/auth", response_model=GmailAuthUrl, dependencies=[Depends(get_current_user)])
-def gmail_account_auth_url(request: Request) -> Any:
+@router.get("/accounts/auth", response_model=GmailAuthUrl)
+def gmail_account_auth_url(request: Request, user_id: int = Depends(get_current_user)) -> Any:
     """OAuth consent URL for connecting an ADDITIONAL gmail mailbox.
 
     Same Google consent screen and same registered ``google_redirect_uri``
@@ -399,7 +399,9 @@ def gmail_account_auth_url(request: Request) -> Any:
             str(request.base_url), "/integrations/google/callback"
         )
         verifier, challenge = gs.generate_pkce()
-        extra = gs.seal_flow_params(verifier, redirect_uri)
+        # The callback is unauthenticated — the caller's tenancy travels
+        # sealed inside the signed state (#2594).
+        extra = gs.seal_flow_params(verifier, redirect_uri, user_id)
         state = oauth_state.generate_state("gmail", extra=extra)
         url = gs.get_auth_url(state=state, redirect_uri=redirect_uri, code_challenge=challenge)
     except RuntimeError as exc:
@@ -436,8 +438,7 @@ async def handle_gmail_connect_callback(code: str, error: str, state: str, db: S
     shared ``/integrations/google/callback`` dispatch.
 
     The callback is unauthenticated (browser redirect); the account binds to
-    the single-user id — same convention as the google callback storing the
-    shared ``google_tokens`` row.
+    the user id sealed into the signed state by ``/accounts/auth`` (#2594).
     """
     if error:
         return oauth_flow.callback_page(ok=False, message="Error de autorización con Google", provider="gmail")
@@ -451,7 +452,7 @@ async def handle_gmail_connect_callback(code: str, error: str, state: str, db: S
     # PKCE flow params (#2235) sealed in the state by the auth endpoint —
     # a state without them is stale/forged and rejected outright.
     extra = oauth_state.get_state_extra(state, "gmail")
-    verifier, redirect_uri = gs.open_flow_params(extra) if extra else (None, None)
+    verifier, redirect_uri, user_id = gs.open_flow_params(extra) if extra else (None, None, 1)
     if not verifier or not redirect_uri:
         return oauth_flow.callback_page(
             ok=False, message="Estado OAuth inválido o expirado", status_code=403, provider="gmail"
@@ -474,7 +475,7 @@ async def handle_gmail_connect_callback(code: str, error: str, state: str, db: S
         except Exception:  # noqa: BLE001 — placeholder resolves lazily later
             profile = None
 
-    await eas.store_gmail_tokens(db, 1, address, tokens, profile=profile)
+    await eas.store_gmail_tokens(db, user_id, address, tokens, profile=profile)
     return oauth_flow.callback_page(ok=True, message="Cuenta de Gmail conectada", provider="gmail")
 
 

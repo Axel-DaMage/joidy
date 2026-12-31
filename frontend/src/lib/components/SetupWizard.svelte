@@ -4,7 +4,7 @@
   import { get } from 'svelte/store';
   import { api } from '$lib/api';
   import { showNotification } from '$lib/stores/notifications';
-  import { session, getToken } from '$lib/stores/session';
+  import { session, getToken, decodeJwtClaims } from '$lib/stores/session';
   import { getLocale } from '$lib/stores/locale';
   import { themeMode, type ThemeMode } from '$lib/stores/settings';
   import { workMins, breakMins } from '$lib/stores/pomodoro';
@@ -334,9 +334,12 @@ import { refreshRitual } from '$lib/stores/ritual';
     try {
       const res = await api.auth.login(password, 'user');
       session.setTokens(res.access_token, res.refresh_token);
+      // Bind to the verified identity in the JWT claims (#2589).
+      const claims = decodeJwtClaims(res.access_token);
       session.login({
-        id: '1',
-        username: 'user',
+        id: String(claims?.sub ?? '1'),
+        username: String(claims?.username ?? 'user'),
+        role: String(claims?.role ?? 'admin'),
         token: res.access_token,
         refreshToken: res.refresh_token,
         preferences: { theme: 'dark', timezone: 'UTC', language: getLocale() },

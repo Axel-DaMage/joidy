@@ -3,7 +3,12 @@
   import { type Note } from '$lib/api';
   import { attachmentMarkdown, uploadAttachment } from '$lib/utils/attachments';
   import { showNotification } from '$lib/stores/gamification';
+  import {
+    EDITOR_UPLOAD_EVENT,
+    type EditorUploadKind,
+  } from '$lib/stores/editorActions';
   import NoteExportMenu from './NoteExportMenu.svelte';
+  import { onMount } from 'svelte';
   import { t } from 'svelte-i18n';
 
   interface Props {
@@ -96,6 +101,19 @@
   function openFileUpload() {
     fileInputEl?.click();
   }
+
+  // Palette/keybinding entry point (#2558): the note editor's command
+  // dispatcher fires this window event for `editor.insertImage` /
+  // `editor.insertFile` — the upload inputs are toolbar-internal DOM.
+  onMount(() => {
+    const onUpload = (e: Event) => {
+      const kind = (e as CustomEvent<EditorUploadKind>).detail;
+      if (kind === 'image') openImageUpload();
+      else if (kind === 'file') openFileUpload();
+    };
+    window.addEventListener(EDITOR_UPLOAD_EVENT, onUpload);
+    return () => window.removeEventListener(EDITOR_UPLOAD_EVENT, onUpload);
+  });
 </script>
 
 <!-- Toolbar -->

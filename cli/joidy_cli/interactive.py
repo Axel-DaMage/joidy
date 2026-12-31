@@ -189,9 +189,9 @@ def _list(api: client_mod.ApiClient, path: str, columns: list[str]) -> None:
 def _login(api: client_mod.ApiClient) -> None:
     username = _input(f"username [{'user'}]: ").strip() or "user"
     password = typer.prompt("password", hide_input=True)
-    token, refresh_token = do_login(api, username, password)
-    path = config.store_token(token, api.base_url, refresh_token=refresh_token)
-    api.token = token
+    data = do_login(api, username, password)
+    path = config.store_token(data["access_token"], api.base_url, refresh_token=data.get("refresh_token"))
+    api.token = data["access_token"]
     typer.echo(f"logged in — token stored in {path}")
 
 
