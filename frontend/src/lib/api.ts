@@ -3162,6 +3162,57 @@ export const api = {
       ),
   },
 
+  // ── Developer diagnostics (#2553) ─────────────────────────────────────────
+  // Backend: api/routers/diagnostics.py. Every endpoint is JWT-gated and the
+  // bundle/agent-context payloads are scrubbed of secrets server-side.
+  diagnostics: {
+    logServices: () =>
+      req<{
+        services: {
+          service: string;
+          file: string;
+          available: boolean;
+          size_bytes: number | null;
+          modified: string | null;
+        }[];
+      }>('GET', '/diagnostics/logs/services'),
+    logs: (
+      service: string,
+      opts?: { lines?: number; level?: string; search?: string }
+    ) => {
+      const params = new URLSearchParams({ service });
+      params.set('lines', String(opts?.lines ?? 200));
+      if (opts?.level) params.set('level', opts.level);
+      if (opts?.search) params.set('search', opts.search);
+      return req<{
+        service: string;
+        file: string;
+        matched: number;
+        truncated: boolean;
+        lines: {
+          raw: string;
+          level: string | null;
+          ts: string | null;
+          logger?: string;
+          message: string;
+        }[];
+      }>('GET', `/diagnostics/logs?${params.toString()}`);
+    },
+    bundle: () => req<Record<string, unknown>>('GET', '/diagnostics/bundle'),
+    agentContext: () => req<Record<string, unknown>>('GET', '/diagnostics/agent-context'),
+    // Legacy /debug (main.py) — exists only when APP_ENV != production.
+    debug: () => req<Record<string, unknown>>('GET', '/debug'),
+    getLogLevel: () =>
+      req<{ level: string; configured: string; levels: string[] }>(
+        'GET',
+        '/diagnostics/log-level'
+      ),
+    setLogLevel: (level: string) =>
+      req<{ level: string; persisted: boolean }>('POST', '/diagnostics/log-level', {
+        level,
+      }),
+  },
+
   // Share-only public ingress (#2572): ephemeral cloudflared quick tunnel +
   // share-proxy whitelist. `url`/`registered_at` come from the supervisor's
   // last registration; `active` means public_url currently points at the

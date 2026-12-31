@@ -77,7 +77,9 @@ def setup_logging() -> None:
     is_production = settings.app_env == "production"
 
     root = logging.getLogger()
-    root.setLevel(logging.INFO)
+    # LOG_LEVEL (#2553): Settings → Developer surfaces a UI for this; unknown
+    # values degrade to INFO rather than failing boot.
+    root.setLevel(getattr(logging, (settings.log_level or "INFO").upper(), logging.INFO))
 
     # Clear existing handlers (like those from uvicorn) so we don't get duplicates or bypassed logging
     for handler in root.handlers[:]:
