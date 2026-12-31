@@ -36,6 +36,7 @@ from services import agent_tools
 from services.ai_status import ai_module_available
 from services.auth_service import get_current_user
 from services.http_client import http_client, internal_headers
+from services.locale_service import get_user_locale, tr
 from sqlalchemy.orm import Session
 
 from routers.ai import ChatRequest
@@ -172,10 +173,17 @@ async def agent_chat(
         _validate_chat_messages,
     )
 
+    user_locale = await asyncio.to_thread(get_user_locale, db, user_id)
     if not await ai_module_available():
         return {
             **_ai_disabled_response("agent-chat"),
-            "response": "El asistente de IA está deshabilitado en este modo.",
+            "response": tr(
+                user_locale,
+                {
+                    "es": "El asistente de IA está deshabilitado en este modo.",
+                    "en": "The AI assistant is disabled in this mode.",
+                },
+            ),
             "suggestions": [],
             "tool_calls": [],
             "pending_actions": [],
@@ -196,6 +204,7 @@ async def agent_chat(
                     # Scopes agent-memory recall to the calling user (#2551);
                     # ignored by ai-service builds that predate the field.
                     "user_id": user_id,
+                    "locale": user_locale,
                 },
                 headers=internal_headers(),
             )
@@ -208,14 +217,18 @@ async def agent_chat(
                 _persist_chat_reply,
                 db,
                 session,
-                _CHAT_ERROR_MESSAGE,
+                tr(user_locale, _CHAT_ERROR_MESSAGE),
                 {"error": True, "status": "unavailable"},
             )
             return {
                 "status": "unavailable",
-                "response": (
-                    "El asistente no está disponible en este momento. "
-                    "Verifica la configuración de IA e inténtalo de nuevo."
+                "response": tr(
+                    user_locale,
+                    {
+                        "es": "El asistente no está disponible en este momento. "
+                        "Verifica la configuración de IA e inténtalo de nuevo.",
+                        "en": "The assistant is unavailable right now. Check the AI configuration and try again.",
+                    },
                 ),
                 "error": upstream_detail or type(exc).__name__,
                 "suggestions": [],
@@ -235,7 +248,7 @@ async def agent_chat(
             _persist_chat_reply,
             db,
             session,
-            answer or _CHAT_ERROR_MESSAGE,
+            answer or tr(user_locale, _CHAT_ERROR_MESSAGE),
             {"error": True, "status": data.get("status") or "error", **(extra or {})},
         )
 
