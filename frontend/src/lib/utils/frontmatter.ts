@@ -10,7 +10,7 @@
 // Lossy note: YAML comments and blank lines between properties are NOT
 // preserved on emit (documented limitation — Obsidian does the same).
 
-import { dump as yamlDump, load as yamlLoad } from 'js-yaml';
+import { CORE_SCHEMA, dump as yamlDump, load as yamlLoad, timestampTag } from 'js-yaml';
 
 export type FrontmatterRowType =
   | 'text'
@@ -83,6 +83,10 @@ const INDENTED_RE = /^[ \t]/;
 const BLOCK_SCALAR_RE = /^[|>][+-]?[1-9]?\s*$/;
 const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+// YAML 1.2 core scalar semantics plus timestamps — the effective
+// js-yaml v4 default this parser was written against.
+const FRONTMATTER_YAML_SCHEMA = CORE_SCHEMA.withTags(timestampTag);
+
 // Keys added through the panel must stay readable by the naive backend parser.
 export const SAFE_KEY_RE = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
 
@@ -94,7 +98,7 @@ export function frontmatterBody(raw: string): string {
 
 function scalarFromText(text: string): unknown {
   try {
-    return yamlLoad(text);
+    return yamlLoad(text, { schema: FRONTMATTER_YAML_SCHEMA });
   } catch {
     return undefined;
   }
