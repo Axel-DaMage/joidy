@@ -289,6 +289,18 @@ def test_calendar_task_goal_link_must_be_own_goal(client: TestClient, db_session
         assert resp.status_code == 404
 
 
+def test_calendar_task_note_link_must_be_own_note(client: TestClient, db_session: Session):
+    foreign = _seed_note(db_session, user_id=1, title="foreign-note")
+    own_note = _seed_note(db_session, user_id=2, title="own-note")
+    with client_as(db_session, 2) as other:
+        own = other.post("/calendar/tasks", json={"title": "own"}).json()
+        resp = other.patch(f"/calendar/tasks/{own['id']}", json={"note_id": foreign.id})
+        assert resp.status_code == 404
+        resp = other.patch(f"/calendar/tasks/{own['id']}", json={"note_id": own_note.id})
+        assert resp.status_code == 200
+        assert resp.json()["note_id"] == own_note.id
+
+
 # ─── Planning ─────────────────────────────────────────────────────────────────
 
 
