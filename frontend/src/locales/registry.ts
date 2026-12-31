@@ -58,4 +58,9 @@ export const LOCALE_REGISTRY = [
   { code: 'de', label: 'Deutsch', loader: () => import('./de/common.json') },
   { code: 'it', label: 'Italiano', loader: () => import('./it/common.json') },
   { code: 'nl', label: 'Nederlands', loader: () => import('./nl/common.json') },
+  { code: 'ja', label: '日本語', loader: () => import('./ja/common.json') },
+  { code: 'zh', label: '简体中文', loader: () => import('./zh/common.json') },
+  { code: 'ko', label: '한국어', loader: () => import('./ko/common.json') },
+  { code: 'pl', label: 'Polski', loader: () => import('./pl/common.json') },
+  { code: 'ru', label: 'Русский', loader: () => import('./ru/common.json') },
 ] as const satisfies readonly LocaleManifestEntry[];
