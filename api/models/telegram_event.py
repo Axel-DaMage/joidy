@@ -20,6 +20,10 @@ class TelegramEvent(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     update_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     telegram_user_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # Resolved joidy owner (#2594). NULL for senders that map to no account
+    # (unmapped/unauthorized) — unlike the other tenancy columns there is
+    # no sensible default.
+    user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     chat_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     command: Mapped[str] = mapped_column(String(32), default="")
     message_text: Mapped[str] = mapped_column(Text, default="")

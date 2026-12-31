@@ -17,7 +17,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import httpx
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
+from sqlalchemy.pool import QueuePool, StaticPool
 
 # Stub sqlite_vec before importing app modules (matches conftest pattern).
 if "sqlite_vec" not in sys.modules:
@@ -357,10 +357,31 @@ class RefreshRaceTest(GoogleTokenTestBase):
 
     def setUp(self) -> None:
         super().setUp()
-        gts_module._grant_revoked = False
+        gts_module._grant_revoked.clear()
+        # #2672: StaticPool's single shared DBAPI connection corrupts session
+        # state under ``asyncio.to_thread`` concurrency — the winner's commit
+        # lands inside the loser's in-flight transaction and the loser's
+        # ``db.refresh`` intermittently raises SQLAlchemyError, which
+        # ``get_valid_access_token`` swallows as None. Give each request
+        # session its own connection to the same in-memory database via a
+        # shared-cache URI + QueuePool. ``READ UNCOMMITTED`` mirrors the
+        # Postgres READ COMMITTED semantics the service runs against: without
+        # it the loser's open read transaction holds a shared-cache table
+        # lock that fails the winner's commit outright ("database table is
+        # locked" — SQLITE_LOCKED ignores busy timeouts) and its re-read
+        # would never observe the winner's row.
+        self.engine.dispose()
+        self.engine = create_engine(
+            "sqlite:///file:gts_refresh_race?mode=memory&cache=shared&uri=true",
+            connect_args={"check_same_thread": False},
+            poolclass=QueuePool,
+            isolation_level="READ UNCOMMITTED",
+        )
+        Base.metadata.create_all(self.engine)
+        self.Session = sessionmaker(bind=self.engine)
 
     def tearDown(self) -> None:
-        gts_module._grant_revoked = False
+        gts_module._grant_revoked.clear()
         super().tearDown()
 
     def test_concurrent_refresh_serializes_and_refreshes_once(self) -> None:
@@ -426,10 +447,10 @@ class InvalidGrantLatchTest(GoogleTokenTestBase):
 
     def setUp(self) -> None:
         super().setUp()
-        gts_module._grant_revoked = False
+        gts_module._grant_revoked.clear()
 
     def tearDown(self) -> None:
-        gts_module._grant_revoked = False
+        gts_module._grant_revoked.clear()
         super().tearDown()
 
     @staticmethod

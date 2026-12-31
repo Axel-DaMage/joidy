@@ -10,6 +10,13 @@
   import { notes } from '$lib/stores/notes';
   import { themeMode, devMode } from '$lib/stores/settings';
   import { isOpen, close } from '$lib/stores/commandPalette';
+  import { resolvedBindings } from '$lib/stores/keybindings';
+  import {
+    editorActionsActive,
+    isEditorCommandAvailable,
+    dispatchEditorCommand,
+  } from '$lib/stores/editorActions';
+  import { COMMANDS, formatChord } from '$lib/utils/keybindings';
   import { t } from 'svelte-i18n';
   import { createTimerRegistry } from '$lib/utils/timer';
   import { focusTrap } from '$lib/actions/focusTrap';
@@ -26,6 +33,8 @@
     title: string;
     icon: string;
     hint?: string;
+    /** Literal (non-i18n) hint — the resolved chord for editor commands. */
+    hintText?: string;
     action: () => void;
   }
 
@@ -294,9 +303,32 @@
         ]
       : [];
 
+    // Editor commands (#2558): registry-driven and gated on a mounted note
+    // editor — a dispatcher-less command would be a dead click. The hint
+    // shows the command's effective chord so the palette doubles as a
+    // shortcut cheatsheet.
+    const editorCommands: Command[] = $editorActionsActive
+      ? COMMANDS.filter((c) => c.scope === 'editor' && isEditorCommandAvailable(c.id)).map(
+          (c) => ({
+            type: 'commandPalette.groups.editor',
+            title: `commands.${c.id}`,
+            icon: c.icon,
+            hintText: $resolvedBindings.byCommand[c.id]?.[0]
+              ? formatChord($resolvedBindings.byCommand[c.id][0])
+              : undefined,
+            action: () => dispatchEditorCommand(c.id),
+          })
+        )
+      : [];
+
     // Command defs store i18n keys — resolve them here so search/sort/grouping
     // operate on the localized strings (#1272).
-    const allCommands = [...navCommands, ...actionCommands, ...closeDayCommands].map((c) => ({
+    const allCommands = [
+      ...navCommands,
+      ...actionCommands,
+      ...closeDayCommands,
+      ...editorCommands,
+    ].map((c) => ({
       ...c,
       type: $t(c.type),
       title: $t(c.title),
@@ -492,6 +524,9 @@
               <DynamicIcon name={item.icon} size={14} />
               <span class="cp-item-title">{item.title}</span>
               <span class="visually-hidden">{item.type}</span>
+              {#if item.hintText}
+                <kbd class="cp-chord mono">{item.hintText}</kbd>
+              {/if}
               {#if index === selectedIndex}
                 <span class="cp-item-hint">
                   <CornerDownLeft size={12} />
@@ -624,6 +659,16 @@
     color: var(--text-muted);
     display: flex;
     align-items: center;
+  }
+
+  .cp-chord {
+    font-size: 10px;
+    padding: 2px 6px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    color: var(--text-muted);
+    white-space: nowrap;
   }
 
   @media (max-width: 560px) {

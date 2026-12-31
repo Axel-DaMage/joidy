@@ -121,9 +121,20 @@ _READ_ONLY_VERBS = {
     "top-tracks",
     "playlists",
     "playlist",
+    "me",
 }
 
-_CONFIRM_VERBS = {"rm", "delete", "unlink", "disconnect", "clear-history", "bulk-delete", "purge"}
+_CONFIRM_VERBS = {
+    "rm",
+    "delete",
+    "unlink",
+    "disconnect",
+    "clear-history",
+    "bulk-delete",
+    "purge",
+    "revoke",
+    "revoke-sessions",
+}
 
 
 def _arg_placeholder(name: str) -> str:

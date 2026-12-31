@@ -468,7 +468,7 @@ class SyncAllTest(CalendarTestBase):
                 {"id": "hidden", "selected": False},
             ]
 
-            async def fake_sync(db_, token, calendar_id, calendar_color=None):
+            async def fake_sync(db_, token, calendar_id, calendar_color=None, user_id=1):
                 db_.add(GoogleCalendarSyncState(user_id=1, calendar_id=calendar_id))
                 db_.commit()
                 return {"calendar_id": calendar_id, "synced": 1, "deleted": 0, "incremental": False}
@@ -496,7 +496,7 @@ class SyncAllTest(CalendarTestBase):
         with self.Session() as db:
             calendars = [{"id": "bad"}, {"id": "good", "selected": True}]
 
-            async def fake_sync(db_, token, calendar_id, calendar_color=None):
+            async def fake_sync(db_, token, calendar_id, calendar_color=None, user_id=1):
                 if calendar_id == "bad":
                     raise _mk_http_status_error(403)
                 return {"calendar_id": calendar_id, "synced": 1, "deleted": 0, "incremental": False}
@@ -517,7 +517,7 @@ class SyncAllTest(CalendarTestBase):
             calendars = [{"id": "primary", "primary": True, "backgroundColor": "#4285f4"}]
             seen: list[str | None] = []
 
-            async def fake_sync(db_, token, calendar_id, calendar_color=None):
+            async def fake_sync(db_, token, calendar_id, calendar_color=None, user_id=1):
                 seen.append(calendar_color)
                 return {"calendar_id": calendar_id, "synced": 0, "deleted": 0, "incremental": False}
 

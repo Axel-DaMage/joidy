@@ -63,6 +63,14 @@ const DEFAULT_SERVER_URL: &str = "http://localhost:3000";
 const SPLASH_PROTOCOL: &str = "joidy-splash";
 const SPLASH_HTML: &str = include_str!("../splash.html");
 
+/// CSP for the splash page (#2315). `app.security.csp` in tauri.conf.json is
+/// only injected into HTML served by the built-in asset protocol — a custom
+/// `register_uri_scheme_protocol` response gets no policy unless we set the
+/// header ourselves. The page is fully self-contained: its inline script and
+/// style need `unsafe-inline`, every other directive stays `none` (nothing to
+/// load, connect to, or frame).
+const SPLASH_CSP: &str = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
 fn splash_url() -> tauri::Url {
     tauri::Url::parse(&format!("{SPLASH_PROTOCOL}://localhost/index.html"))
         .expect("the splash URL is a compile-time constant")
@@ -255,6 +263,7 @@ pub fn run() {
                     tauri::http::header::CONTENT_TYPE,
                     "text/html; charset=utf-8",
                 )
+                .header(tauri::http::header::CONTENT_SECURITY_POLICY, SPLASH_CSP)
                 .body(SPLASH_HTML.as_bytes().to_vec())
                 .expect("the static splash response is valid")
         });
@@ -373,6 +382,26 @@ mod tests {
             .expect("main window should declare an initial url");
         assert_eq!(configured, splash_url().as_str());
         assert_eq!(splash_url().scheme(), SPLASH_PROTOCOL);
+    }
+
+    #[test]
+    fn configured_csp_is_restrictive_not_null() {
+        // #2315: `app.security.csp` must never regress to null — it is the
+        // only policy covering bundled HTML assets. (The splash page sets
+        // its own CSP header in the custom protocol handler.)
+        let config: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json"))
+            .expect("tauri.conf.json should parse");
+        let csp = &config["app"]["security"]["csp"];
+        assert!(!csp.is_null(), "security.csp must be a restrictive policy");
+        let policy = serde_json::to_string(csp).expect("csp should serialize");
+        assert!(
+            policy.contains("default-src"),
+            "csp must pin a default-src directive, got {policy}"
+        );
+        assert!(
+            !policy.contains("'unsafe-eval'"),
+            "csp must never allow unsafe-eval, got {policy}"
+        );
     }
 
     #[test]

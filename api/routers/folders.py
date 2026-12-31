@@ -34,7 +34,7 @@ def _is_hidden_or_internal(name: str) -> bool:
     return name.startswith(".")
 
 
-def _get_safe_path(vault: str, requested: str) -> str:
+def _get_safe_path(vault: str, requested: str, user_id: int | None = 1) -> str:
     """Resolve a vault-relative path and make sure it stays inside the vault.
 
     Confinement is delegated to ``resolve_confined_source_path`` — the same
@@ -49,7 +49,7 @@ def _get_safe_path(vault: str, requested: str) -> str:
       cannot be created or deleted either;
     - anything else (traversal, prefix confusion, symlink escape).
     """
-    resolved = resolve_confined_source_path(os.path.join(vault, requested), require_markdown=False)
+    resolved = resolve_confined_source_path(os.path.join(vault, requested), require_markdown=False, user_id=user_id)
     if resolved is not None:
         return resolved
     if os.path.realpath(os.path.join(vault, requested)) == os.path.realpath(vault):
@@ -89,8 +89,11 @@ def _list_vault_folders(vault: str) -> list[str]:
 
 
 @router.get("/")
-def list_folders(user: dict = Depends(get_current_user)) -> Any:
-    vault = get_effective_vault_path()
+def list_folders(user: int = Depends(get_current_user)) -> Any:
+    # ``user`` is the authenticated ``user_id`` (#2595) — the listing is
+    # confined to their tenancy root; ``.users`` can never appear because it
+    # is a hidden segment and sibling roots live outside their root entirely.
+    vault = get_effective_vault_path(user)
     if not vault:
         raise HTTPException(status_code=400, detail="Vault path is not configured")
 
@@ -105,14 +108,14 @@ def list_folders(user: dict = Depends(get_current_user)) -> Any:
 @router.post("/")
 def create_folder(
     folder: FolderCreate,
-    user: dict = Depends(get_current_user),
+    user: int = Depends(get_current_user),
 ) -> Any:
-    vault = get_effective_vault_path()
+    vault = get_effective_vault_path(user)
     if not vault:
         raise HTTPException(status_code=400, detail="Vault path is not configured")
 
     _validate_folder_name(folder.path)
-    full_path = _get_safe_path(vault, folder.path)
+    full_path = _get_safe_path(vault, folder.path, user)
     if os.path.exists(full_path):
         raise HTTPException(status_code=400, detail="Folder already exists")
 
@@ -127,16 +130,16 @@ def create_folder(
 @router.delete("/{path:path}")
 def delete_folder(
     path: str,
-    user: dict = Depends(get_current_user),
+    user: int = Depends(get_current_user),
 ) -> Any:
-    vault = get_effective_vault_path()
+    vault = get_effective_vault_path(user)
     if not vault:
         raise HTTPException(status_code=400, detail="Vault path is not configured")
 
     # Same contract as create (#1313): reject "."/".."/empty segments and
     # invalid characters before the resolved path ever reaches rmtree.
     _validate_folder_name(path)
-    full_path = _get_safe_path(vault, path)
+    full_path = _get_safe_path(vault, path, user)
     if not os.path.exists(full_path):
         raise HTTPException(status_code=404, detail="Folder not found")
 

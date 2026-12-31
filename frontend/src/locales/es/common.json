@@ -448,6 +448,7 @@
       "appearance": "Apariencia",
       "advanced": "Avanzado",
       "editor": "Editor",
+      "shortcuts": "Atajos de teclado",
       "vault": "Vault",
       "git-sync": "Git Sync",
       "integrations": "Integraciones",
@@ -455,6 +456,7 @@
       "app": "Aplicación",
       "desktop": "Escritorio",
       "session": "Sesión",
+      "users": "Usuarios",
       "services": "Servicios",
       "developer": "Desarrollador"
     },
@@ -462,6 +464,7 @@
       "appearance": "Tema, formato de hora, idioma, colores de acento e iconos.",
       "advanced": "Metadatos, carpetas ocultas, papelera y línea de etiquetas.",
       "editor": "Modo de edición, vim, fuente, corrector, ajuste, máquina de escribir y autoguardado.",
+      "shortcuts": "Reasigna los atajos de la app y del editor. Los cambios se sincronizan con tu cuenta.",
       "vault": "Ubicación del vault y modo de escritura.",
       "git-sync": "Vincula el vault a GitHub y configura commit, push y pull automáticos.",
       "integrations": "Conexiones con GitHub, Google, Strava, contactos y Spotify.",
@@ -469,6 +472,7 @@
       "app": "Instala Joidy como aplicación en tu dispositivo.",
       "desktop": "Versión de la app de escritorio y actualizaciones.",
       "session": "Usuario actual y cierre de sesión.",
+      "users": "Gestiona las cuentas de usuario (solo administradores).",
       "services": "Estado y control de los servicios de Joidy.",
       "developer": "Repositorio y modo desarrollo."
     },
@@ -597,7 +601,7 @@
     "editor": {
       "title": "Editor",
       "vimMode": "Modo Vim",
-      "vimModeHint": "Edición modal NORMAL/INSERT en el editor markdown (hjkl, dd, yy, p, i, Esc).",
+      "vimModeHint": "Edición modal NORMAL/INSERT en ambas superficies — Markdown y Visual (hjkl, dd, yy, p, i, Esc). En Visual es un subconjunto de vim (sin conteos ni selección visual).",
       "vimModeTouchHint": "No disponible en dispositivos solo táctiles.",
       "on": "activado",
       "off": "desactivado",
@@ -624,12 +628,55 @@
       "autosaveDelay": "Retardo de autoguardado",
       "autosaveDelayHint": "Tiempo de inactividad antes de guardar los cambios automáticamente."
     },
+    "shortcuts": {
+      "hint": "Haz clic en + para grabar un atajo nuevo. \"Ctrl\" es Ctrl en Windows/Linux o ⌘ en macOS. Los conflictos son avisos — gana el primer comando que coincide.",
+      "vimHint": "Las columnas Vim NORMAL/INSERT asignan comandos solo mientras ese modo está activo. Los movimientos propios de vim (hjkl, dd…) son fijos — las teclas sin modificador solo funcionan con el foco fuera del texto, así que prefiere combinaciones con modificador.",
+      "groupGlobal": "Global",
+      "groupEditor": "Editor",
+      "colEditor": "Editor",
+      "colVimNormal": "Vim Normal",
+      "colVimInsert": "Vim Insert",
+      "customized": "{count} personalizados",
+      "resetAll": "Restablecer todo",
+      "resetDefault": "Restablecer por defecto",
+      "addBinding": "Añadir atajo",
+      "removeBinding": "Quitar {chord}",
+      "unbound": "Sin asignar",
+      "recording": "Pulsa teclas…",
+      "bareChordRejected": "{chord} necesita un modificador (Ctrl/⌘ o Alt) fuera de los ámbitos vim.",
+      "conflict": "{chord} entra en conflicto con {commands}"
+    },
     "session": {
       "title": "Sesión",
       "logout": "Cerrar sesión",
       "noUser": "Sin sesión",
       "loggedOut": "Sesión cerrada",
-      "hint": "Cierra la sesión para volver a la pantalla de inicio de sesión."
+      "hint": "Cierra la sesión para volver a la pantalla de inicio de sesión.",
+      "profileTitle": "Perfil",
+      "username": "Nombre de usuario",
+      "usernamePh": "Tu nombre de acceso",
+      "saveProfile": "Guardar perfil",
+      "profileSaved": "Perfil actualizado",
+      "passwordTitle": "Cambiar contraseña",
+      "currentPassword": "Contraseña actual",
+      "newPassword": "Nueva contraseña",
+      "confirmPassword": "Confirmar contraseña",
+      "passwordMismatch": "Las contraseñas no coinciden",
+      "passwordEmpty": "Introduce una nueva contraseña",
+      "changePassword": "Cambiar contraseña",
+      "passwordChanged": "Contraseña actualizada",
+      "sessionsTitle": "Sesiones activas",
+      "sessionsLoading": "Cargando sesiones…",
+      "sessionEntry": "Sesión",
+      "currentDevice": "Este dispositivo",
+      "lastActive": "Última actividad",
+      "firstSeen": "Primera vez",
+      "expires": "Expira",
+      "revoke": "Revocar",
+      "sessionRevoked": "Sesión revocada",
+      "sessionsEmpty": "No se encontraron sesiones activas.",
+      "apiDown": "La gestión de perfil y contraseña requiere la API de usuarios, aún no disponible en este backend.",
+      "sessionsApiDown": "La API de sesiones aún no está disponible en este backend."
     },
     "status": {
       "connected": "Conectado",
@@ -825,6 +872,31 @@
       "tunnelPending": "El túnel está activado pero aún no registró una URL pública — aparecerá aquí cuando cloudflared conecte (ver `joidy logs share-tunnel`).",
       "tunnelCopy": "Copiar URL pública",
       "tunnelHint": "Los enlaces se exponen mediante un túnel efímero `*.trycloudflare.com` que solo sirve páginas de notas compartidas — la URL cambia en cada reinicio y los enlaces de sesiones anteriores dejan de funcionar."
+    },
+    "roles": {
+      "admin": "Administrador",
+      "editor": "Editor",
+      "commenter": "Comentador",
+      "viewer": "Lector"
+    },
+    "users": {
+      "usernamePh": "Nuevo nombre de usuario",
+      "role": "Rol",
+      "create": "Crear usuario",
+      "createHint": "El nuevo usuario elige su contraseña en el primer inicio de sesión.",
+      "created": "Usuario \"{name}\" creado",
+      "you": "tú",
+      "passwordPending": "Contraseña pendiente",
+      "active": "Activo",
+      "inactive": "Inactivo",
+      "revokeSessions": "Cerrar sesión en todas partes",
+      "sessionsRevoked": "Todas las sesiones de \"{name}\" revocadas",
+      "delete": "Eliminar usuario",
+      "deleteConfirm": "¿Eliminar a \"{name}\"? Esta acción no se puede deshacer.",
+      "deleted": "Usuario \"{name}\" eliminado",
+      "empty": "No se encontraron usuarios.",
+      "loading": "Cargando usuarios…",
+      "apiDown": "La API de usuarios aún no está disponible en este backend."
     }
   },
   "quickCapture": {
@@ -1542,6 +1614,43 @@
     "saveError": "No se pudo guardar la nota. Inténtalo de nuevo.",
     "momentaryTitle": "Borrador Efímero"
   },
+  "commands": {
+    "app": {
+      "commandPalette": "Alternar paleta de comandos",
+      "openSettings": "Abrir ajustes"
+    },
+    "editor": {
+      "save": "Guardar nota",
+      "undo": "Deshacer",
+      "redo": "Rehacer",
+      "togglePreview": "Alternar vista previa",
+      "toggleWysiwyg": "Alternar editor raw / visual",
+      "toggleZen": "Alternar modo zen",
+      "exitZen": "Salir del modo zen",
+      "prevNote": "Nota anterior",
+      "nextNote": "Nota siguiente",
+      "insertTemplate": "Insertar plantilla",
+      "format": {
+        "bold": "Formato: negrita",
+        "italic": "Formato: cursiva",
+        "strikethrough": "Formato: tachado",
+        "h1": "Formato: título 1",
+        "h2": "Formato: título 2",
+        "h3": "Formato: título 3",
+        "ul": "Formato: lista con viñetas",
+        "ol": "Formato: lista numerada",
+        "link": "Formato: enlace",
+        "quote": "Formato: cita",
+        "code": "Formato: bloque de código"
+      },
+      "insertImage": "Insertar imagen",
+      "insertFile": "Adjuntar archivo",
+      "exportMarkdown": "Exportar nota como Markdown",
+      "exportHtml": "Exportar nota como HTML",
+      "copyMarkdown": "Copiar nota como Markdown",
+      "delete": "Eliminar nota"
+    }
+  },
   "treeContextMenu": {
     "newNoteHere": "Nueva nota aquí",
     "rename": "Renombrar",
@@ -1803,6 +1912,26 @@
     "fileUploaded": "Archivo subido",
     "visualPlaceholder": "Escribe algo... (guardado automático)",
     "markdownPlaceholder": "Escribe en markdown... (guardado automático, Ctrl+P para preview)",
+    "suggestNotesLabel": "Sugerencias de notas",
+    "suggestCommandsLabel": "Comandos de barra",
+    "suggestNoNotes": "Sin notas coincidentes",
+    "suggestNoCommands": "Sin comandos coincidentes",
+    "suggestCreate": "Crear \"{title}\"",
+    "suggestCreateFailed": "No se pudo crear la nota",
+    "slash": {
+      "heading1": "Encabezado 1",
+      "heading2": "Encabezado 2",
+      "heading3": "Encabezado 3",
+      "bulletList": "Lista con viñetas",
+      "orderedList": "Lista numerada",
+      "taskList": "Lista de tareas",
+      "quote": "Cita",
+      "callout": "Callout",
+      "codeBlock": "Bloque de código",
+      "table": "Tabla",
+      "divider": "Separador",
+      "dailyNote": "Enlace a nota diaria"
+    },
     "backlinks": "ENLACES ENTRANTES",
     "relatedNotes": "NOTAS RELACIONADAS (SEMÁNTICO)",
     "customizeIcon": "Personalizar icono",
@@ -2027,7 +2156,14 @@
     "entering": "Entrando...",
     "enter": "Entrar",
     "error": "No se pudo iniciar sesión. Revisa tus credenciales e inténtalo de nuevo.",
-    "success": "Inicio de sesión exitoso"
+    "success": "Inicio de sesión exitoso",
+    "setPasswordHint": "Esta cuenta fue creada por un administrador — establece tu contraseña para continuar.",
+    "newPassword": "Nueva contraseña",
+    "confirmPassword": "Confirmar contraseña",
+    "passwordMismatch": "Las contraseñas no coinciden",
+    "passwordEmpty": "Introduce una nueva contraseña",
+    "setPassword": "Establecer contraseña",
+    "passwordSet": "¡Contraseña establecida — bienvenido!"
   },
   "focus": {
     "modeLabel": "Modo enfoque",
@@ -2128,7 +2264,8 @@
       "navigation": "Navegación",
       "actions": "Acciones",
       "tags": "Etiquetas",
-      "notes": "Notas"
+      "notes": "Notas",
+      "editor": "Editor"
     },
     "items": {
       "goDashboard": "Ir a Dashboard",
@@ -2393,7 +2530,43 @@
     "estimatedCost": "Costo estimado:",
     "yes": "Sí",
     "no": "No",
-    "statusUnavailable": "No se pudo obtener el estado."
+    "statusUnavailable": "No se pudo obtener el estado.",
+    "memory": {
+      "title": "Memoria del agente",
+      "help": "Hechos que el agente recuerda entre conversaciones. Todo lo siguiente permanece en tu instancia y puede eliminarse en cualquier momento.",
+      "loading": "Cargando memorias…",
+      "loadError": "No se pudieron cargar las memorias.",
+      "enabled": "Memoria activada",
+      "extraction": "Extraer memorias de los chats automáticamente",
+      "categories": "Categorías",
+      "kindLabel": "Categoría de la memoria",
+      "contentPlaceholder": "p. ej. Prefiero respuestas concisas",
+      "expiresLabel": "Expira el (opcional)",
+      "expiresOn": "expira {date}",
+      "add": "Recordar",
+      "filterLabel": "Filtrar por categoría",
+      "filterAll": "Todas las categorías",
+      "showExpired": "Mostrar expiradas",
+      "empty": "Aún no hay memorias.",
+      "expired": "expirada",
+      "edit": "Editar",
+      "forget": "Olvidar",
+      "forgetAll": "Olvidar todo",
+      "forgetAllTitle": "¿Olvidar todas las memorias?",
+      "forgetAllMessage": "Esto elimina permanentemente todas las memorias del agente almacenadas. No se puede deshacer.",
+      "export": "Exportar",
+      "kinds": {
+        "fact": "Hecho",
+        "preference": "Preferencia",
+        "commitment": "Compromiso",
+        "person": "Persona"
+      },
+      "sources": {
+        "conversation": "chat",
+        "note": "nota",
+        "manual": "manual"
+      }
+    }
   },
   "aiDisclosure": {
     "notice": "Generado por IA — puede ser inexacto. Los datos se envían al proveedor de IA configurado.",

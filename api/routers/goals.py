@@ -84,20 +84,34 @@ def _reject_terminal_state(v: GoalState) -> GoalState:
     return v
 
 
-def _validate_note_exists(db: Session, note_id: int) -> None:
+def _validate_note_exists(db: Session, note_id: int, user_id: int) -> None:
     """Reject linking a goal to a note that does not exist — the save path
     would otherwise overwrite an arbitrary/absent note body or blow up with
-    a FK IntegrityError (500) (#1319)."""
-    if db.query(Note).filter(Note.id == note_id).first() is None:
+    a FK IntegrityError (500) (#1319).
+
+    Owner-scoped (#2592): the note must belong to the caller — an unscoped
+    check let a goal link another tenant's note (and the linked-note save
+    path overwrite it) and doubled as an existence oracle. ``user_id`` lands
+    on notes in the parallel #2591 slice, so until the column exists every
+    row is treated as bootstrap-owned (``user_id = 1``, the same backfill
+    the tenancy migrations apply) — the getattr fallback in
+    ``goal_service.sync_goals_from_note`` documents this convention.
+    """
+    note = db.get(Note, note_id)
+    owner_id = getattr(note, "user_id", 1) if note is not None else None
+    if owner_id != user_id:
         raise HTTPException(status_code=404, detail="Note not found")
 
 
-def _validate_tag_exists(db: Session, tag_id: int) -> None:
-    """Same existence guarantee as ``_validate_note_exists`` for the
-    ``tag_id`` FK — avoids raw IntegrityError 500s on bogus ids (#1319)."""
+def _validate_tag_exists(db: Session, tag_id: int, user_id: int) -> None:
+    """Same existence+ownership guarantee as ``_validate_note_exists`` for
+    the ``tag_id`` FK — avoids raw IntegrityError 500s on bogus ids (#1319)
+    and cross-tenant tag links (#2592)."""
     from models.note import Tag
 
-    if db.query(Tag).filter(Tag.id == tag_id).first() is None:
+    tag = db.get(Tag, tag_id)
+    owner_id = getattr(tag, "user_id", 1) if tag is not None else None
+    if owner_id != user_id:
         raise HTTPException(status_code=404, detail="Tag not found")
 
 
@@ -359,11 +373,12 @@ def list_goals(
     limit: int = Query(100, ge=1, le=1000),
     state: GoalState | None = Query(None),
     context: GoalContext | None = Query(None),
+    user_id: int = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Any:
     # #1519 — goal evaluation (expiry, rollover/snowball, vault writes)
     # runs on the periodic background pass; reads serve persisted state.
-    query = db.query(Goal)
+    query = db.query(Goal).filter(Goal.user_id == user_id)
     if state is not None:
         query = query.filter(Goal.state == state)
     if context is not None:
@@ -376,23 +391,24 @@ def list_goals(
 
 
 @router.get("/streak")
-def goal_streak(db: Session = Depends(get_db)) -> Any:
-    return get_goal_streak(db)
+def goal_streak(user_id: int = Depends(get_current_user), db: Session = Depends(get_db)) -> Any:
+    return get_goal_streak(db, user_id)
 
 
 @router.post("/", status_code=201)
-def create_goal(data: GoalCreate, db: Session = Depends(get_db)) -> Any:
+def create_goal(data: GoalCreate, user_id: int = Depends(get_current_user), db: Session = Depends(get_db)) -> Any:
     # New goal has no id yet, so only parent existence can be violated, but
     # validate anyway for consistency and to reject non-existent parents.
-    validate_goal_parent(db, goal_id=None, parent_id=data.parent_id)
+    validate_goal_parent(db, goal_id=None, parent_id=data.parent_id, user_id=user_id)
 
     # FK targets must exist before linking — otherwise the commit dies with
     # a raw IntegrityError (500) and, for note_id, a later save would
-    # silently overwrite an arbitrary note's body (#1319).
+    # silently overwrite an arbitrary note's body (#1319). Both checks are
+    # owner-scoped so a foreign note/tag can never be linked (#2592).
     if data.note_id is not None:
-        _validate_note_exists(db, data.note_id)
+        _validate_note_exists(db, data.note_id, user_id)
     if data.tag_id is not None:
-        _validate_tag_exists(db, data.tag_id)
+        _validate_tag_exists(db, data.tag_id, user_id)
 
     note_id = data.note_id
     if note_id is None:
@@ -416,6 +432,7 @@ def create_goal(data: GoalCreate, db: Session = Depends(get_db)) -> Any:
 
     goal_data = data.model_dump()
     goal_data["note_id"] = note_id
+    goal_data["user_id"] = user_id
     goal = Goal(**goal_data)
     db.add(goal)
     db.commit()
@@ -425,9 +442,9 @@ def create_goal(data: GoalCreate, db: Session = Depends(get_db)) -> Any:
     # vault must not 500 the request; the goal row stands on its own and
     # ``source_path`` simply stays unset (#1478).
     try:
-        obj_dir = get_objectives_dir()
+        obj_dir = get_objectives_dir(user_id)
         if obj_dir:
-            write_goal_file(db, goal, obj_dir)
+            write_goal_file(db, goal, obj_dir, user_id=user_id)
             # #1583 — ``write_goal_file`` only assigns ``source_path``
             # in-memory, after the operation's last commit; persist it in
             # the same request or the value reached the response but never
@@ -442,8 +459,13 @@ def create_goal(data: GoalCreate, db: Session = Depends(get_db)) -> Any:
 
 
 @router.put("/{goal_id}")
-def update_goal(goal_id: int, data: GoalUpdate, db: Session = Depends(get_db)) -> Any:
-    goal = db.query(Goal).filter(Goal.id == goal_id).first()
+def update_goal(
+    goal_id: int,
+    data: GoalUpdate,
+    user_id: int = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Any:
+    goal = db.query(Goal).filter(Goal.id == goal_id, Goal.user_id == user_id).first()
     if not goal:
         raise HTTPException(status_code=404, detail="Goal not found")
 
@@ -451,14 +473,15 @@ def update_goal(goal_id: int, data: GoalUpdate, db: Session = Depends(get_db)) -
     content = update_data.pop("content", None)
 
     if "parent_id" in update_data:
-        validate_goal_parent(db, goal_id=goal.id, parent_id=update_data["parent_id"])
+        validate_goal_parent(db, goal_id=goal.id, parent_id=update_data["parent_id"], user_id=user_id)
 
     # Linked FKs must exist before the setattr loop — a bogus note_id would
     # otherwise 500 on commit and open the linked-note overwrite path (#1319).
+    # Owner-scoped like create (#2592).
     if "note_id" in update_data:
-        _validate_note_exists(db, update_data["note_id"])
+        _validate_note_exists(db, update_data["note_id"], user_id)
     if "tag_id" in update_data:
-        _validate_tag_exists(db, update_data["tag_id"])
+        _validate_tag_exists(db, update_data["tag_id"], user_id)
 
     previous_title = goal.title
     for field, value in update_data.items():
@@ -509,11 +532,11 @@ def update_goal(goal_id: int, data: GoalUpdate, db: Session = Depends(get_db)) -
         }
         # #1478 — goal-file sync is best-effort (same guard as create_goal).
         try:
-            written = update_goal_file(goal_id, goal.title, content, metadata)
+            written = update_goal_file(goal_id, goal.title, content, metadata, user_id=user_id)
             # #1583 — persist the path of the file actually written (it may
             # have just been created if the create-time write failed).
             if written is not None:
-                goal.source_path = goal_file_source_path(written)
+                goal.source_path = goal_file_source_path(written, user_id)
                 db.commit()
         except Exception:
             db.rollback()
@@ -526,7 +549,7 @@ def update_goal(goal_id: int, data: GoalUpdate, db: Session = Depends(get_db)) -
                 linked_note.content = sanitize_content(content)
                 db.commit()
                 write_to_vault(linked_note)
-                update_local_mtime(db, linked_note.id)
+                update_local_mtime(db, linked_note.id, user_id=linked_note.user_id)
                 db.commit()
 
     return _serialize_goal(goal, db)
@@ -547,12 +570,12 @@ class GoalSortRequest(BaseModel):
 
 
 @router.patch("/sort")
-def sort_goals(data: GoalSortRequest, db: Session = Depends(get_db)) -> Any:
+def sort_goals(data: GoalSortRequest, user_id: int = Depends(get_current_user), db: Session = Depends(get_db)) -> Any:
     ids = [item.id for item in data.items]
     if len(ids) != len(set(ids)):
         raise HTTPException(status_code=422, detail="Duplicate goal ids in sort payload")
 
-    goals = db.query(Goal).filter(Goal.id.in_(ids)).all() if ids else []
+    goals = db.query(Goal).filter(Goal.id.in_(ids), Goal.user_id == user_id).all() if ids else []
     found_ids = {g.id for g in goals}
     missing = [gid for gid in ids if gid not in found_ids]
     if missing:
@@ -573,6 +596,7 @@ EXECUTION_QUEUE_MORNING_CUTOFF_HOUR = 15
 @router.get("/execution-queue")
 def get_execution_queue(
     context: str = Query("auto", pattern="^(auto|morning|night)$"),
+    user_id: int = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Any:
     """Execution mode queue (#1198).
@@ -596,6 +620,7 @@ def get_execution_queue(
     goals = (
         db.query(Goal)
         .filter(
+            Goal.user_id == user_id,
             Goal.state == GoalState.ACTIVE,
             Goal.is_completed.is_(False),
             Goal.context.in_([resolved_context, GoalContext.ANY]),
@@ -654,31 +679,44 @@ class GoalReviewComplete(BaseModel):
 
 
 @router.get("/review/status")
-def goal_review_status(db: Session = Depends(get_db)) -> Any:
-    return get_goal_review_status(db)
+def goal_review_status(user_id: int = Depends(get_current_user), db: Session = Depends(get_db)) -> Any:
+    return get_goal_review_status(db, user_id)
 
 
 @router.put("/review/settings")
-def goal_review_settings(data: GoalReviewSettingsUpdate, db: Session = Depends(get_db)) -> Any:
+def goal_review_settings(
+    data: GoalReviewSettingsUpdate,
+    user_id: int = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Any:
     status = update_goal_review_settings(
         db,
         review_weekday=data.review_weekday,
         ritual_active_goal_cap=data.ritual_active_goal_cap,
+        user_id=user_id,
     )
     db.commit()
     return status
 
 
 @router.post("/review/decision")
-def goal_review_decision(data: GoalReviewDecision, db: Session = Depends(get_db)) -> Any:
-    status = record_goal_review_decision(db, data.goal_id)
+def goal_review_decision(
+    data: GoalReviewDecision,
+    user_id: int = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Any:
+    status = record_goal_review_decision(db, data.goal_id, user_id)
     db.commit()
     return status
 
 
 @router.post("/review/complete")
-def goal_review_complete(data: GoalReviewComplete, db: Session = Depends(get_db)) -> Any:
-    status = mark_goal_review_done(db, skipped=data.skipped)
+def goal_review_complete(
+    data: GoalReviewComplete,
+    user_id: int = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Any:
+    status = mark_goal_review_done(db, skipped=data.skipped, user_id=user_id)
     db.commit()
     return status
 
@@ -743,19 +781,20 @@ def _serialize_day_check(check: GoalDayCheck) -> dict:
     }
 
 
-def _get_goal_or_404(db: Session, goal_id: int) -> Goal:
-    goal = db.query(Goal).filter(Goal.id == goal_id).first()
+def _get_goal_or_404(db: Session, goal_id: int, user_id: int) -> Goal:
+    goal = db.query(Goal).filter(Goal.id == goal_id, Goal.user_id == user_id).first()
     if not goal:
         raise HTTPException(status_code=404, detail="Goal not found")
     return goal
 
 
-def _get_day_check(db: Session, goal_id: int, day: date) -> GoalDayCheck | None:
+def _get_day_check(db: Session, goal_id: int, day: date, user_id: int) -> GoalDayCheck | None:
     return (
         db.query(GoalDayCheck)
         .filter(
             GoalDayCheck.goal_id == goal_id,
             GoalDayCheck.check_date == day,
+            GoalDayCheck.user_id == user_id,
         )
         .first()
     )
@@ -802,9 +841,9 @@ def checkin_goal_day(
     if data is None:
         data = GoalDayCheckIn()
 
-    goal = _get_goal_or_404(db, goal_id)
+    goal = _get_goal_or_404(db, goal_id, user_id)
     day = data.check_date or get_logical_today()
-    check = _get_day_check(db, goal_id, day)
+    check = _get_day_check(db, goal_id, day, user_id)
     already_checked = check is not None
     if check is None:
         check = GoalDayCheck(
@@ -820,7 +859,7 @@ def checkin_goal_day(
             # A concurrent POST won the (goal_id, check_date) race — its row is
             # the canonical check; idempotent semantics hold either way.
             db.rollback()
-            check = _get_day_check(db, goal_id, day)
+            check = _get_day_check(db, goal_id, day, user_id)
             already_checked = True
         else:
             db.refresh(check)
@@ -838,15 +877,16 @@ def checkin_goal_day(
 def uncheck_goal_day(
     goal_id: int,
     check_date: date | None = Query(None),
+    user_id: int = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Any:
     """Remove a day's check-off (mis-tap). Idempotent — unchecking a day with
     no check is a no-op, mirroring DELETE /personal-streaks/{id}/checkin."""
-    goal = _get_goal_or_404(db, goal_id)
+    goal = _get_goal_or_404(db, goal_id, user_id)
     day = check_date or get_logical_today()
     _check_day_window_422(day)
 
-    check = _get_day_check(db, goal_id, day)
+    check = _get_day_check(db, goal_id, day, user_id)
     removed = False
     if check is not None:
         db.delete(check)
@@ -868,8 +908,8 @@ def uncheck_goal_day(
 _GOAL_PAUSE_SOURCES = frozenset({GoalState.ACTIVE, GoalState.PAUSED})
 
 
-def _set_goal_pause_state(db: Session, goal_id: int, target: GoalState) -> Goal:
-    goal = db.query(Goal).filter(Goal.id == goal_id).first()
+def _set_goal_pause_state(db: Session, goal_id: int, target: GoalState, user_id: int) -> Goal:
+    goal = db.query(Goal).filter(Goal.id == goal_id, Goal.user_id == user_id).first()
     if not goal:
         raise HTTPException(status_code=404, detail="Goal not found")
     if goal.state == target:
@@ -886,9 +926,9 @@ def _set_goal_pause_state(db: Session, goal_id: int, target: GoalState) -> Goal:
 
     # #1478 — goal-file sync is best-effort (same guard as fail_goal).
     try:
-        obj_dir = get_objectives_dir()
+        obj_dir = get_objectives_dir(user_id)
         if obj_dir:
-            write_goal_file(db, goal, obj_dir)
+            write_goal_file(db, goal, obj_dir, user_id=user_id)
             db.commit()
     except Exception:
         db.rollback()
@@ -898,29 +938,29 @@ def _set_goal_pause_state(db: Session, goal_id: int, target: GoalState) -> Goal:
 
 
 @router.post("/{goal_id}/pause")
-def pause_goal(goal_id: int, db: Session = Depends(get_db)) -> Any:
+def pause_goal(goal_id: int, user_id: int = Depends(get_current_user), db: Session = Depends(get_db)) -> Any:
     """ACTIVE → PAUSED: drops the goal out of the execution queue and every
     active listing without cancelling it (#1817)."""
-    return _serialize_goal(_set_goal_pause_state(db, goal_id, GoalState.PAUSED), db)
+    return _serialize_goal(_set_goal_pause_state(db, goal_id, GoalState.PAUSED, user_id), db)
 
 
 @router.post("/{goal_id}/resume")
-def resume_goal(goal_id: int, db: Session = Depends(get_db)) -> Any:
+def resume_goal(goal_id: int, user_id: int = Depends(get_current_user), db: Session = Depends(get_db)) -> Any:
     """PAUSED → ACTIVE (#1817)."""
-    return _serialize_goal(_set_goal_pause_state(db, goal_id, GoalState.ACTIVE), db)
+    return _serialize_goal(_set_goal_pause_state(db, goal_id, GoalState.ACTIVE, user_id), db)
 
 
 @router.get("/{goal_id}")
-def get_goal(goal_id: int, db: Session = Depends(get_db)) -> Any:
-    goal = db.query(Goal).filter(Goal.id == goal_id).first()
+def get_goal(goal_id: int, user_id: int = Depends(get_current_user), db: Session = Depends(get_db)) -> Any:
+    goal = db.query(Goal).filter(Goal.id == goal_id, Goal.user_id == user_id).first()
     if not goal:
         raise HTTPException(status_code=404, detail="Goal not found")
     return _serialize_goal(goal, db)
 
 
 @router.get("/{goal_id}/content")
-def get_goal_content(goal_id: int, db: Session = Depends(get_db)) -> Any:
-    goal = db.query(Goal).filter(Goal.id == goal_id).first()
+def get_goal_content(goal_id: int, user_id: int = Depends(get_current_user), db: Session = Depends(get_db)) -> Any:
+    goal = db.query(Goal).filter(Goal.id == goal_id, Goal.user_id == user_id).first()
     if not goal:
         raise HTTPException(status_code=404, detail="Goal not found")
 
@@ -950,7 +990,7 @@ def get_goal_content(goal_id: int, db: Session = Depends(get_db)) -> Any:
     # mkdir — an unwritable vault must not 500 a read that has a DB
     # fallback (#1478).
     try:
-        file_data = read_goal_file(goal_id)
+        file_data = read_goal_file(goal_id, user_id)
     except Exception:
         logger.exception("Failed to read goal file")
         file_data = None
@@ -975,18 +1015,25 @@ def get_goal_content(goal_id: int, db: Session = Depends(get_db)) -> Any:
 
 
 @router.post("/{goal_id}/content")
-def save_goal_content(goal_id: int, data: GoalContent, db: Session = Depends(get_db)) -> Any:
-    goal = db.query(Goal).filter(Goal.id == goal_id).first()
+def save_goal_content(
+    goal_id: int,
+    data: GoalContent,
+    user_id: int = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Any:
+    goal = db.query(Goal).filter(Goal.id == goal_id, Goal.user_id == user_id).first()
     if not goal:
         raise HTTPException(status_code=404, detail="Goal not found")
 
     # FK targets must exist before linking — a bogus note_id used to 500 on
     # commit and let clients aim the linked-note overwrite below at any
-    # note they chose (#1319). ``None`` unlinks, which is allowed.
+    # note they chose (#1319). ``None`` unlinks, which is allowed. The
+    # checks are owner-scoped so re-parsing a foreign note_id/tag_id here
+    # gets the same 404 as create/update (#2592).
     if data.note_id is not None:
-        _validate_note_exists(db, data.note_id)
+        _validate_note_exists(db, data.note_id, user_id)
     if data.tag_id is not None:
-        _validate_tag_exists(db, data.tag_id)
+        _validate_tag_exists(db, data.tag_id, user_id)
 
     goal.title = data.title
     goal.description = data.content
@@ -1003,7 +1050,7 @@ def save_goal_content(goal_id: int, data: GoalContent, db: Session = Depends(get
     goal.theme = data.theme
     goal.note_id = data.note_id
     goal.tag_id = data.tag_id
-    validate_goal_parent(db, goal_id=goal.id, parent_id=data.parent_id)
+    validate_goal_parent(db, goal_id=goal.id, parent_id=data.parent_id, user_id=user_id)
     goal.parent_id = data.parent_id
     goal.max_assignment_days = data.max_assignment_days
 
@@ -1021,7 +1068,7 @@ def save_goal_content(goal_id: int, data: GoalContent, db: Session = Depends(get
 
     # #1478 — goal-file sync is best-effort (same guard as create_goal).
     try:
-        obj_dir = get_objectives_dir()
+        obj_dir = get_objectives_dir(user_id)
         if obj_dir:
             metadata = {
                 "temporality": goal.temporality,
@@ -1041,10 +1088,10 @@ def save_goal_content(goal_id: int, data: GoalContent, db: Session = Depends(get
                 "is_completed": goal.is_completed,
                 "completed_at": goal.completed_at.isoformat() if goal.completed_at else None,
             }
-            written = update_goal_file(goal_id, data.title, data.content, metadata)
+            written = update_goal_file(goal_id, data.title, data.content, metadata, user_id=user_id)
             # #1583 — same in-request source_path persistence as update_goal.
             if written is not None:
-                goal.source_path = goal_file_source_path(written)
+                goal.source_path = goal_file_source_path(written, user_id)
                 db.commit()
     except Exception:
         db.rollback()
@@ -1052,7 +1099,7 @@ def save_goal_content(goal_id: int, data: GoalContent, db: Session = Depends(get
 
     if linked_note is not None:
         write_to_vault(linked_note)
-        update_local_mtime(db, linked_note.id)
+        update_local_mtime(db, linked_note.id, user_id=linked_note.user_id)
         db.commit()
 
     return _serialize_goal(goal, db)
@@ -1062,16 +1109,17 @@ def save_goal_content(goal_id: int, data: GoalContent, db: Session = Depends(get
 def complete_goal(
     goal_id: int,
     background_tasks: BackgroundTasks,
+    user_id: int = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Any:
-    goal = db.query(Goal).filter(Goal.id == goal_id).first()
+    goal = db.query(Goal).filter(Goal.id == goal_id, Goal.user_id == user_id).first()
     if not goal:
         raise HTTPException(status_code=404, detail="Goal not found")
 
     # #1320 — completing is terminal and idempotent: replaying /complete on an
     # already-completed goal is a no-op, not another +50 XP mint.
     if goal.is_completed or goal.state == GoalState.COMPLETED:
-        gami = no_award_result(db, "Goal already completed")
+        gami = no_award_result(db, "Goal already completed", user_id=user_id)
         return {"goal": _serialize_goal(goal, db), "gamification": vars(gami), "already_completed": True}
 
     was_failed = goal.state == GoalState.FAILED
@@ -1087,7 +1135,12 @@ def complete_goal(
     if was_failed:
         child = (
             db.query(Goal)
-            .filter(Goal.title == goal.title, Goal.state == GoalState.ACTIVE, Goal.created_at > goal.created_at)
+            .filter(
+                Goal.user_id == user_id,
+                Goal.title == goal.title,
+                Goal.state == GoalState.ACTIVE,
+                Goal.created_at > goal.created_at,
+            )
             .order_by(Goal.created_at.asc())
             .first()
         )
@@ -1101,15 +1154,16 @@ def complete_goal(
         "goal_completed",
         {"goal_id": goal_id, "title": goal.title},
         dedup_key=f"goal:{goal_id}",
+        user_id=user_id,
     )
     db.commit()
     # Ritual wiring (#1816): if this goal is the primary of today's completed
     # Startup plan, pay ``ritual_primary_completed`` (dedup-keyed per ritual day).
-    ritual_service.award_primary_completion(db, goal_id=goal_id)
+    ritual_service.award_primary_completion(db, goal_id=goal_id, user_id=user_id)
     try:
         from services.joidy_vault_writer import write_daily
 
-        write_daily(db)
+        write_daily(db, user_id=user_id)
     except Exception:
         logger.warning("Failed to refresh daily note after goal completion", exc_info=True)
     db.refresh(goal)
@@ -1118,11 +1172,11 @@ def complete_goal(
 
     # Sync updates back to the vault — best-effort (#1478).
     try:
-        obj_dir = get_objectives_dir()
+        obj_dir = get_objectives_dir(user_id)
         if obj_dir:
-            write_goal_file(db, goal, obj_dir)
+            write_goal_file(db, goal, obj_dir, user_id=user_id)
             if child:
-                write_goal_file(db, child, obj_dir)
+                write_goal_file(db, child, obj_dir, user_id=user_id)
             # #1583 — persist the source_path assignments in-request (see
             # create_goal); the snowball child's path is committed too.
             db.commit()
@@ -1136,9 +1190,10 @@ def complete_goal(
 @router.post("/{goal_id}/fail")
 def fail_goal(
     goal_id: int,
+    user_id: int = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Any:
-    goal = db.query(Goal).filter(Goal.id == goal_id).first()
+    goal = db.query(Goal).filter(Goal.id == goal_id, Goal.user_id == user_id).first()
     if not goal:
         raise HTTPException(status_code=404, detail="Goal not found")
 
@@ -1149,9 +1204,9 @@ def fail_goal(
 
     # #1478 — goal-file sync is best-effort (same guard as create_goal).
     try:
-        obj_dir = get_objectives_dir()
+        obj_dir = get_objectives_dir(user_id)
         if obj_dir:
-            write_goal_file(db, goal, obj_dir)
+            write_goal_file(db, goal, obj_dir, user_id=user_id)
             # #1583 — persist source_path in-request (see create_goal).
             db.commit()
     except Exception:
@@ -1162,15 +1217,15 @@ def fail_goal(
 
 
 @router.delete("/{goal_id}", status_code=204)
-def delete_goal(goal_id: int, db: Session = Depends(get_db)) -> None:
-    goal = db.query(Goal).filter(Goal.id == goal_id).first()
+def delete_goal(goal_id: int, user_id: int = Depends(get_current_user), db: Session = Depends(get_db)) -> None:
+    goal = db.query(Goal).filter(Goal.id == goal_id, Goal.user_id == user_id).first()
     if not goal:
         raise HTTPException(status_code=404, detail="Goal not found")
 
     # Removing the vault file is best-effort too — the DB row must go away
     # even when the vault is unwritable (#1478).
     try:
-        delete_goal_file(goal_id)
+        delete_goal_file(goal_id, user_id)
     except Exception:
         logger.exception("Failed to delete goal file")
 
@@ -1204,8 +1259,13 @@ class ResolveRemoval(BaseModel):
 
 
 @router.post("/{goal_id}/resolve-removal")
-def resolve_removal(goal_id: int, data: ResolveRemoval, db: Session = Depends(get_db)) -> Any:
-    goal = resolve_pending_removal(db, goal_id, data.action)
+def resolve_removal(
+    goal_id: int,
+    data: ResolveRemoval,
+    user_id: int = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Any:
+    goal = resolve_pending_removal(db, goal_id, data.action, user_id)
     db.commit()
     if goal is None and data.action == "delete":
         return {"status": "deleted"}

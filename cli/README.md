@@ -40,6 +40,9 @@ joidy auth status                             # API URL, token source, reachabil
 joidy auth token                              # print active bearer token (exit 3 if none)
 joidy auth refresh                            # rotate the stored refresh token, store the new pair
 joidy auth logout                             # revoke the server session, then clear local tokens
+joidy auth passwd --current-password - --new-password -   # change your password (two stdin lines)
+joidy auth sessions                           # list your login sessions (token families)
+joidy auth sessions revoke <family-id> --yes  # revoke one session, rotated tokens included
 ```
 
 Login stores both the access token and the refresh token in
@@ -59,7 +62,8 @@ export JOIDY_TOKEN=<jwt>
 
 | Group | Commands |
 |-------|----------|
-| `auth` | `login`, `status`, `token`, `refresh`, `logout` |
+| `auth` | `login`, `status`, `token`, `refresh`, `logout`, `passwd`, `sessions` (`ls`/`revoke`) |
+| `users` | `ls` (`list`), `new` (`create`), `me`, `edit` (`update`, `<id>` or `--me`), `rm` (`delete`), `revoke-sessions` |
 | `notes` | `ls` (`list`), `get`, `new` (`create`), `edit`, `rm` (`delete`, or `--path`), `search`, `backlinks`, `similar`, `collaborators`, `shares`, `share`, `share-update`, `unshare`, `rebuild-derived`, `bulk-delete`, `bulk-tag`, `bulk-untag`, `accept-tag`, `source-paths`, `embeddings` (`retry-failed`/`dead-letters`/`reset`/`purge`) |
 | `goals` | `ls` (`list`), `get`, `new` (`create`), `edit`, `done` (`complete`), `fail`, `pause`, `resume`, `streak`, `queue`, `checkin` (`check-in`), `uncheckin`, `day-checks`, `rm` (`delete`), `sort`, `resolve-removal`, `review` (`status`/`settings`/`decision`/`complete`), `content` (`get`/`set`) |
 | `streaks` | `ls` (`list`), `get`, `new` (`create`), `edit`, `checkin` (`check-in`), `uncheckin`, `freeze`, `fail`, `history`, `stats`, `categories`, `rm` (`delete`) |

@@ -448,6 +448,7 @@
       "appearance": "Appearance",
       "advanced": "Advanced",
       "editor": "Editor",
+      "shortcuts": "Keyboard shortcuts",
       "vault": "Vault",
       "git-sync": "Git Sync",
       "integrations": "Integrations",
@@ -455,6 +456,7 @@
       "app": "App",
       "desktop": "Desktop",
       "session": "Session",
+      "users": "Users",
       "services": "Services",
       "developer": "Developer"
     },
@@ -462,6 +464,7 @@
       "appearance": "Theme, time format, language, accent colors and icons.",
       "advanced": "Metadata, hidden folders, trash and the tags line.",
       "editor": "Editing mode, vim, font, spellcheck, wrapping, typewriter and autosave.",
+      "shortcuts": "Rebind app and editor shortcuts. Changes sync with your account.",
       "vault": "Vault location and write mode.",
       "git-sync": "Link the vault to GitHub and configure automatic commit, push, and pull.",
       "integrations": "Connections to GitHub, Google, Strava, contacts and Spotify.",
@@ -469,6 +472,7 @@
       "app": "Install Joidy as an app on your device.",
       "desktop": "Desktop app version and updates.",
       "session": "Current user and sign out.",
+      "users": "Manage user accounts (admin only).",
       "services": "Status and control of Joidy services.",
       "developer": "Repository and development mode."
     },
@@ -597,7 +601,7 @@
     "editor": {
       "title": "Editor",
       "vimMode": "Vim mode",
-      "vimModeHint": "Modal NORMAL/INSERT editing in the markdown editor (hjkl, dd, yy, p, i, Esc).",
+      "vimModeHint": "Modal NORMAL/INSERT editing in both editor surfaces — Markdown and Visual (hjkl, dd, yy, p, i, Esc). Visual mode supports a vim subset (no counts or visual selection).",
       "vimModeTouchHint": "Not available on touch-only devices.",
       "on": "on",
       "off": "off",
@@ -624,12 +628,55 @@
       "autosaveDelay": "Autosave delay",
       "autosaveDelayHint": "Idle time before edits save automatically."
     },
+    "shortcuts": {
+      "hint": "Click + to record a new binding. \"Ctrl\" means Ctrl on Windows/Linux or ⌘ on macOS. Conflicts are warnings — the first matching command wins.",
+      "vimHint": "Vim NORMAL/INSERT columns bind commands only while that mode is active. Vim’s own motions (hjkl, dd…) are fixed — bare-letter bindings there only fire while focus is outside the editor text, so prefer modifier chords.",
+      "groupGlobal": "Global",
+      "groupEditor": "Editor",
+      "colEditor": "Editor",
+      "colVimNormal": "Vim Normal",
+      "colVimInsert": "Vim Insert",
+      "customized": "{count} customized",
+      "resetAll": "Reset all",
+      "resetDefault": "Reset to default",
+      "addBinding": "Add binding",
+      "removeBinding": "Remove {chord}",
+      "unbound": "Unbound",
+      "recording": "Press keys…",
+      "bareChordRejected": "{chord} needs a modifier (Ctrl/⌘ or Alt) outside vim scopes.",
+      "conflict": "{chord} conflicts with {commands}"
+    },
     "session": {
       "title": "Session",
       "logout": "Log out",
       "noUser": "No session",
       "loggedOut": "Signed out",
-      "hint": "Log out to go back to the login screen."
+      "hint": "Log out to go back to the login screen.",
+      "profileTitle": "Profile",
+      "username": "Username",
+      "usernamePh": "Your login name",
+      "saveProfile": "Save profile",
+      "profileSaved": "Profile updated",
+      "passwordTitle": "Change password",
+      "currentPassword": "Current password",
+      "newPassword": "New password",
+      "confirmPassword": "Confirm password",
+      "passwordMismatch": "Passwords do not match",
+      "passwordEmpty": "Enter a new password",
+      "changePassword": "Change password",
+      "passwordChanged": "Password updated",
+      "sessionsTitle": "Active sessions",
+      "sessionsLoading": "Loading sessions…",
+      "sessionEntry": "Session",
+      "currentDevice": "This device",
+      "lastActive": "Last active",
+      "firstSeen": "First seen",
+      "expires": "Expires",
+      "revoke": "Revoke",
+      "sessionRevoked": "Session revoked",
+      "sessionsEmpty": "No active sessions found.",
+      "apiDown": "Profile and password management need the users API, which is not available on this backend yet.",
+      "sessionsApiDown": "The sessions API is not available on this backend yet."
     },
     "status": {
       "connected": "Connected",
@@ -825,6 +872,31 @@
       "tunnelPending": "Share tunnel is enabled but has not registered a public URL yet — it appears here once cloudflared connects (see `joidy logs share-tunnel`).",
       "tunnelCopy": "Copy public URL",
       "tunnelHint": "Share links are exposed through an ephemeral `*.trycloudflare.com` tunnel that only serves shared-note pages — the URL changes on every restart and links from previous sessions stop working."
+    },
+    "roles": {
+      "admin": "Admin",
+      "editor": "Editor",
+      "commenter": "Commenter",
+      "viewer": "Viewer"
+    },
+    "users": {
+      "usernamePh": "New username",
+      "role": "Role",
+      "create": "Create user",
+      "createHint": "The new user chooses their password on first login.",
+      "created": "User \"{name}\" created",
+      "you": "you",
+      "passwordPending": "Password pending",
+      "active": "Active",
+      "inactive": "Inactive",
+      "revokeSessions": "Sign out everywhere",
+      "sessionsRevoked": "All sessions of \"{name}\" revoked",
+      "delete": "Delete user",
+      "deleteConfirm": "Delete \"{name}\"? This cannot be undone.",
+      "deleted": "User \"{name}\" deleted",
+      "empty": "No users found.",
+      "loading": "Loading users…",
+      "apiDown": "The users API is not available on this backend yet."
     }
   },
   "quickCapture": {
@@ -1542,6 +1614,43 @@
     "saveError": "Could not save the note. Please try again.",
     "momentaryTitle": "Ephemeral Draft"
   },
+  "commands": {
+    "app": {
+      "commandPalette": "Toggle command palette",
+      "openSettings": "Open settings"
+    },
+    "editor": {
+      "save": "Save note",
+      "undo": "Undo",
+      "redo": "Redo",
+      "togglePreview": "Toggle preview",
+      "toggleWysiwyg": "Toggle raw / visual editor",
+      "toggleZen": "Toggle zen mode",
+      "exitZen": "Exit zen mode",
+      "prevNote": "Previous note",
+      "nextNote": "Next note",
+      "insertTemplate": "Insert template",
+      "format": {
+        "bold": "Format: bold",
+        "italic": "Format: italic",
+        "strikethrough": "Format: strikethrough",
+        "h1": "Format: heading 1",
+        "h2": "Format: heading 2",
+        "h3": "Format: heading 3",
+        "ul": "Format: bulleted list",
+        "ol": "Format: numbered list",
+        "link": "Format: link",
+        "quote": "Format: quote",
+        "code": "Format: code block"
+      },
+      "insertImage": "Insert image",
+      "insertFile": "Attach file",
+      "exportMarkdown": "Export note as Markdown",
+      "exportHtml": "Export note as HTML",
+      "copyMarkdown": "Copy note as Markdown",
+      "delete": "Delete note"
+    }
+  },
   "treeContextMenu": {
     "newNoteHere": "New note here",
     "rename": "Rename",
@@ -1803,6 +1912,26 @@
     "fileUploaded": "File uploaded",
     "visualPlaceholder": "Write something... (autosaved)",
     "markdownPlaceholder": "Write in markdown... (autosaved, Ctrl+P to preview)",
+    "suggestNotesLabel": "Note suggestions",
+    "suggestCommandsLabel": "Slash commands",
+    "suggestNoNotes": "No matching notes",
+    "suggestNoCommands": "No matching commands",
+    "suggestCreate": "Create \"{title}\"",
+    "suggestCreateFailed": "Could not create the note",
+    "slash": {
+      "heading1": "Heading 1",
+      "heading2": "Heading 2",
+      "heading3": "Heading 3",
+      "bulletList": "Bulleted list",
+      "orderedList": "Numbered list",
+      "taskList": "Task list",
+      "quote": "Quote",
+      "callout": "Callout",
+      "codeBlock": "Code block",
+      "table": "Table",
+      "divider": "Divider",
+      "dailyNote": "Daily note link"
+    },
     "backlinks": "BACKLINKS",
     "relatedNotes": "RELATED NOTES (SEMANTIC)",
     "customizeIcon": "Customize icon",
@@ -2027,7 +2156,14 @@
     "entering": "Logging in...",
     "enter": "Log in",
     "error": "Could not log in. Check your credentials and try again.",
-    "success": "Logged in successfully"
+    "success": "Logged in successfully",
+    "setPasswordHint": "This account was created by an administrator — set your password to continue.",
+    "newPassword": "New password",
+    "confirmPassword": "Confirm password",
+    "passwordMismatch": "Passwords do not match",
+    "passwordEmpty": "Enter a new password",
+    "setPassword": "Set password",
+    "passwordSet": "Password set — welcome!"
   },
   "focus": {
     "modeLabel": "Focus mode",
@@ -2128,7 +2264,8 @@
       "navigation": "Navigation",
       "actions": "Actions",
       "tags": "Tags",
-      "notes": "Notes"
+      "notes": "Notes",
+      "editor": "Editor"
     },
     "items": {
       "goDashboard": "Go to Dashboard",
@@ -2393,7 +2530,43 @@
     "estimatedCost": "Estimated cost:",
     "yes": "Yes",
     "no": "No",
-    "statusUnavailable": "Could not fetch status."
+    "statusUnavailable": "Could not fetch status.",
+    "memory": {
+      "title": "Agent memory",
+      "help": "Facts the agent remembers between conversations. Everything below stays on your instance and can be deleted at any time.",
+      "loading": "Loading memories…",
+      "loadError": "Could not load memories.",
+      "enabled": "Memory enabled",
+      "extraction": "Auto-extract memories from chats",
+      "categories": "Categories",
+      "kindLabel": "Memory category",
+      "contentPlaceholder": "e.g. I prefer concise answers",
+      "expiresLabel": "Expires on (optional)",
+      "expiresOn": "expires {date}",
+      "add": "Remember",
+      "filterLabel": "Filter by category",
+      "filterAll": "All categories",
+      "showExpired": "Show expired",
+      "empty": "No memories yet.",
+      "expired": "expired",
+      "edit": "Edit",
+      "forget": "Forget",
+      "forgetAll": "Forget all",
+      "forgetAllTitle": "Forget all memories?",
+      "forgetAllMessage": "This permanently deletes every stored agent memory. This cannot be undone.",
+      "export": "Export",
+      "kinds": {
+        "fact": "Fact",
+        "preference": "Preference",
+        "commitment": "Commitment",
+        "person": "Person"
+      },
+      "sources": {
+        "conversation": "chat",
+        "note": "note",
+        "manual": "manual"
+      }
+    }
   },
   "aiDisclosure": {
     "notice": "AI-generated — may be inaccurate. Data is sent to the configured AI provider.",
@@ -2931,8 +3104,8 @@
     "error": "Could not create the goal. Please try again.",
     "goalTitle": "Goal title",
     "description": "Description",
-    "temporalityLabel": "Temporalidad",
-    "measurementLabel": "Medición",
+    "temporalityLabel": "Frequency",
+    "measurementLabel": "Measurement",
     "targetValue": "Target value",
     "color": "Color",
     "temporality": {

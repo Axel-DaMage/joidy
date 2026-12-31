@@ -15,6 +15,12 @@ on:
     - cron: '0 6 * * *'
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # Serialize (#2327): the gate result must reflect a completed run, so
+  # overlapping dispatches queue instead of racing.
+  cancel-in-progress: false
+
 # Fail closed: the single job declares its own permissions explicitly
 # (vulnerability-alerts: read for the alerts API). Nothing else is granted.
 permissions: {}

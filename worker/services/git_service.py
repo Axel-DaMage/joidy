@@ -49,6 +49,7 @@ DEFAULT_GITIGNORE = """\
 .obsidian/cache
 .trash/
 _joidy/
+.users/
 .DS_Store
 """
 

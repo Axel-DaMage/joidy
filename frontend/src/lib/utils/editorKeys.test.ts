@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { handleEditorKeydown, type EditorKeyContext } from './editorKeys';
+import { resolveBindings } from './keybindings';
 
 function ctx(overrides: Partial<EditorKeyContext> = {}): EditorKeyContext {
 	return {
@@ -98,5 +99,76 @@ describe('handleEditorKeydown', () => {
 		const c = ctx();
 		handleEditorKeydown(key({ key: 's' }), c);
 		expect(c.save).not.toHaveBeenCalled();
+	});
+});
+
+describe('handleEditorKeydown — rebindable bindings (#2558)', () => {
+	it('dispatches a rebound chord to the command', () => {
+		const c = ctx();
+		const bindings = resolveBindings({ 'editor.save': ['F2'] }, undefined);
+		handleEditorKeydown(key({ key: 'F2' }), c, { bindings });
+		expect(c.save).toHaveBeenCalledTimes(1);
+		// The old chord no longer fires once overridden.
+		handleEditorKeydown(key({ key: 's', ctrl: true }), c, { bindings });
+		expect(c.save).toHaveBeenCalledTimes(1);
+	});
+
+	it('an empty override unbinds the command', () => {
+		const c = ctx();
+		const bindings = resolveBindings({ 'editor.save': [] }, undefined);
+		const e = key({ key: 's', ctrl: true });
+		handleEditorKeydown(e, c, { bindings });
+		expect(c.save).not.toHaveBeenCalled();
+		expect(e.defaultPrevented).toBe(false);
+	});
+
+	it('routes registry-only commands through runCommand', () => {
+		const c = ctx({ runCommand: vi.fn() });
+		const bindings = resolveBindings({ 'editor.format.bold': ['Mod+B'] }, undefined);
+		handleEditorKeydown(key({ key: 'b', ctrl: true }), c, { bindings });
+		expect(c.runCommand).toHaveBeenCalledWith('editor.format.bold');
+	});
+
+	it('prefers the vim-scoped binding while that mode is active', () => {
+		const c = ctx({ runCommand: vi.fn(), hasNext: true });
+		const bindings = resolveBindings(undefined, {
+			'vim-normal': { 'editor.nextNote': 'Mod+J' },
+		});
+		// vimMode: normal → the vim-normal binding wins over an editor match.
+		const bindings2 = resolveBindings(
+			{ 'editor.save': ['Mod+J'] },
+			{ 'vim-normal': { 'editor.nextNote': 'Mod+J' } }
+		);
+		handleEditorKeydown(key({ key: 'j', ctrl: true }), c, {
+			bindings: bindings2,
+			vimMode: 'normal',
+		});
+		expect(c.next).toHaveBeenCalledTimes(1);
+		expect(c.save).not.toHaveBeenCalled();
+
+		// vimMode: insert → the vim-normal binding is dormant, editor scope fires.
+		handleEditorKeydown(key({ key: 'j', ctrl: true }), c, {
+			bindings: bindings2,
+			vimMode: 'insert',
+		});
+		expect(c.save).toHaveBeenCalledTimes(1);
+
+		// No vim mode + only a vim-scoped binding → nothing fires (save stays
+		// at the single call from the insert-mode step above).
+		handleEditorKeydown(key({ key: 'j', ctrl: true }), c, { bindings });
+		expect(c.save).toHaveBeenCalledTimes(1);
+		expect(c.next).toHaveBeenCalledTimes(1);
+	});
+
+	it('a vim-scoped chord fires its command through the normal ctx slots', () => {
+		const c = ctx({ hasNext: true });
+		const bindings = resolveBindings(undefined, {
+			'vim-normal': { 'editor.nextNote': 'Mod+J' },
+		});
+		handleEditorKeydown(key({ key: 'j', ctrl: true }), c, {
+			bindings,
+			vimMode: 'normal',
+		});
+		expect(c.next).toHaveBeenCalledTimes(1);
 	});
 });

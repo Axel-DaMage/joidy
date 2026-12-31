@@ -139,7 +139,7 @@ def test_update_goal_fk_checks(client, db_session):
 
 def test_update_goal_content_mirrors_linked_note(client, db_session, monkeypatch, tmp_path):
     """PUT with ``content`` writes the goal file AND mirrors into the linked note."""
-    monkeypatch.setattr("services.joidy_vault_writer.get_vault_path", lambda: tmp_path)
+    monkeypatch.setattr("services.joidy_vault_writer.get_vault_path", lambda *_a, **_kw: tmp_path)
     monkeypatch.setattr("services.joidy_vault_writer.resolve_confined_source_path", lambda path, **_kw: Path(path))
     note = _note(db_session, content="old body")
     goal = _goal(db_session, title="linked", note_id=note.id)
@@ -221,7 +221,7 @@ def test_get_goal_content_linked_note_and_file(client, db_session, monkeypatch, 
     linked = _goal(db_session, title="linked", note_id=note.id)
     # Unlinked goal → falls back to the vault goal file when present
     plain = _goal(db_session, title="plain")
-    monkeypatch.setattr("services.joidy_vault_writer.get_vault_path", lambda: tmp_path)
+    monkeypatch.setattr("services.joidy_vault_writer.get_vault_path", lambda *_a, **_kw: tmp_path)
     monkeypatch.setattr("services.joidy_vault_writer.resolve_confined_source_path", lambda path, **_kw: Path(path))
     obj_dir = tmp_path / "Objetivos"
     obj_dir.mkdir(parents=True)
@@ -280,7 +280,7 @@ def _content_payload(goal, **over):
 
 
 def test_save_goal_content(client, db_session, monkeypatch, tmp_path):
-    monkeypatch.setattr("services.joidy_vault_writer.get_vault_path", lambda: tmp_path)
+    monkeypatch.setattr("services.joidy_vault_writer.get_vault_path", lambda *_a, **_kw: tmp_path)
     monkeypatch.setattr("services.joidy_vault_writer.resolve_confined_source_path", lambda path, **_kw: Path(path))
     note = _note(db_session)
     tag = _tag(db_session)
@@ -352,7 +352,7 @@ def test_complete_and_refail_idempotent(client, db_session):
 
 def test_complete_failed_snowball_adjusts_child(client, db_session, monkeypatch, tmp_path):
     """Completing a late FAILED snowball goal shrinks the accumulated child."""
-    monkeypatch.setattr("services.joidy_vault_writer.get_vault_path", lambda: tmp_path)
+    monkeypatch.setattr("services.joidy_vault_writer.get_vault_path", lambda *_a, **_kw: tmp_path)
     monkeypatch.setattr("services.joidy_vault_writer.resolve_confined_source_path", lambda path, **_kw: Path(path))
     parent = _goal(
         db_session,
@@ -386,7 +386,7 @@ def test_complete_failed_snowball_adjusts_child(client, db_session, monkeypatch,
 
 
 def test_fail_and_delete_goal(client, db_session, monkeypatch, tmp_path):
-    monkeypatch.setattr("services.joidy_vault_writer.get_vault_path", lambda: tmp_path)
+    monkeypatch.setattr("services.joidy_vault_writer.get_vault_path", lambda *_a, **_kw: tmp_path)
     monkeypatch.setattr("services.joidy_vault_writer.resolve_confined_source_path", lambda path, **_kw: Path(path))
     goal = _goal(db_session, title="fail-me")
     db_session.commit()

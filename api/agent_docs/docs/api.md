@@ -40,7 +40,7 @@ Endpoints without a user JWT (the `Auth` column shows `No`):
 | `GET`/`POST /integrations/strava/webhook` | Strava subscription verify token |
 | `POST /telegram/webhook` | Telegram secret-token header |
 | `POST /webhook/vault` (deprecated alias `POST /webhook/obsidian`) | Shared secret, JWT fallback |
-| `WS /ws` | `Sec-WebSocket-Protocol` subprotocol `["bearer", token]` — the JWT is verified in the WebSocket handshake itself, not by the HTTP auth middleware (WebSocket routes are not in the OpenAPI schema). `?token=` query credentials are rejected (#1285); non-loopback clients need a valid token even in dev (#1282) |
+| `WS /ws` | `Sec-WebSocket-Protocol` subprotocol `["bearer", token]` — the JWT is verified in the WebSocket handshake itself, not by the HTTP auth middleware (WebSocket routes are not in the OpenAPI schema). `?token=` query credentials are rejected (#1285); non-loopback clients need a valid token even in dev (#1282); the resolved account's `users` row is re-checked at handshake so deactivated/deleted accounts lose access (#2674) |
 
 Routes under `/notes` and `/vault` also accept the worker's
 `INTERNAL_API_TOKEN` as the Bearer token in place of a user JWT.
@@ -73,7 +73,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 <!-- BEGIN GENERATED ENDPOINTS (api/scripts/gen_api_reference.py) -->
 <!-- Do not edit by hand: run `make api-docs` to regenerate. -->
 
-310 operations in 42 groups (grouped by OpenAPI tag; integrations by provider).
+324 operations in 43 groups (grouped by OpenAPI tag; integrations by provider).
 
 ### core
 
@@ -139,6 +139,8 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | POST | `/auth/refresh` | No | Exchange a valid refresh token for a new token pair (#1285, #1457). | — | `RefreshRequest` | `TokenResponse` |
 | POST | `/auth/logout` | No | Invalidate the active refresh-token family (#1457). | — | `LogoutRequest` | — |
 | GET | `/auth/status` | No | Check if authentication is configured. | — | — | — |
+| GET | `/auth/sessions` | JWT | List the caller's active sessions (live refresh-token families, #2588). | — | — | `SessionListResponse` |
+| DELETE | `/auth/sessions/{family_id}` | JWT | Revoke one of the caller's sessions by family id (#2588). | — | — | — |
 
 ### calendar
 
@@ -279,7 +281,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 |--------|------|------|---------|-------|------|----------|
 | POST | `/integrations/github/webhook` | No | Receive webhook events from GitHub. | — | — | — |
 | GET | `/integrations/github/status` | JWT | Github Status | — | — | — |
-| GET | `/integrations/github/user` | JWT | Get Current User | — | — | — |
+| GET | `/integrations/github/user` | JWT | The GitHub profile behind the caller's credential (#2594). | — | — | — |
 | GET | `/integrations/github/repos` | JWT | List Repos | `page`, `per_page`, `sort`, `type`, `affiliation`, `is_dark` | — | — |
 | GET | `/integrations/github/repos/{owner}/{repo}` | JWT | Get Repo | — | — | — |
 | GET | `/integrations/github/repos/db` | JWT | List Repos In Db | `limit`, `offset` | — | — |
@@ -348,7 +350,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | GET | `/integrations/google/auth` | JWT | Return the Google OAuth consent URL with a signed CSRF `state` (#1280). | — | — | `GoogleAuthUrl` |
 | GET | `/integrations/google/callback` | No | Handle the OAuth callback from Google. | `code`, `error`, `state` | — | — |
 | GET | `/integrations/google/status` | JWT | Check if Google integration can produce a usable access token. | — | — | — |
-| POST | `/integrations/google/disconnect` | JWT | Disconnect Google integration — removes stored tokens. | — | — | — |
+| POST | `/integrations/google/disconnect` | JWT | Disconnect Google integration — removes the caller's stored tokens. | — | — | — |
 | GET | `/integrations/google/calendars` | JWT | List Google Calendars. Uses the stored token. | — | — | — |
 | GET | `/integrations/google/calendars/{calendar_id}/events` | JWT | List events from a Google Calendar. Uses the stored token. | — | — | — |
 | GET | `/integrations/google/tasks` | JWT | List Google Tasks lists. Uses the stored token. | — | — | — |
@@ -366,7 +368,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | Method | Path | Auth | Summary | Query | Body | Response |
 |--------|------|------|---------|-------|------|----------|
 | GET | `/integrations/health` | JWT | Last connection-health snapshot per integration. | — | — | — |
-| POST | `/integrations/health/check` | JWT | Run a connection-health sweep now and return the fresh snapshot. | — | — | — |
+| POST | `/integrations/health/check` | JWT | Run a connection-health sweep now and return the snapshot. | — | — | — |
 
 ### integrations/spotify
 
@@ -550,6 +552,9 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | PUT | `/telegram/webhook` | JWT | Register `url` as the Telegram webhook via `setWebhook`. | — | `WebhookUrl` | — |
 | DELETE | `/telegram/webhook` | JWT | Remove the registered Telegram webhook. | — | — | — |
 | GET | `/telegram/status` | JWT | Report whether the bot is configured (no secrets disclosed). | — | — | — |
+| GET | `/telegram/link` | JWT | Whether the caller has a Telegram account linked. | — | — | — |
+| POST | `/telegram/link` | JWT | Mint a `/link` code for the caller. | — | — | — |
+| DELETE | `/telegram/link` | JWT | Remove the caller's Telegram link. | — | — | — |
 
 ### upload
 
@@ -566,6 +571,19 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | GET | `/user-settings/{key}` | JWT | Return the stored JSON value for `key`, or `null` if unset. | — | — | — |
 | PUT | `/user-settings/{key}` | JWT | Store `value` (any JSON) under `key`. Overwrites existing value. | — | `UserSettingPayload` | — |
 
+### users
+
+| Method | Path | Auth | Summary | Query | Body | Response |
+|--------|------|------|---------|-------|------|----------|
+| DELETE | `/users/{user_id}/sessions` | JWT | Revoke every session of `user_id` (admin only, #2588). | — | — | — |
+| GET | `/users/me` | JWT | Return the authenticated account's own profile. | — | — | `UserOut` |
+| PATCH | `/users/me` | JWT | Update the own profile (username — the first-entry rename included). | — | `ProfileUpdateRequest` | `UserOut` |
+| POST | `/users/me/password` | JWT | Set or rotate the own password; clears `must_set_password`. | — | `PasswordChangeRequest` | `UserOut` |
+| GET | `/users/` | JWT | List every registered account (admin only). | — | — | `list[UserOut]` |
+| POST | `/users/` | JWT | Create an account in the first-entry state (admin only). | — | `UserCreateRequest` | `UserOut` (201) |
+| PATCH | `/users/{user_id}` | JWT | Change an account's role and/or active flag (admin only). | — | `UserUpdateRequest` | `UserOut` |
+| DELETE | `/users/{user_id}` | JWT | Delete an account (admin only). Refuses to remove the last active admin. | — | — | (204) |
+
 ### vault
 
 | Method | Path | Auth | Summary | Query | Body | Response |
@@ -580,8 +598,8 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | POST | `/vault/git/link` | JWT | Link a GitHub repo as the vault's git remote (#768). | — | `VaultGitLinkRequest` | (201) |
 | DELETE | `/vault/git/link` | JWT | Remove the vault's git link; the worker stops syncing on next check. | `vault_id` | — | — |
 | GET | `/vault/git/status` | JWT | Stored git-sync state (branch, ahead/behind, dirty, conflict). | `vault_id` | — | — |
-| POST | `/vault/git/pull` | JWT | Manual pull trigger — proxied to the worker (#768). | — | — | — |
-| POST | `/vault/git/push` | JWT | Manual push trigger — proxied to the worker (#768). | — | — | — |
+| POST | `/vault/git/pull` | JWT | Manual pull trigger — proxied to the worker (#768). | `vault_id` | — | — |
+| POST | `/vault/git/push` | JWT | Manual push trigger — proxied to the worker (#768). | `vault_id` | — | — |
 | POST | `/vault/git/commit` | JWT | Manual commit trigger — proxied to the worker (#768). | — | `VaultGitCommitRequest \| None` | — |
 | GET | `/vault/git/conditions` | JWT | Return per-vault git-sync trigger conditions; always 200 (#772). | `vault_id` | — | `GitSyncConditions` |
 | PUT | `/vault/git/conditions` | JWT | Update per-vault git-sync trigger conditions; always 200 (#772). | `vault_id` | `GitSyncConditions` | `GitSyncConditions` |
@@ -589,6 +607,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | GET | `/vault/git/gitignore` | JWT | Read the vault-root `.gitignore` for the Git Sync settings editor. | — | — | — |
 | PUT | `/vault/git/gitignore` | JWT | Write the vault-root `.gitignore` from the Git Sync settings editor. | — | `VaultGitignorePayload` | — |
 | GET | `/vault/git/internal/link` | JWT | Worker-facing link lookup: repo coordinates, resolved auth token, and conditions. | `vault_id` | — | — |
+| GET | `/vault/git/internal/links` | JWT | Worker-facing discovery of every linked vault (#2595). | — | — | — |
 | POST | `/vault/git/internal/state` | JWT | Worker-facing sync-state report: persisted + broadcast as `vault.git.status` (and `notify_git_conflict` on conflicts) over WebSocket (#768, #772). | — | `VaultGitStateReport` | — |
 | POST | `/vault/import/notion` | JWT | Import a Notion export directory into the vault. | — | `NotionImportRequest` | — |
 | POST | `/vault/import/notion/upload` | JWT | Import a zipped Notion "Markdown & CSV" export uploaded from the UI (#2527). | — | form | — |
