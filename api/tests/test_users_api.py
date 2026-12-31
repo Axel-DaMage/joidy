@@ -23,9 +23,17 @@ minted for real via ``create_access_token``.
 import pytest
 from config import settings
 from fastapi.testclient import TestClient
+from main import app
 from models.refresh_token import RefreshToken
 from models.user import User, UserRole
-from services.auth_service import create_access_token, hash_password, verify_password, verify_token
+from services.auth_service import (
+    create_access_token,
+    get_current_user,
+    get_current_user_or_internal,
+    hash_password,
+    verify_password,
+    verify_token,
+)
 from services.env_file import get_persisted
 from sqlalchemy import select
 
@@ -251,6 +259,65 @@ def test_role_change_without_deactivation_keeps_sessions(client: TestClient, db_
     rows = _refresh_rows(db_session, target.id)
     assert rows
     assert all(row.revoked_at is None for row in rows)
+
+
+# ── Access-token enforcement on get_current_user routes (#2587) ──────────────
+#
+# ``GET /stats/system`` is gated only by ``get_current_user`` (router-level
+# dependency) — it never loads the users row itself, so it is the canary for
+# the enforcement now living inside the dependency.
+
+
+def _run_real_get_current_user():
+    """Temporarily lift the ``client`` fixture's ``get_current_user`` overrides
+    so a request exercises the real dependency (token verify + users-row check).
+    Returns a restore callable."""
+    saved = {}
+    for dep in (get_current_user, get_current_user_or_internal):
+        if dep in app.dependency_overrides:
+            saved[dep] = app.dependency_overrides.pop(dep)
+
+    def _restore():
+        app.dependency_overrides.update(saved)
+
+    return _restore
+
+
+def test_deactivated_user_access_token_rejected(client: TestClient, db_session, admin):
+    """An access token minted before deactivation dies immediately on routes
+    gated only by ``get_current_user`` — the dependency re-checks the users
+    row instead of trusting the JWT alone."""
+    user = _mk_user(db_session, "stale", password="pw")
+    headers = _headers(user)
+
+    restore = _run_real_get_current_user()
+    try:
+        assert client.get("/stats/system", headers=headers).status_code == 200
+
+        user.is_active = False
+        db_session.commit()
+
+        assert client.get("/stats/system", headers=headers).status_code == 403
+    finally:
+        restore()
+
+
+def test_deleted_user_access_token_rejected(client: TestClient, db_session, admin):
+    """Same enforcement for a deleted account: the JWT remains cryptographically
+    valid but the missing users row (with a seeded table) fails closed at 401."""
+    user = _mk_user(db_session, "gone2", password="pw")
+    headers = _headers(user)
+
+    restore = _run_real_get_current_user()
+    try:
+        assert client.get("/stats/system", headers=headers).status_code == 200
+
+        db_session.delete(user)
+        db_session.commit()
+
+        assert client.get("/stats/system", headers=headers).status_code == 401
+    finally:
+        restore()
 
 
 # ── Last-admin protection ────────────────────────────────────────────────────

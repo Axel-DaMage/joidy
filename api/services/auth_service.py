@@ -17,6 +17,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from models.user import User, UserRole
 from services.env_file import get_effective_secret, get_persisted
 from services.exceptions import AuthenticationError, ForbiddenError
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -302,9 +303,34 @@ def _connection_host(conn: Any) -> str | None:
     return client.host if client else None
 
 
+def _enforce_active_user(db: Session, user_id: int) -> int:
+    """Reject a resolved ``user_id`` whose account was deactivated or deleted (#2587).
+
+    Access tokens are valid for hours and JWT verification alone knows nothing
+    about admin actions, so every ``get_current_user`` resolution re-checks the
+    users row: an inactive row → 403 (same ``Account disabled`` as
+    :func:`require_user`); a missing row means the account was deleted → 401 —
+    unless the users table is entirely empty, the legacy single-user mode where
+    ``user_id=1`` tokens and the loopback dev bypass have no row to check and
+    must keep working.
+    """
+    user = db.get(User, user_id)
+    if user is not None:
+        if not user.is_active:
+            raise ForbiddenError(detail="Account disabled")
+        return user_id
+    if db.scalar(select(User.id).limit(1)) is not None:
+        raise AuthenticationError(
+            detail="Not authenticated",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return user_id
+
+
 def get_current_user(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(security),
+    db: Session = Depends(get_db),
 ) -> int | None:
     """Dependency to get current user from Bearer token.
 
@@ -314,6 +340,10 @@ def get_current_user(
     token like any authenticated deployment.
     In production, auth is always required — missing AUTH_PASSWORD means
     no valid token can be issued, so all requests are rejected.
+
+    Once the users table is seeded it is authoritative (#2587): tokens whose
+    account was deactivated or deleted are rejected here, not just on
+    ``require_user``-gated routes.
     """
     auth_password = _effective_auth_password()
     if not auth_password:
@@ -324,7 +354,7 @@ def get_current_user(
             )
         client_host = _connection_host(request)
         if _is_loopback(client_host):
-            return 1
+            return _enforce_active_user(db, 1)
         # Non-loopback dev client: fall through to token validation.
         if not credentials:
             logger.warning(
@@ -343,12 +373,13 @@ def get_current_user(
             detail="Invalid or expired token",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    return user_id
+    return _enforce_active_user(db, user_id)
 
 
 def get_current_user_or_internal(
     request: Request,
     credentials: HTTPAuthorizationCredentials = Depends(security),
+    db: Session = Depends(get_db),
 ) -> int | None:
     """Dedicated dependency for routes also reachable by internal services.
 
@@ -359,7 +390,7 @@ def get_current_user_or_internal(
     """
     if credentials and verify_internal_token(credentials.credentials):
         return 1
-    return get_current_user(request, credentials)
+    return get_current_user(request, credentials, db)
 
 
 def get_current_user_obj(
@@ -379,7 +410,7 @@ def get_current_user_obj(
     for a since-deleted account. Callers decide how to treat a missing row;
     role checks must fail closed.
     """
-    user_id = get_current_user(request, credentials)
+    user_id = get_current_user(request, credentials, db)
     if user_id is None:
         return None
     return db.get(User, user_id)
