@@ -482,10 +482,10 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
-          cache-dependency-path: desktop/pglite-spike/package-lock.json
+          cache-dependency-path: desktop/pglite-runtime/package-lock.json
 
-      - name: Test PGlite compatibility spike
-        working-directory: desktop/pglite-spike
+      - name: Test PGlite runtime
+        working-directory: desktop/pglite-runtime
         run: npm ci && npm test
 
       # Cheap guards first: every desktop JSON must parse, and the fields the
