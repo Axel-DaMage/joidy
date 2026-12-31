@@ -191,6 +191,9 @@ async def agent_chat(
                 json={
                     "messages": [m.model_dump() for m in req.messages],
                     "context": context,
+                    # Scopes agent-memory recall to the calling user (#2551);
+                    # ignored by ai-service builds that predate the field.
+                    "user_id": user_id,
                 },
                 headers=internal_headers(),
             )

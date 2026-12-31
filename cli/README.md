@@ -66,6 +66,7 @@ export JOIDY_TOKEN=<jwt>
 | `tags` | `ls` (`list`), `new` (`create`), `set-parent`, `tree`, `graph` |
 | `skills` | `ls` (`list`), `tree`, `sync` |
 | `ai` | `chat`, `history`, `clear-history`, `classify`, `cluster`, `daily-recap`, `usage` (`status`) |
+| `agent` | `chat` (`--session-id`), `tools`, `settings` (`--enable`/`--disable`/`--auto-confirm`/`--no-auto-confirm`), `actions` (`--status`, `--limit`), `confirm <id>...`, `reject <id>` — the `/agent-tools` tool-calling surface (pending write approvals) |
 | `config` | `list` (`ls`), `get`, `set`, `keys`, `gamification` (pass `--user` for `/user-settings`), `setup-status`, `setup` |
 | `sync` | `status`, `conflicts`, `resolve`, `trigger` |
 | `gamification` | `status` (`stats`), `xp`, `history`, `ping`, `pomodoro`, `freeze`, `achievements`, `unlock` |

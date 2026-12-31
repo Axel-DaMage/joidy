@@ -19,6 +19,7 @@ import typer
 
 from . import __version__, interactive, output, stack
 from .commands import meta as meta_mod
+from .commands.agent import agent_app
 from .commands.ai import ai_app
 from .commands.analytics import analytics_app
 from .commands.auth import auth_app
@@ -69,6 +70,7 @@ app.add_typer(streaks_app, name="streaks")
 app.add_typer(tags_app, name="tags")
 app.add_typer(skills_app, name="skills")
 app.add_typer(ai_app, name="ai")
+app.add_typer(agent_app, name="agent")
 app.add_typer(config_app, name="config")
 app.add_typer(sync_app, name="sync")
 app.add_typer(gamification_app, name="gamification")

@@ -304,3 +304,72 @@ class TestAgentChatPassthrough:
         data = resp.json()
         assert data["status"] == "unavailable"
         assert data["session_id"] is not None
+
+    def test_chat_forwards_user_id_to_agent_endpoint(self, client, db_session, monkeypatch):
+        """The caller's user id must reach ai-service /agent so agent-memory
+        recall stays per-user (#2551 contract)."""
+        captured: dict[str, Any] = {}
+
+        async def _available() -> bool:
+            return True
+
+        class _Resp:
+            def raise_for_status(self) -> None:
+                return None
+
+            def json(self) -> dict[str, Any]:
+                return {"status": "success", "response": "ok", "tool_calls": []}
+
+        class _CapturingClient:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return False
+
+            async def post(self, url, *, json=None, headers=None):
+                captured["url"] = url
+                captured["body"] = json
+                captured["headers"] = headers
+                return _Resp()
+
+        monkeypatch.setattr("routers.agent_tools.ai_module_available", _available)
+        monkeypatch.setattr("routers.agent_tools.http_client", lambda *a, **k: _CapturingClient())
+        resp = client.post(
+            "/agent-tools/chat",
+            json={"messages": [{"role": "user", "content": "hola"}]},
+        )
+        assert resp.status_code == 200
+        assert captured["url"].endswith("/agent")
+        # conftest overrides get_current_user → 1; the forward must carry it.
+        assert captured["body"]["user_id"] == 1
+        assert captured["body"]["messages"][0]["content"] == "hola"
+
+
+class TestPendingCap:
+    def test_oldest_pending_expire_when_queue_full(self, client, db_session, monkeypatch):
+        """The confirmation queue is bounded — once full, oldest pending rows
+        expire so a runaway agent turn cannot stack unbounded writes."""
+        from services import agent_tools
+
+        monkeypatch.setattr(agent_tools, "_MAX_PENDING_ACTIONS", 5)
+        ids = [_pending(client, "create_note", {"title": f"cap-{i}", "content": "x"})["action_id"] for i in range(8)]
+        pending = db_session.query(AgentAction).filter(AgentAction.status == AgentAction.STATUS_PENDING).all()
+        assert len(pending) == 5
+        expired = db_session.query(AgentAction).filter(AgentAction.status == AgentAction.STATUS_EXPIRED).all()
+        assert {r.id for r in expired} == set(ids[:3])
+        assert all(r.error == "pending action cap reached" for r in expired)
+        # A capped-out action can no longer be confirmed.
+        out = _confirm(client, ids[0])
+        assert out["results"][0]["status"] == "already_resolved"
+        assert out["results"][0]["resolved_as"] == "expired"
+
+    def test_cap_keeps_newest_pending(self, client, db_session, monkeypatch):
+        from services import agent_tools
+
+        monkeypatch.setattr(agent_tools, "_MAX_PENDING_ACTIONS", 3)
+        ids = [_pending(client, "create_note", {"title": f"keep-{i}", "content": "x"})["action_id"] for i in range(4)]
+        pending_ids = {
+            r.id for r in db_session.query(AgentAction).filter(AgentAction.status == AgentAction.STATUS_PENDING)
+        }
+        assert pending_ids == set(ids[1:])

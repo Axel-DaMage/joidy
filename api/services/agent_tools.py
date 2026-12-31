@@ -75,6 +75,11 @@ _RESULT_SUMMARY_CHARS = 2_000
 # later against changed state.
 PENDING_ACTION_TTL = timedelta(hours=24)
 
+# Hard bound on the pending-confirmation queue: once full, the oldest
+# unconfirmed rows resolve to ``expired`` so a stalled or runaway agent
+# turn cannot stack unbounded confirmations.
+_MAX_PENDING_ACTIONS = 50
+
 _SETTINGS_KEY = "agent_tools"
 
 
@@ -1619,12 +1624,36 @@ def _find_pending_duplicate(db: Session, tool: str, digest: str) -> AgentAction 
     )
 
 
+def _enforce_pending_cap(db: Session) -> None:
+    """Expire the oldest pending rows once the confirmation queue is full.
+
+    Called before a new pending row is inserted, so the queue stays under
+    ``_MAX_PENDING_ACTIONS`` — newest pending always wins.
+    """
+    stale = (
+        db.query(AgentAction)
+        .filter(AgentAction.status == AgentAction.STATUS_PENDING)
+        .order_by(AgentAction.created_at.desc(), AgentAction.id.desc())
+        .offset(_MAX_PENDING_ACTIONS - 1)
+        .all()
+    )
+    if not stale:
+        return
+    now = datetime.now(UTC).replace(tzinfo=None)
+    for row in stale:
+        row.status = AgentAction.STATUS_EXPIRED
+        row.resolved_at = now
+        row.error = "pending action cap reached"
+    db.commit()
+
+
 def _create_pending(db: Session, name: str, parsed_args: BaseModel, preview: dict[str, Any]) -> AgentAction:
     raw_args = _jsonable(parsed_args)
     digest = args_digest(raw_args)
     existing = _find_pending_duplicate(db, name, digest)
     if existing is not None:
         return existing
+    _enforce_pending_cap(db)
     row = AgentAction(
         tool=name,
         arguments=raw_args,
