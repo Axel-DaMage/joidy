@@ -865,7 +865,13 @@
       "shuttingDown": "シャットダウン中…",
       "confirmShutdown": "シャットダウンを確認",
       "dockerUnavailable": "Dockerが利用できません。CLI (`joidy down`) でサービスを停止してください。",
-      "hint": "休止: AI ServiceとWorkerを停止します (APIとデータベースは利用可能なまま)。シャットダウン: APIとデータベース以外をすべて停止します — 再起動には `joidy up` を使います。"
+      "hint": "休止: AI ServiceとWorkerを停止します (APIとデータベースは利用可能なまま)。シャットダウン: APIとデータベース以外をすべて停止します — 再起動には `joidy up` を使います。",
+      "tunnelTitle": "共有トンネル(ノートの公開リンク)",
+      "tunnelStatusError": "共有トンネルのステータスを取得できませんでした",
+      "tunnelDisabled": "共有トンネルはオフです。.env で `SHARE_TUNNEL_ENABLED=true` を設定し、`joidy up` を実行すると共有リンクがインターネットからアクセス可能になります。",
+      "tunnelPending": "共有トンネルは有効ですが、まだ公開 URL が登録されていません — cloudflared が接続するとここに表示されます(`joidy logs share-tunnel` を参照)。",
+      "tunnelCopy": "公開 URL をコピー",
+      "tunnelHint": "共有リンクは、共有ノートページのみを配信する一時的な `*.trycloudflare.com` トンネル経由で公開されます — URL は再起動のたびに変わり、以前のセッションのリンクは機能しなくなります。"
     },
     "roles": {
       "admin": "管理者",
@@ -3582,7 +3588,6 @@
     "roleTitle": "{name} ({role})"
   },
   "sharedNote": {
-    "loading": "共有ノートを読み込み中…",
     "notFound": "共有ノートが見つかりません",
     "missingToken": "共有トークンがありません",
     "loadError": "共有ノートを読み込めません",

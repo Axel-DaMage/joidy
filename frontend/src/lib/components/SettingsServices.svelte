@@ -2,9 +2,19 @@
   import { t } from 'svelte-i18n';
   import { splitInlineCode } from '$lib/utils/inlineCode';
   import { onMount } from 'svelte';
-  import { LoaderCircle, Moon, Power, Sun, TriangleAlert } from '$lib/icons';
+  import { LoaderCircle, Moon, Power, Sun, TriangleAlert, Copy, Check, Globe } from '$lib/icons';
   import { api } from '$lib/api';
   import { showNotification } from '$lib/stores/notifications';
+
+  // Share tunnel (#2572): ephemeral public ingress for shared notes.
+  let tunnelStatus: {
+    enabled: boolean;
+    url: string | null;
+    registered_at: string | null;
+    public_url: string | null;
+    active: boolean;
+  } | null = $state(null);
+  let tunnelCopied = $state(false);
 
   let powerStatus: {
     docker_available: boolean;
@@ -31,7 +41,23 @@
 
   onMount(async () => {
     await loadPowerStatus();
+    try {
+      tunnelStatus = await api.shareTunnel.status();
+    } catch {
+      tunnelStatus = null;
+    }
   });
+
+  async function copyTunnelUrl() {
+    if (!tunnelStatus?.url) return;
+    try {
+      await navigator.clipboard.writeText(tunnelStatus.url);
+      tunnelCopied = true;
+      setTimeout(() => (tunnelCopied = false), 2000);
+    } catch {
+      showNotification(tunnelStatus.url, 'info');
+    }
+  }
 
   async function loadPowerStatus() {
     powerLoading = true;
@@ -201,6 +227,37 @@
       {#each splitInlineCode($t('settings.services.hint')) as part, i (i)}{#if part.code}<span class="mono">{part.text}</span>{:else}{part.text}{/if}{/each}
     </p>
   {/if}
+
+  <!-- Share tunnel (#2572): ephemeral public ingress for shared notes. -->
+  <div class="tunnel-block">
+    <div class="tunnel-title"><Globe size={12} /> {$t('settings.services.tunnelTitle')}</div>
+    {#if tunnelStatus === null}
+      <p class="hint">{$t('settings.services.tunnelStatusError')}</p>
+    {:else if !tunnelStatus.enabled && !tunnelStatus.url}
+      <p class="hint">
+        {#each splitInlineCode($t('settings.services.tunnelDisabled')) as part, i (i)}{#if part.code}<span class="mono">{part.text}</span>{:else}{part.text}{/if}{/each}
+      </p>
+    {:else if tunnelStatus.active && tunnelStatus.url}
+      <div class="tunnel-url-row">
+        <span class="tunnel-url mono">{tunnelStatus.url}</span>
+        <button
+          class="power-btn tunnel-copy"
+          onclick={copyTunnelUrl}
+          title={$t('settings.services.tunnelCopy')}
+          aria-label={$t('settings.services.tunnelCopy')}
+        >
+          {#if tunnelCopied}<Check size={12} />{:else}<Copy size={12} />{/if}
+        </button>
+      </div>
+      <p class="hint">
+        {#each splitInlineCode($t('settings.services.tunnelHint')) as part, i (i)}{#if part.code}<span class="mono">{part.text}</span>{:else}{part.text}{/if}{/each}
+      </p>
+    {:else}
+      <p class="hint">
+        {#each splitInlineCode($t('settings.services.tunnelPending')) as part, i (i)}{#if part.code}<span class="mono">{part.text}</span>{:else}{part.text}{/if}{/each}
+      </p>
+    {/if}
+  </div>
 </div>
 
 <style>
@@ -317,5 +374,37 @@
   .power-btn.cancel {
     font-size: 10px;
     padding: 6px 10px;
+  }
+
+  /* ── Share tunnel (#2572) ─────────────────────────────────────────────── */
+  .tunnel-block {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+
+  .tunnel-title {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    margin-bottom: 6px;
+  }
+
+  .tunnel-url-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 4px;
+  }
+
+  .tunnel-url {
+    font-size: 11px;
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 </style>

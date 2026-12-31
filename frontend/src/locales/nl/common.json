@@ -865,7 +865,13 @@
       "shuttingDown": "Afsluiten…",
       "confirmShutdown": "Afsluiten bevestigen",
       "dockerUnavailable": "Docker is niet beschikbaar. Gebruik de CLI (`joidy down`) om diensten te stoppen.",
-      "hint": "Slaapstand: stopt AI Service en Worker (de API en de database blijven beschikbaar). Afsluiten: stopt alles behalve de API en de database — gebruik `joidy up` om opnieuw te starten."
+      "hint": "Slaapstand: stopt AI Service en Worker (de API en de database blijven beschikbaar). Afsluiten: stopt alles behalve de API en de database — gebruik `joidy up` om opnieuw te starten.",
+      "tunnelTitle": "Share-tunnel (openbare notitielinks)",
+      "tunnelStatusError": "Kon de status van de share-tunnel niet ophalen",
+      "tunnelDisabled": "De share-tunnel staat uit. Zet `SHARE_TUNNEL_ENABLED=true` in .env en voer `joidy up` uit om deel-links vanaf internet bereikbaar te maken.",
+      "tunnelPending": "De share-tunnel is ingeschakeld maar heeft nog geen openbare URL geregistreerd — die verschijnt hier zodra cloudflared verbindt (zie `joidy logs share-tunnel`).",
+      "tunnelCopy": "Openbare URL kopiëren",
+      "tunnelHint": "Deel-links worden blootgesteld via een ephemere `*.trycloudflare.com`-tunnel die alleen gedeelde-notitiepagina's serveert — de URL verandert bij elke herstart en links uit eerdere sessies werken niet meer."
     },
     "roles": {
       "admin": "Admin",
@@ -3582,7 +3588,6 @@
     "roleTitle": "{name} ({role})"
   },
   "sharedNote": {
-    "loading": "Gedeelde notitie laden…",
     "notFound": "Gedeelde notitie niet gevonden",
     "missingToken": "Deeltoken ontbreekt",
     "loadError": "Gedeelde notitie kan niet worden geladen",

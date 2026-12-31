@@ -865,7 +865,13 @@
       "shuttingDown": "Shutting down…",
       "confirmShutdown": "Confirm shutdown",
       "dockerUnavailable": "Docker is not available. Use the CLI (`joidy down`) to stop services.",
-      "hint": "Hibernate: stops AI Service and Worker (the API and the database stay available). Shut down: stops everything except the API and the database — use `joidy up` to restart."
+      "hint": "Hibernate: stops AI Service and Worker (the API and the database stay available). Shut down: stops everything except the API and the database — use `joidy up` to restart.",
+      "tunnelTitle": "Share tunnel (public note links)",
+      "tunnelStatusError": "Could not get the share tunnel status",
+      "tunnelDisabled": "Share tunnel is off. Set `SHARE_TUNNEL_ENABLED=true` in .env and run `joidy up` to make share links reachable from the internet.",
+      "tunnelPending": "Share tunnel is enabled but has not registered a public URL yet — it appears here once cloudflared connects (see `joidy logs share-tunnel`).",
+      "tunnelCopy": "Copy public URL",
+      "tunnelHint": "Share links are exposed through an ephemeral `*.trycloudflare.com` tunnel that only serves shared-note pages — the URL changes on every restart and links from previous sessions stop working."
     },
     "roles": {
       "admin": "Admin",
@@ -3582,7 +3588,6 @@
     "roleTitle": "{name} ({role})"
   },
   "sharedNote": {
-    "loading": "Loading shared note…",
     "notFound": "Shared note not found",
     "missingToken": "Missing share token",
     "loadError": "Unable to load shared note",

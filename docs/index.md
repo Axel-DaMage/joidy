@@ -66,6 +66,7 @@ Joidy es un sistema personal de gestión del conocimiento que integra:
 | 25 | [Joidy Vault Format](vault-format.md) | Específación del formato del vault: frontmatter, secciones gestionadas, carpetas reservadas, `vault doctor` |
 | 26 | [Importar desde Notion](import.md) | Importador de exports "Markdown & CSV" de Notion al vault |
 | 27 | [Agent Skill Packs](agent-skills.md) | Packs de conocimiento del agente (vault/dominio/producto), endpoint `/agent/docs` y gate de drift (#2550) |
+| 28 | [Share Tunnel](share-tunnel.md) | Ingress público solo-para-compartir (#2572): túnel efímero `*.trycloudflare.com`, whitelist de rutas y ciclo de vida |
 
 ### Architecture Decision Records
 

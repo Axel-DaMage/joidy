@@ -323,6 +323,18 @@ if [ -z "$POWER_MGMT_ENABLED" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; the
 fi
 [ "$POWER_MGMT_ENABLED" = "true" ] || POWER_MGMT_ENABLED="false"
 
+# ─── Share tunnel flag (#2572) ────────────────────────────────────
+# Resolved once here: env var → .env → default off. When true, `joidy up` adds
+# the docker-compose.share-tunnel.yml overlay: a share-only nginx ingress
+# (share-proxy) plus a supervised cloudflared quick tunnel (share-tunnel)
+# that exposes ONLY /shared/* and the /yjs collab WebSocket on an ephemeral
+# https://*.trycloudflare.com URL. Off by default.
+SHARE_TUNNEL_ENABLED="${SHARE_TUNNEL_ENABLED:-}"
+if [ -z "$SHARE_TUNNEL_ENABLED" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; then
+  SHARE_TUNNEL_ENABLED=$(grep -E '^SHARE_TUNNEL_ENABLED=' "$ENV_FILE" | tail -1 | cut -d'=' -f2-)
+fi
+[ "$SHARE_TUNNEL_ENABLED" = "true" ] || SHARE_TUNNEL_ENABLED="false"
+
 # Auto-generate required secrets if empty or placeholder
 generate_secret() {
   local len="$1"
@@ -690,6 +702,16 @@ power_compose_args() {
   fi
 }
 
+# docker-compose.share-tunnel.yml — share-only public ingress (#2572); only
+# added when SHARE_TUNNEL_ENABLED=true. Fills the global TUNNEL_ARGS argv.
+TUNNEL_ARGS=()
+tunnel_compose_args() {
+  TUNNEL_ARGS=()
+  if [ "$SHARE_TUNNEL_ENABLED" = "true" ] && [ -f "$PROJECT_DIR/docker-compose.share-tunnel.yml" ]; then
+    TUNNEL_ARGS=(-f docker-compose.share-tunnel.yml)
+  fi
+}
+
 # ─── Port fallback helpers ─────────────────────────────────────────
 # Before `joidy up`, resolve a free host port for each service that publishes
 # to the host (api, frontend — ai-service and worker have no published port
@@ -874,7 +896,8 @@ maybe_update_images() {
   local images_raw images image local_digest
   profile_args
   power_compose_args
-  images_raw=$(dc "${POWER_ARGS[@]}" "${PROFILE_ARGS[@]}" config --images 2>/dev/null || true)
+  tunnel_compose_args
+  images_raw=$(dc "${POWER_ARGS[@]}" "${TUNNEL_ARGS[@]}" "${PROFILE_ARGS[@]}" config --images 2>/dev/null || true)
   [ -n "$images_raw" ] || return 0
   # Deduplicate; skip digest-pinned images (compose already pins the exact
   # digest, so they can never drift to a "newer" tag).
@@ -1041,11 +1064,18 @@ compose_up_stack() {
   resolve_ports
   profile_args
   power_compose_args
+  tunnel_compose_args
   if [ "${#POWER_ARGS[@]}" -gt 0 ]; then
     print_warn "Power management enabled — mounting the engine socket into api (docker-compose.power.yml)"
   elif [ "$POWER_MGMT_ENABLED" = "true" ]; then
     print_warn "POWER_MANAGEMENT_ENABLED=true but docker-compose.power.yml not found in $PROJECT_DIR"
     print_warn "The socket will NOT be mounted and Settings → Servicios will show Docker as unavailable."
+  fi
+  if [ "${#TUNNEL_ARGS[@]}" -gt 0 ]; then
+    print_warn "Share tunnel enabled — public share ingress via ephemeral trycloudflare.com URL (docker-compose.share-tunnel.yml)"
+  elif [ "$SHARE_TUNNEL_ENABLED" = "true" ]; then
+    print_warn "SHARE_TUNNEL_ENABLED=true but docker-compose.share-tunnel.yml not found in $PROJECT_DIR"
+    print_warn "Share links will NOT be publicly reachable."
   fi
   # Vault bind-mount guard (#2260): Docker auto-creates missing host paths as
   # root-owned directory trees — a typo'd JOIDY_VAULT_PATH would fabricate
@@ -1076,7 +1106,7 @@ compose_up_stack() {
   else
     print_warn "vault_path_guard.sh not found next to joidy.sh — skipping vault path check"
   fi
-  dc "${POWER_ARGS[@]}" "${PROFILE_ARGS[@]}" up -d "$@"
+  dc "${POWER_ARGS[@]}" "${TUNNEL_ARGS[@]}" "${PROFILE_ARGS[@]}" up -d "$@"
   heal_postgres_auth
 }
 
@@ -1213,10 +1243,14 @@ cmd_logs() {
       -*) die_usage "Unknown option: $arg" "joidy logs [service ...]" ;;
     esac
   done
+  # Include the share-tunnel overlay when enabled (#2572) so `joidy logs
+  # share-tunnel`/`share-proxy` resolve — compose validates named services
+  # against the loaded files.
+  tunnel_compose_args
   if [ "$#" -gt 0 ]; then
-    dc logs -f -- "$@"
+    dc "${TUNNEL_ARGS[@]}" logs -f -- "$@"
   else
-    dc logs -f
+    dc "${TUNNEL_ARGS[@]}" logs -f
   fi
 }
 
