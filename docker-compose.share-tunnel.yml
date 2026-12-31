@@ -1,0 +1,85 @@
+# Opt-in overlay: share-only public ingress via an ephemeral Cloudflare
+# quick tunnel — issue #2572.
+#
+# Adds two internal-only services:
+#   share-proxy   nginx whitelist that exposes ONLY the anonymous share-note
+#                 surface: /shared/* (+ static assets) → frontend, /yjs* →
+#                 yjs collab WebSocket. Everything else is a bare 404 — no
+#                 login, no app data endpoints, no API routes.
+#   share-tunnel  cloudflared quick tunnel (outbound-only, no account) plus a
+#                 supervisor that registers the assigned
+#                 https://*.trycloudflare.com URL with the API, which writes
+#                 it into `public_url` so new share links work immediately.
+#
+# DISABLED BY DEFAULT. Enable:
+#   SHARE_TUNNEL_ENABLED=true joidy up     (the CLI adds this file itself)
+#   # or, with plain compose:
+#   docker compose -f docker-compose.yml -f docker-compose.share-tunnel.yml up -d
+#
+# Notes:
+# - Ephemeral: every tunnel (re)start gets a NEW random hostname. Share links
+#   created against a previous URL die with it — this is accepted behavior
+#   (#2572 spec).
+# - No ports are published on the host: the tunnel is outbound-only and the
+#   proxy is only reachable on the internal compose network.
+# - share-tunnel builds locally (Dockerfile under share-tunnel/); the `image:`
+#   tag keeps it consistent with the d4mag3/joidy-* naming.
+
+# YAML anchors don't span compose files — redeclare the logging anchor.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  share-proxy:
+    image: ${SHARE_PROXY_IMAGE:-nginx:1.28-alpine@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236}
+    volumes:
+      - ${JOIDY_SHARE_PROXY_CONF:-./share-proxy/nginx.conf}:/etc/nginx/nginx.conf:ro
+    depends_on:
+      frontend:
+        condition: service_started
+      yjs:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8080/healthz || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 128M
+    logging: *default-logging
+    restart: unless-stopped
+
+  share-tunnel:
+    build:
+      context: ./share-tunnel
+    image: ${DOCKER_REGISTRY:-d4mag3}/joidy-share-tunnel:${IMAGE_TAG:-latest}
+    environment:
+      - API_URL=http://api:8000
+      - SHARE_PROXY_URL=http://share-proxy:8080
+      - INTERNAL_SECRET=${INTERNAL_SECRET:?INTERNAL_SECRET is required — set it in .env}
+      - TUNNEL_RESTART_DELAY=${TUNNEL_RESTART_DELAY:-5}
+    depends_on:
+      api:
+        condition: service_healthy
+      share-proxy:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -x cloudflared >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+    logging: *default-logging
+    restart: unless-stopped

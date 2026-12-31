@@ -3088,6 +3088,21 @@ export const api = {
       ),
   },
 
+  // Share-only public ingress (#2572): ephemeral cloudflared quick tunnel +
+  // share-proxy whitelist. `url`/`registered_at` come from the supervisor's
+  // last registration; `active` means public_url currently points at the
+  // tunnel. `enabled` reflects SHARE_TUNNEL_ENABLED (compose opt-in).
+  shareTunnel: {
+    status: () =>
+      req<{
+        enabled: boolean;
+        url: string | null;
+        registered_at: string | null;
+        public_url: string | null;
+        active: boolean;
+      }>('GET', '/share-tunnel/status'),
+  },
+
   // ── Strava integration (#44) ────────────────────────────────────────────────
   // Backend: api/routers/integrations/strava.py. Tokens stay server-side —
   // the OAuth callback renders a self-closing popup page, so callers poll

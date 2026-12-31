@@ -6,8 +6,8 @@
       "kind": "root",
       "path": "AGENTS.md",
       "source": "AGENTS.md",
-      "sha256": "ab4e3df5fdc07a9a3336cbf113dab69436bf574322c73f2c002f4f67b415659d",
-      "bytes": 32709
+      "sha256": "654acce50b56a00f8ed783c55f712487934f788beed503c000ded7168d14ead3",
+      "bytes": 32747
     },
     {
       "id": "adr/0001-sveltekit-for-frontend",
@@ -150,16 +150,16 @@
       "kind": "doc",
       "path": "docs/api.md",
       "source": "docs/api.md",
-      "sha256": "f740e05692497906db70ff4c930bb8d3488744e85d4b526bbd0f02da5f6180c5",
-      "bytes": 52855
+      "sha256": "4b528d339a3bf5cf5e65088224670790342332103980e2e92084d0b918be6604",
+      "bytes": 53573
     },
     {
       "id": "docs/architecture",
       "kind": "doc",
       "path": "docs/architecture.md",
       "source": "docs/architecture.md",
-      "sha256": "55f9788b734f0da70f75e4d81a5bef24edcfdaf38132974c09019b3c24168d9f",
-      "bytes": 47534
+      "sha256": "1f574e25566c6da9652997234898893f29d7a034bb6c599ae8fd7fb1080e2aba",
+      "bytes": 47902
     },
     {
       "id": "docs/ci-pipeline",
@@ -174,8 +174,8 @@
       "kind": "doc",
       "path": "docs/configuration.md",
       "source": "docs/configuration.md",
-      "sha256": "5726492ac4d0b1866b111f3c3c08879617d515a96f21436e5d3829b033374e91",
-      "bytes": 41285
+      "sha256": "b9514375f8092b9f709cb3bc407ae6313a1d24a26c7c6fc4f2234f5fc54621f7",
+      "bytes": 42095
     },
     {
       "id": "docs/database",
@@ -238,8 +238,8 @@
       "kind": "doc",
       "path": "docs/index.md",
       "source": "docs/index.md",
-      "sha256": "bd5bd2cd35a71f9a6bd3519e64ee1c14a3063678383a6d8b855c207120825523",
-      "bytes": 4959
+      "sha256": "533855d704fd588b754a29fc12830ed3eeb5914fff171663fe9914f6b73697ba",
+      "bytes": 5122
     },
     {
       "id": "docs/install-channels",
@@ -280,6 +280,14 @@
       "source": "docs/security-compliance.md",
       "sha256": "758948b48cf41e7ac9cba26dfa7d44550c7890645c236b1b65faf3a6656fd66c",
       "bytes": 23489
+    },
+    {
+      "id": "docs/share-tunnel",
+      "kind": "doc",
+      "path": "docs/share-tunnel.md",
+      "source": "docs/share-tunnel.md",
+      "sha256": "1848b7564eb429dd6689e5e606693e23615c2dc2c62680b3096067bfedecdd80",
+      "bytes": 6281
     },
     {
       "id": "docs/troubleshooting",
