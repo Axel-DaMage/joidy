@@ -2444,7 +2444,43 @@
     "estimatedCost": "Costo estimado:",
     "yes": "Sí",
     "no": "No",
-    "statusUnavailable": "No se pudo obtener el estado."
+    "statusUnavailable": "No se pudo obtener el estado.",
+    "memory": {
+      "title": "Memoria del agente",
+      "help": "Hechos que el agente recuerda entre conversaciones. Todo lo siguiente permanece en tu instancia y puede eliminarse en cualquier momento.",
+      "loading": "Cargando memorias…",
+      "loadError": "No se pudieron cargar las memorias.",
+      "enabled": "Memoria activada",
+      "extraction": "Extraer memorias de los chats automáticamente",
+      "categories": "Categorías",
+      "kindLabel": "Categoría de la memoria",
+      "contentPlaceholder": "p. ej. Prefiero respuestas concisas",
+      "expiresLabel": "Expira el (opcional)",
+      "expiresOn": "expira {date}",
+      "add": "Recordar",
+      "filterLabel": "Filtrar por categoría",
+      "filterAll": "Todas las categorías",
+      "showExpired": "Mostrar expiradas",
+      "empty": "Aún no hay memorias.",
+      "expired": "expirada",
+      "edit": "Editar",
+      "forget": "Olvidar",
+      "forgetAll": "Olvidar todo",
+      "forgetAllTitle": "¿Olvidar todas las memorias?",
+      "forgetAllMessage": "Esto elimina permanentemente todas las memorias del agente almacenadas. No se puede deshacer.",
+      "export": "Exportar",
+      "kinds": {
+        "fact": "Hecho",
+        "preference": "Preferencia",
+        "commitment": "Compromiso",
+        "person": "Persona"
+      },
+      "sources": {
+        "conversation": "chat",
+        "note": "nota",
+        "manual": "manual"
+      }
+    }
   },
   "aiDisclosure": {
     "notice": "Generado por IA — puede ser inexacto. Los datos se envían al proveedor de IA configurado.",

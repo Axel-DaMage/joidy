@@ -583,10 +583,10 @@ aproximación para transparencia, no billing real.
 ```python
 # ai-service/database.py
 engine = create_engine(
-    settings.database_url,      # postgresql+psycopg2://...
+    settings.database_url,  # postgresql+psycopg2://...
     pool_pre_ping=True,
     pool_recycle=3600,
-    pool_size=10,               # solo Postgres (no SQLite de tests)
+    pool_size=10,  # solo Postgres (no SQLite de tests)
     max_overflow=10,
 )
 ```

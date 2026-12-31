@@ -2444,7 +2444,43 @@
     "estimatedCost": "Estimated cost:",
     "yes": "Yes",
     "no": "No",
-    "statusUnavailable": "Could not fetch status."
+    "statusUnavailable": "Could not fetch status.",
+    "memory": {
+      "title": "Agent memory",
+      "help": "Facts the agent remembers between conversations. Everything below stays on your instance and can be deleted at any time.",
+      "loading": "Loading memories…",
+      "loadError": "Could not load memories.",
+      "enabled": "Memory enabled",
+      "extraction": "Auto-extract memories from chats",
+      "categories": "Categories",
+      "kindLabel": "Memory category",
+      "contentPlaceholder": "e.g. I prefer concise answers",
+      "expiresLabel": "Expires on (optional)",
+      "expiresOn": "expires {date}",
+      "add": "Remember",
+      "filterLabel": "Filter by category",
+      "filterAll": "All categories",
+      "showExpired": "Show expired",
+      "empty": "No memories yet.",
+      "expired": "expired",
+      "edit": "Edit",
+      "forget": "Forget",
+      "forgetAll": "Forget all",
+      "forgetAllTitle": "Forget all memories?",
+      "forgetAllMessage": "This permanently deletes every stored agent memory. This cannot be undone.",
+      "export": "Export",
+      "kinds": {
+        "fact": "Fact",
+        "preference": "Preference",
+        "commitment": "Commitment",
+        "person": "Person"
+      },
+      "sources": {
+        "conversation": "chat",
+        "note": "note",
+        "manual": "manual"
+      }
+    }
   },
   "aiDisclosure": {
     "notice": "AI-generated — may be inaccurate. Data is sent to the configured AI provider.",
@@ -2982,8 +3018,8 @@
     "error": "Could not create the goal. Please try again.",
     "goalTitle": "Goal title",
     "description": "Description",
-    "temporalityLabel": "Temporalidad",
-    "measurementLabel": "Medición",
+    "temporalityLabel": "Frequency",
+    "measurementLabel": "Measurement",
     "targetValue": "Target value",
     "color": "Color",
     "temporality": {

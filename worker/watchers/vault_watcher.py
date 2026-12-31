@@ -1370,7 +1370,7 @@ async def watch_vault() -> None:
         consumer = None
         try:
             token = await get_auth_token(client)
-            if not token and settings.app_env == "production":
+            if not token and settings.app_env in ("production", "desktop"):
                 logger.error("[vault] INTERNAL_API_TOKEN is not configured; aborting vault sync")
                 return
 

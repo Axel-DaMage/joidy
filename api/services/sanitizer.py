@@ -6,7 +6,7 @@ Prevents XSS, injection, and data corruption in user-supplied inputs.
 
 import re
 
-import bleach
+import nh3
 
 # Allowed HTML tags for markdown content (if markdown is rendered to HTML on backend, or just to strip HTML).
 # Often markdown contains basic formatting.
@@ -53,10 +53,24 @@ MAX_DESCRIPTION_LENGTH = 10_000
 
 
 def sanitize_html(text: str) -> str:
-    """Remove dangerous HTML constructs while preserving markdown using bleach."""
+    """Remove dangerous HTML constructs while preserving markdown using nh3
+    (Rust ammonia bindings — the maintained bleach replacement, #2675)."""
     if not text:
         return text
-    return str(bleach.clean(text, tags=ALLOWED_TAGS, attributes=ALLOWED_ATTRIBUTES, strip=True))
+    return nh3.clean(
+        text,
+        tags=set(ALLOWED_TAGS),
+        attributes={tag: set(attrs) for tag, attrs in ALLOWED_ATTRIBUTES.items()},
+        # bleach.clean(strip=True) parity: disallowed tags are stripped while
+        # their text content is kept, comments are removed, and no rel
+        # attribute is injected into links (nh3 defaults to
+        # link_rel="noopener noreferrer").
+        link_rel=None,
+        strip_comments=True,
+        # bleach's default protocol allowlist — ammonia's own default is
+        # broader, so pin it explicitly to keep the same surface.
+        url_schemes={"http", "https", "mailto"},
+    )
 
 
 def sanitize_title(title: str) -> str:

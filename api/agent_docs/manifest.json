@@ -1,0 +1,333 @@
+{
+  "format": 1,
+  "entries": [
+    {
+      "id": "AGENTS",
+      "kind": "root",
+      "path": "AGENTS.md",
+      "source": "AGENTS.md",
+      "sha256": "76e39fd5f2e37964f6e6608d5af96cb5c4353b5c7fa42100c5b2da004b44adac",
+      "bytes": 32625
+    },
+    {
+      "id": "adr/0001-sveltekit-for-frontend",
+      "kind": "adr",
+      "path": "adr/0001-sveltekit-for-frontend.md",
+      "source": "docs/adr/0001-sveltekit-for-frontend.md",
+      "sha256": "c52f6dbf4652aca162ba908c1714f6ef34844f2e027c78a5c08bf7658619ede7",
+      "bytes": 1120
+    },
+    {
+      "id": "adr/0002-sqlite-for-development",
+      "kind": "adr",
+      "path": "adr/0002-sqlite-for-development.md",
+      "source": "docs/adr/0002-sqlite-for-development.md",
+      "sha256": "d5c4155bcbaf89fc11b3c99e3aeb24448f93dbe2da83c8e370fc607cdf9f784b",
+      "bytes": 1921
+    },
+    {
+      "id": "adr/0003-jwt-authentication",
+      "kind": "adr",
+      "path": "adr/0003-jwt-authentication.md",
+      "source": "docs/adr/0003-jwt-authentication.md",
+      "sha256": "016399053d2ae47d580de9b161f9872d6ef3ee5ec2738b52a5eb4c97a53b6c3d",
+      "bytes": 1486
+    },
+    {
+      "id": "adr/0004-postgresql-pgvector",
+      "kind": "adr",
+      "path": "adr/0004-postgresql-pgvector.md",
+      "source": "docs/adr/0004-postgresql-pgvector.md",
+      "sha256": "1f82db8cb2b02a1e1680f12c07cddbaa1d168b8fd5e08c1285fedbd318addb58",
+      "bytes": 2233
+    },
+    {
+      "id": "adr/0005-rate-limiting-strategy",
+      "kind": "adr",
+      "path": "adr/0005-rate-limiting-strategy.md",
+      "source": "docs/adr/0005-rate-limiting-strategy.md",
+      "sha256": "c7b6639fe07d814940382ee9672c5f63ef400f1b69242615bb8c2d684747732a",
+      "bytes": 1525
+    },
+    {
+      "id": "adr/0006-websocket-realtime",
+      "kind": "adr",
+      "path": "adr/0006-websocket-realtime.md",
+      "source": "docs/adr/0006-websocket-realtime.md",
+      "sha256": "517c82c32f5f6489a9d14859deb31ff8ed6a93ef64e976d9301415f8872b9904",
+      "bytes": 2550
+    },
+    {
+      "id": "adr/0007-agpl-license",
+      "kind": "adr",
+      "path": "adr/0007-agpl-license.md",
+      "source": "docs/adr/0007-agpl-license.md",
+      "sha256": "0ce6f6750da6e13194eca009f701eb7cc6b9417f6d83dffd51bd52ae33f1da34",
+      "bytes": 3397
+    },
+    {
+      "id": "adr/README",
+      "kind": "adr",
+      "path": "adr/README.md",
+      "source": "docs/adr/README.md",
+      "sha256": "aab7fbe224eb1df47866fa79bf850c916362576527e3d378fa4ce6bcb8dea730",
+      "bytes": 1387
+    },
+    {
+      "id": "docs/A11Y",
+      "kind": "doc",
+      "path": "docs/A11Y.md",
+      "source": "docs/A11Y.md",
+      "sha256": "39d2ffb75b1c7425f208f486385f48e142e92c69980f7d8c9cb8afc834eabceb",
+      "bytes": 1419
+    },
+    {
+      "id": "docs/COMMUNITY",
+      "kind": "doc",
+      "path": "docs/COMMUNITY.md",
+      "source": "docs/COMMUNITY.md",
+      "sha256": "7ecb333a0a3565e376b76e0d3dfbf45679171600e470354858849d6bf1878192",
+      "bytes": 1269
+    },
+    {
+      "id": "docs/I18N",
+      "kind": "doc",
+      "path": "docs/I18N.md",
+      "source": "docs/I18N.md",
+      "sha256": "417469d315d574c253507269439d8a1956cc2379a188339631193122e8693ef8",
+      "bytes": 9344
+    },
+    {
+      "id": "docs/MONITORING",
+      "kind": "doc",
+      "path": "docs/MONITORING.md",
+      "source": "docs/MONITORING.md",
+      "sha256": "17729bbe1ddce469d2a745f9e9fe406162442d6c67df5345b061e412e2246ad0",
+      "bytes": 3988
+    },
+    {
+      "id": "docs/STYLE_GUIDE",
+      "kind": "doc",
+      "path": "docs/STYLE_GUIDE.md",
+      "source": "docs/STYLE_GUIDE.md",
+      "sha256": "a2376d101c07c1ee8523475c276979e35bbe55e8957b9e99c95ddb3dd659d322",
+      "bytes": 3323
+    },
+    {
+      "id": "docs/TRADEMARKS",
+      "kind": "doc",
+      "path": "docs/TRADEMARKS.md",
+      "source": "docs/TRADEMARKS.md",
+      "sha256": "d67f37957ea1afe03460014f249883643181ab2d1386c88e3d5ac121da69e417",
+      "bytes": 1292
+    },
+    {
+      "id": "docs/agent-skills",
+      "kind": "doc",
+      "path": "docs/agent-skills.md",
+      "source": "docs/agent-skills.md",
+      "sha256": "e7cfd607eaf68465a1e3a20bf3a8dbbbfc0da9ab926f92ee45850d35b2e90a01",
+      "bytes": 5485
+    },
+    {
+      "id": "docs/ai-service",
+      "kind": "doc",
+      "path": "docs/ai-service.md",
+      "source": "docs/ai-service.md",
+      "sha256": "240bcd56d5809b32033dcdee7fc387f52bef5d0e871dcff856dae7ccefa7d029",
+      "bytes": 29440
+    },
+    {
+      "id": "docs/ai-transparency",
+      "kind": "doc",
+      "path": "docs/ai-transparency.md",
+      "source": "docs/ai-transparency.md",
+      "sha256": "435f5224c5c8c864573344e8439f1a6a7344625782b297d3c6ae34a951a966de",
+      "bytes": 17253
+    },
+    {
+      "id": "docs/api",
+      "kind": "doc",
+      "path": "docs/api.md",
+      "source": "docs/api.md",
+      "sha256": "97331c333c772c0098a53693871c3a34332eb35b25c2b22e30d1f4a07db20b20",
+      "bytes": 49897
+    },
+    {
+      "id": "docs/architecture",
+      "kind": "doc",
+      "path": "docs/architecture.md",
+      "source": "docs/architecture.md",
+      "sha256": "099ae406e24e3fea866d6304fac6f0a821d1e0b8faacde6b319a1273f44b195c",
+      "bytes": 46692
+    },
+    {
+      "id": "docs/ci-pipeline",
+      "kind": "doc",
+      "path": "docs/ci-pipeline.md",
+      "source": "docs/ci-pipeline.md",
+      "sha256": "a09f6ad62f73e541a9dc8b99235819d42afb1474ee1eed040671ab1cddb9068d",
+      "bytes": 16296
+    },
+    {
+      "id": "docs/configuration",
+      "kind": "doc",
+      "path": "docs/configuration.md",
+      "source": "docs/configuration.md",
+      "sha256": "5726492ac4d0b1866b111f3c3c08879617d515a96f21436e5d3829b033374e91",
+      "bytes": 41285
+    },
+    {
+      "id": "docs/database",
+      "kind": "doc",
+      "path": "docs/database.md",
+      "source": "docs/database.md",
+      "sha256": "59d5bd67847587509b7c1229332f5c59eeda57704cfbe0d2238152170b7a6841",
+      "bytes": 87080
+    },
+    {
+      "id": "docs/desktop",
+      "kind": "doc",
+      "path": "docs/desktop.md",
+      "source": "docs/desktop.md",
+      "sha256": "4a3a945373c573ae6656148855609007db6f6eccd06abcf4d0dde90af137e132",
+      "bytes": 10694
+    },
+    {
+      "id": "docs/development",
+      "kind": "doc",
+      "path": "docs/development.md",
+      "source": "docs/development.md",
+      "sha256": "378391158bc36b82475d33dbc9ecf36268878ae01011c8f95766393cfc0f023c",
+      "bytes": 13704
+    },
+    {
+      "id": "docs/frontend",
+      "kind": "doc",
+      "path": "docs/frontend.md",
+      "source": "docs/frontend.md",
+      "sha256": "bcc1c198e205de3550a15fd286579efead43fc961a4db15b45d2c4bc2bc8fc1d",
+      "bytes": 26593
+    },
+    {
+      "id": "docs/gamification",
+      "kind": "doc",
+      "path": "docs/gamification.md",
+      "source": "docs/gamification.md",
+      "sha256": "9322ba2b04d8c1bdb4edfc0c8b225d6fa53c7a989ed37f6dd366aa5343363d3c",
+      "bytes": 19376
+    },
+    {
+      "id": "docs/i18n-status",
+      "kind": "doc",
+      "path": "docs/i18n-status.md",
+      "source": "docs/i18n-status.md",
+      "sha256": "8dff9c78ac7f2a8a19ab41029c47d2a44e5053dbe2270f12c0edd2daf9bcbdb2",
+      "bytes": 758
+    },
+    {
+      "id": "docs/import",
+      "kind": "doc",
+      "path": "docs/import.md",
+      "source": "docs/import.md",
+      "sha256": "90276c5c976b330ca8d542f228e54adc4b25d584a346c4fd4777568435872ba9",
+      "bytes": 4067
+    },
+    {
+      "id": "docs/index",
+      "kind": "doc",
+      "path": "docs/index.md",
+      "source": "docs/index.md",
+      "sha256": "bd5bd2cd35a71f9a6bd3519e64ee1c14a3063678383a6d8b855c207120825523",
+      "bytes": 4959
+    },
+    {
+      "id": "docs/install-channels",
+      "kind": "doc",
+      "path": "docs/install-channels.md",
+      "source": "docs/install-channels.md",
+      "sha256": "fa0724b8e3a689a216aed8de9c2bf7124fffd8aa47b3f2cdabecb7b0d9698e6a",
+      "bytes": 6034
+    },
+    {
+      "id": "docs/realtime-security",
+      "kind": "doc",
+      "path": "docs/realtime-security.md",
+      "source": "docs/realtime-security.md",
+      "sha256": "ca79727231e0ffb9b5c32348806a8b395103e9bbc3118b12c7023cb220781594",
+      "bytes": 7491
+    },
+    {
+      "id": "docs/rollback",
+      "kind": "doc",
+      "path": "docs/rollback.md",
+      "source": "docs/rollback.md",
+      "sha256": "8758bcea7def0bd9a732555759d89f67b81500c720ea3fa896039f848c493fb0",
+      "bytes": 4030
+    },
+    {
+      "id": "docs/sbom",
+      "kind": "doc",
+      "path": "docs/sbom.md",
+      "source": "docs/sbom.md",
+      "sha256": "bf5dd8ee5c5790cfead830920c0fd9a6b86f3b81e88208a46412975702e012c4",
+      "bytes": 3411
+    },
+    {
+      "id": "docs/security-compliance",
+      "kind": "doc",
+      "path": "docs/security-compliance.md",
+      "source": "docs/security-compliance.md",
+      "sha256": "758948b48cf41e7ac9cba26dfa7d44550c7890645c236b1b65faf3a6656fd66c",
+      "bytes": 23489
+    },
+    {
+      "id": "docs/troubleshooting",
+      "kind": "doc",
+      "path": "docs/troubleshooting.md",
+      "source": "docs/troubleshooting.md",
+      "sha256": "31e16560cecaf895dac37506bd3a312fa76e68bc40cfbe6057b7033b149401b4",
+      "bytes": 14097
+    },
+    {
+      "id": "docs/vault-format",
+      "kind": "doc",
+      "path": "docs/vault-format.md",
+      "source": "docs/vault-format.md",
+      "sha256": "e979b9e624212426fa6ffde86111082ceba4437c39a402dec51fa1b4d382de36",
+      "bytes": 12730
+    },
+    {
+      "id": "docs/worker",
+      "kind": "doc",
+      "path": "docs/worker.md",
+      "source": "docs/worker.md",
+      "sha256": "a30cd3f7b9c75479cdc9fc18422204e282cae53fc55fc46a25598d10950f3313",
+      "bytes": 25799
+    },
+    {
+      "id": "skills/joidy-domain",
+      "kind": "skill",
+      "path": "skills/joidy-domain.md",
+      "source": "ai-service/skills/packs/joidy-domain.md",
+      "sha256": "7b18a598c882a76696effb6e1c1931d7fb69b61bce933a58a0a767f5d6307d15",
+      "bytes": 8627
+    },
+    {
+      "id": "skills/joidy-product",
+      "kind": "skill",
+      "path": "skills/joidy-product.md",
+      "source": "ai-service/skills/packs/joidy-product.md",
+      "sha256": "b383eb78ea28c2adfcadbc009f4b94a04be013e829451682ab36bbe3a0830631",
+      "bytes": 5280
+    },
+    {
+      "id": "skills/obsidian-vault",
+      "kind": "skill",
+      "path": "skills/obsidian-vault.md",
+      "source": "ai-service/skills/packs/obsidian-vault.md",
+      "sha256": "cd52f99a512201354a668f8de96365c4a6ac57d5f7e0d714ca681565ce938ce9",
+      "bytes": 8517
+    }
+  ]
+}
