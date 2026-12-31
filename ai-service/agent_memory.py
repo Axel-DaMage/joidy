@@ -10,8 +10,8 @@ Two halves, both following existing service patterns:
   for ``note_embeddings``. The api owns the schema and every *write*; this
   service only reads rows for prompt injection. Reads honor the user's
   memory controls (master switch + per-category toggles) stored in
-  ``system_config`` under ``MEMORY_SETTINGS_KEY`` — the same key and JSON
-  shape ``api/services/agent_memory_service.py`` writes.
+  ``system_config`` under ``memory_settings_key(user_id)`` — the same key
+  scheme and JSON shape ``api/services/agent_memory_service.py`` writes.
 
 - **Extraction** — ``POST /extract-memories`` is a *stateless* LLM endpoint:
   given conversation turns (or a note body with ``mode="note"``) plus the
@@ -44,10 +44,22 @@ from sqlalchemy import bindparam, text
 
 logger = logging.getLogger(__name__)
 
-# system_config key shared with api/services/agent_memory_service.py — keep
+# system_config keys shared with api/services/agent_memory_service.py — keep
 # the JSON shape in sync: {"enabled": bool, "extraction_enabled": bool,
-# "categories": {<kind>: bool}}.
-MEMORY_SETTINGS_KEY = "user_settings:agent_memory"
+# "categories": {<kind>: bool}}. Settings are per-user
+# (``user_settings:{user_id}:agent_memory``): memories are per-user, so a
+# single global master switch would let one user's choice disable recall for
+# everyone (PR #2634 review). The legacy global key stays read-only as the
+# seed for users without a per-user row yet — pre-per-user installs wrote a
+# single shared row, effectively the bootstrap user's settings.
+LEGACY_MEMORY_SETTINGS_KEY = "user_settings:agent_memory"
+
+
+def memory_settings_key(user_id: int) -> str:
+    """Per-user ``system_config`` key for the memory controls — same key the
+    api writes via ``agent_memory_service.memory_settings_key``."""
+    return f"user_settings:{user_id}:agent_memory"
+
 
 MEMORY_KINDS = ("fact", "preference", "commitment", "person")
 _DEFAULT_SETTINGS: dict[str, Any] = {
@@ -65,10 +77,14 @@ _MAX_CANDIDATES = 5
 
 
 def load_memory_settings(user_id: int = 1) -> dict[str, Any]:
-    """Read the memory control map from ``system_config`` (merged over
-    defaults). Fails open-and-empty upstream callers must handle: a missing
-    table/row means defaults (memory on) — but a DB error propagates so
-    ``/chat`` can degrade gracefully like RAG retrieval does."""
+    """Read ``user_id``'s memory control map from ``system_config`` (merged
+    over defaults). Fails open-and-empty upstream callers must handle: a
+    missing table/row means defaults (memory on) — but a DB error propagates
+    so ``/chat`` can degrade gracefully like RAG retrieval does.
+
+    Falls back to the legacy global key when the user has no per-user row
+    yet — old installs stored one shared row, effectively the bootstrap
+    user's settings, so dropping it would silently reset their toggles."""
     merged: dict[str, Any] = {
         "enabled": _DEFAULT_SETTINGS["enabled"],
         "extraction_enabled": _DEFAULT_SETTINGS["extraction_enabled"],
@@ -77,8 +93,15 @@ def load_memory_settings(user_id: int = 1) -> dict[str, Any]:
     with engine.connect() as conn:
         row = conn.execute(
             text("SELECT value FROM system_config WHERE key = :key"),
-            {"key": MEMORY_SETTINGS_KEY},
+            {"key": memory_settings_key(user_id)},
         ).fetchone()
+        # Only a *missing* per-user row seeds from legacy — an existing
+        # (even empty/corrupt) row wins, same as the api-side read.
+        if row is None:
+            row = conn.execute(
+                text("SELECT value FROM system_config WHERE key = :key"),
+                {"key": LEGACY_MEMORY_SETTINGS_KEY},
+            ).fetchone()
     if row and row[0]:
         try:
             stored = json.loads(row[0])

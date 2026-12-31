@@ -83,7 +83,7 @@ def list_memories(
     rows = svc.list_memories(db, user_id, kind=kind, include_expired=include_expired)
     return {
         "memories": [svc.serialize(m) for m in rows],
-        "settings": svc.get_memory_settings(db),
+        "settings": svc.get_memory_settings(db, user_id),
     }
 
 
@@ -96,7 +96,7 @@ def export_memories(
     rows = svc.list_memories(db, user_id, include_expired=True)
     return {
         "memories": [svc.serialize(m) for m in rows],
-        "settings": svc.get_memory_settings(db),
+        "settings": svc.get_memory_settings(db, user_id),
         "exported_at": datetime.now().isoformat(),
     }
 
@@ -179,6 +179,7 @@ def update_settings(
     """Update the master switch, extraction flag and per-category toggles."""
     merged = svc.update_memory_settings(
         db,
+        user_id,
         enabled=req.enabled,
         extraction_enabled=req.extraction_enabled,
         categories=req.categories,

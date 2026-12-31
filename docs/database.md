@@ -921,7 +921,7 @@ CREATE INDEX ix_agent_memories_user_updated ON agent_memories(user_id, updated_a
 | expires_at | DATETIME | Expiración opcional; filas expiradas no se inyectan al contexto del chat |
 | created_at / updated_at | DATETIME | Timestamps UTC |
 
-**Controles de usuario:** master switch, toggle de extracción y toggles por categoría se persisten en `system_config` bajo la clave `user_settings:agent_memory` (JSON). Las filas expiradas permanecen visibles pero fuera del recall.
+**Controles de usuario:** master switch, toggle de extracción y toggles por categoría se persisten en `system_config` bajo la clave por usuario `user_settings:{user_id}:agent_memory` (JSON); la clave global legada `user_settings:agent_memory` solo se lee como semilla cuando el usuario aún no tiene fila propia. Las filas expiradas permanecen visibles pero fuera del recall.
 
 ---
 

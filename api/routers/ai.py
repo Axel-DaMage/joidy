@@ -461,7 +461,7 @@ async def _run_memory_extraction(user_id: int, session_id: int, user_text: str, 
         from services import agent_memory_service
 
         with SessionLocal() as db:
-            mem_settings = agent_memory_service.get_memory_settings(db)
+            mem_settings = agent_memory_service.get_memory_settings(db, user_id)
             if not (mem_settings["enabled"] and mem_settings["extraction_enabled"]):
                 return
             existing = agent_memory_service.recent_memory_contents(db, user_id)

@@ -38,12 +38,25 @@ logger = logging.getLogger(__name__)
 
 # ── Tunables ────────────────────────────────────────────────────────────────
 
-# system_config key for the user-facing memory controls. Namespaced under the
+# system_config keys for the user-facing memory controls. Namespaced under the
 # ``user_settings:`` prefix used by routers/user_settings.py so it can never
-# collide with system keys. Read by BOTH services: api via this module, the
-# ai-service recall path via raw SQL (same key, same JSON shape — keep in
-# sync with ai-service/agent_memory.py).
-MEMORY_SETTINGS_KEY = "user_settings:agent_memory"
+# collide with system keys. Settings are per-user — ``memory_settings_key``
+# embeds the user id — because memories themselves are per-user: a single
+# global master switch would let one user's choice silently disable recall
+# and extraction for everyone (PR #2634 review). The legacy global key is
+# kept read-only as the seed for users without a per-user row yet (pre-
+# per-user installs wrote a single shared row — effectively the bootstrap
+# user's settings). Writes always go to the per-user key.
+# Read by BOTH services: api via this module, the ai-service recall path via
+# raw SQL (same keys, same JSON shape — keep in sync with
+# ai-service/agent_memory.py).
+LEGACY_MEMORY_SETTINGS_KEY = "user_settings:agent_memory"
+
+
+def memory_settings_key(user_id: int) -> str:
+    """Per-user ``system_config`` key for the memory controls."""
+    return f"user_settings:{user_id}:agent_memory"
+
 
 MEMORY_KINDS: tuple[str, ...] = tuple(k.value for k in AgentMemoryKind)
 MEMORY_SOURCES: tuple[str, ...] = tuple(s.value for s in AgentMemorySource)
@@ -139,13 +152,20 @@ def _trim_content(text: str) -> str:
 # ── Settings (master switch + per-category toggles) ────────────────────────
 
 
-def get_memory_settings(db: Session) -> dict[str, Any]:
-    """Return the memory control map merged over defaults.
+def get_memory_settings(db: Session, user_id: int) -> dict[str, Any]:
+    """Return ``user_id``'s memory control map merged over defaults.
 
     Shape: ``{"enabled": bool, "extraction_enabled": bool, "categories":
     {"fact": bool, "preference": bool, "commitment": bool, "person": bool}}``.
+
+    When the user has no per-user row yet, the legacy global key is read as
+    the seed — pre-per-user installs stored one shared row (the bootstrap
+    user's settings), so dropping it would silently reset their toggles.
     """
-    raw = ConfigRepository(db).get(MEMORY_SETTINGS_KEY)
+    repo = ConfigRepository(db)
+    raw = repo.get(memory_settings_key(user_id))
+    if raw is None:
+        raw = repo.get(LEGACY_MEMORY_SETTINGS_KEY)
     merged: dict[str, Any] = {
         "enabled": DEFAULT_SETTINGS["enabled"],
         "extraction_enabled": DEFAULT_SETTINGS["extraction_enabled"],
@@ -171,13 +191,18 @@ def get_memory_settings(db: Session) -> dict[str, Any]:
 
 def update_memory_settings(
     db: Session,
+    user_id: int,
     *,
     enabled: bool | None = None,
     extraction_enabled: bool | None = None,
     categories: dict[str, bool] | None = None,
 ) -> dict[str, Any]:
-    """Merge a settings patch and persist it; returns the effective map."""
-    current = get_memory_settings(db)
+    """Merge a settings patch into ``user_id``'s row and persist it; returns
+    the effective map. Writes are always per-user — the patch merges over
+    whatever the user would currently see (per-user row, or the legacy seed)
+    and lands under ``memory_settings_key(user_id)``, which also seeds the
+    per-user row on first write."""
+    current = get_memory_settings(db, user_id)
     if enabled is not None:
         current["enabled"] = enabled
     if extraction_enabled is not None:
@@ -186,7 +211,7 @@ def update_memory_settings(
         for kind, flag in categories.items():
             if kind in current["categories"] and isinstance(flag, bool):
                 current["categories"][kind] = flag
-    ConfigRepository(db).set(MEMORY_SETTINGS_KEY, json.dumps(current))
+    ConfigRepository(db).set(memory_settings_key(user_id), json.dumps(current))
     db.commit()
     return current
 
@@ -397,7 +422,7 @@ def store_candidates(
     batch is capped at ``MAX_CANDIDATES_PER_BATCH`` so a single turn cannot
     flood the store.
     """
-    settings = get_memory_settings(db)
+    settings = get_memory_settings(db, user_id)
     if not settings["enabled"]:
         return []
     categories: dict[str, bool] = settings["categories"]

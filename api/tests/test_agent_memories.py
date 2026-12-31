@@ -230,10 +230,69 @@ class TestSettings:
         assert resp.status_code == 200
         assert "nonexistent" not in resp.json()["settings"]["categories"]
 
+    def test_settings_are_per_user(self, client: TestClient, db_session):
+        """User A's master switch must not gate user B (#2634 review): the
+        settings row is keyed ``user_settings:{id}:agent_memory``."""
+        svc.update_memory_settings(db_session, 2, enabled=False, extraction_enabled=False)
+        mine = svc.get_memory_settings(db_session, 1)
+        assert mine["enabled"] is True
+        assert mine["extraction_enabled"] is True
+        theirs = svc.get_memory_settings(db_session, 2)
+        assert theirs["enabled"] is False
+        assert theirs["extraction_enabled"] is False
+
+    def test_settings_write_lands_on_per_user_key(self, client: TestClient, db_session):
+        """PUT /settings persists under the caller's per-user key and never
+        touches the legacy global row."""
+        import json
+
+        from models.config import SystemConfig
+
+        resp = client.put("/ai/memories/settings", json={"enabled": False})
+        assert resp.status_code == 200
+        row = db_session.query(SystemConfig).filter(SystemConfig.key == svc.memory_settings_key(1)).first()
+        assert row is not None
+        assert json.loads(row.value)["enabled"] is False
+        assert db_session.query(SystemConfig).filter(SystemConfig.key == svc.LEGACY_MEMORY_SETTINGS_KEY).first() is None
+
+    def test_legacy_settings_key_seeds_first_read(self, client: TestClient, db_session):
+        """Backward compat: pre-per-user installs wrote one global row —
+        it still governs reads until the user writes their own row, then the
+        per-user row wins and the legacy row stays a read-only seed."""
+        import json
+
+        from models.config import SystemConfig
+        from repositories import ConfigRepository
+
+        ConfigRepository(db_session).set(svc.LEGACY_MEMORY_SETTINGS_KEY, json.dumps({"enabled": False}))
+        db_session.flush()
+        assert svc.get_memory_settings(db_session, 1)["enabled"] is False
+        # First write merges over the legacy seed and lands per-user.
+        merged = svc.update_memory_settings(db_session, 1, enabled=True)
+        assert merged["enabled"] is True
+        assert db_session.query(SystemConfig).filter(SystemConfig.key == svc.memory_settings_key(1)).first() is not None
+        # The legacy row is untouched and no longer read for this user.
+        assert json.loads(ConfigRepository(db_session).get(svc.LEGACY_MEMORY_SETTINGS_KEY))["enabled"] is False
+        assert svc.get_memory_settings(db_session, 1)["enabled"] is True
+
+    def test_other_user_disable_does_not_gate_storage(self, db_session):
+        """User A disabling memory must not stop user B's extraction store
+        path — ``store_candidates`` reads the per-user row."""
+        svc.update_memory_settings(db_session, 2, enabled=False)
+        stored = svc.store_candidates(
+            db_session,
+            1,
+            [{"kind": "fact", "content": "Works at Globex"}],
+            source="conversation",
+            source_ref=None,
+            source_label=None,
+        )
+        assert len(stored) == 1
+
 
 class TestStoreCandidates:
     def test_store_candidates_gates_disabled_kind(self, db_session):
-        svc.update_memory_settings(db_session, categories={"person": False})
+        svc.update_memory_settings(db_session, 1, categories={"person": False})
         stored = svc.store_candidates(
             db_session,
             1,
@@ -251,7 +310,7 @@ class TestStoreCandidates:
         assert stored[0].source_ref == "chat_session:1"
 
     def test_store_candidates_skips_when_disabled(self, db_session):
-        svc.update_memory_settings(db_session, enabled=False)
+        svc.update_memory_settings(db_session, 1, enabled=False)
         stored = svc.store_candidates(
             db_session, 1, [{"kind": "fact", "content": "x"}], source="conversation", source_ref=None, source_label=None
         )
@@ -435,7 +494,7 @@ class TestChatExtractionTask:
 
         from routers import ai as ai_router
 
-        svc.update_memory_settings(db_session, extraction_enabled=False)
+        svc.update_memory_settings(db_session, 1, extraction_enabled=False)
         monkeypatch.setattr(
             ai_router,
             "SessionLocal",

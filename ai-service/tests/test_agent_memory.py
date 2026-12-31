@@ -94,14 +94,18 @@ def _insert(engine, *, user_id=1, kind="fact", content="x", source="conversation
         conn.commit()
 
 
-def _set_settings(engine, payload: dict):
+def _set_settings(engine, payload: dict, user_id: int = 1, *, legacy: bool = False):
+    """Write a settings row — per-user key by default (what the api writes);
+    ``legacy=True`` targets the pre-per-user global key to exercise the
+    backward-compat seed path."""
+    key = agent_memory.LEGACY_MEMORY_SETTINGS_KEY if legacy else agent_memory.memory_settings_key(user_id)
     with engine.connect() as conn:
         conn.execute(
             text(
                 "INSERT INTO system_config (key, value) VALUES (:k, :v) "
                 "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value"
             ),
-            {"k": agent_memory.MEMORY_SETTINGS_KEY, "v": json.dumps(payload)},
+            {"k": key, "v": json.dumps(payload)},
         )
         conn.commit()
 
@@ -139,6 +143,31 @@ class TestRecall:
             _insert(memory_db, content=f"m{i}")
         rows = agent_memory.recall_memories(1, limit=2)
         assert len(rows) == 2
+
+    def test_settings_are_per_user(self, memory_db):
+        """One user's master switch must not recall-block another user — the
+        settings row is keyed ``user_settings:{id}:agent_memory`` (#2634)."""
+        _insert(memory_db, content="mine")
+        _insert(memory_db, user_id=2, content="theirs")
+        _set_settings(memory_db, {"enabled": False}, user_id=2)
+        assert [r["content"] for r in agent_memory.recall_memories(1)] == ["mine"]
+        assert agent_memory.recall_memories(2) == []
+
+    def test_load_memory_settings_uses_per_user_key(self, memory_db):
+        """``load_memory_settings(user_id)`` reads that user's row only."""
+        _set_settings(memory_db, {"extraction_enabled": False}, user_id=7)
+        assert agent_memory.load_memory_settings(7)["extraction_enabled"] is False
+        assert agent_memory.load_memory_settings(1)["extraction_enabled"] is True
+
+    def test_legacy_global_key_seeds_missing_per_user_row(self, memory_db):
+        """Backward compat: pre-per-user installs wrote one global row — it
+        still governs users without their own row, and a per-user row wins
+        over it once written."""
+        _insert(memory_db, content="x")
+        _set_settings(memory_db, {"enabled": False}, legacy=True)
+        assert agent_memory.recall_memories(1) == []
+        _set_settings(memory_db, {"enabled": True})
+        assert [r["content"] for r in agent_memory.recall_memories(1)] == ["x"]
 
 
 class TestContextBlock:
