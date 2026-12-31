@@ -268,7 +268,7 @@ api/
 │   ├── embedding_retry.py, response_cache.py, joidy_vault_writer.py,
 │   ├── sync_service.py, sanitizer.py, http_client.py, ...
 │   └── email_providers/         # base.py, gmail.py
-├── models/                      # 28 módulos SQLAlchemy ORM (44 tablas)
+├── models/                      # 29 módulos SQLAlchemy ORM (45 tablas)
 ├── alembic/
 │   ├── env.py
 │   └── versions/                # Migraciones de esquema (make migrate)
