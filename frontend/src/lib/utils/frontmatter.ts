@@ -10,7 +10,7 @@
 // Lossy note: YAML comments and blank lines between properties are NOT
 // preserved on emit (documented limitation — Obsidian does the same).
 
-import yaml from 'js-yaml';
+import { dump as yamlDump, load as yamlLoad } from 'js-yaml';
 
 export type FrontmatterRowType =
   | 'text'
@@ -94,7 +94,7 @@ export function frontmatterBody(raw: string): string {
 
 function scalarFromText(text: string): unknown {
   try {
-    return yaml.load(text);
+    return yamlLoad(text);
   } catch {
     return undefined;
   }
@@ -127,7 +127,7 @@ export function emitScalar(value: unknown): string {
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
   const s = String(value);
   // yaml.dump produces a safe single-line scalar with lineWidth: -1.
-  return yaml.dump(s, { lineWidth: -1, noRefs: true }).trimEnd();
+  return yamlDump(s, { lineWidth: -1, noRefs: true }).trimEnd();
 }
 
 function classifyRow(key: string, rawRest: string, rawLines: string[]): FrontmatterRow {

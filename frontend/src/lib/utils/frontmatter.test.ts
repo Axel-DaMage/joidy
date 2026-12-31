@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import yaml from 'js-yaml';
+import { load as yamlLoad } from 'js-yaml';
 
 import {
   emitFrontmatterBody,
@@ -79,7 +79,7 @@ describe('emitFrontmatterBody (#2529)', () => {
     const body = 'a: 1\nb: true\nc: hello\nd: 2026-01-15\ne:\n- x\n- y';
     // Semantic round-trip: emitScalar may quote YAML-1.1 booleans ('y') to
     // preserve string type — assert the parsed mapping is identical.
-    expect(yaml.load(roundTrip(body))).toEqual(yaml.load(body));
+    expect(yamlLoad(roundTrip(body))).toEqual(yamlLoad(body));
     expect(roundTrip(body).split('\n')[0]).toBe('a: 1');
   });
 
