@@ -2042,7 +2042,22 @@
     "emptyHint": "Posez des questions sur vos notes, objectifs et progression. Joidy utilise votre contexte personnel pour répondre.",
     "contactError": "Désolé, une erreur est survenue en contactant l’assistant.",
     "responseError": "Impossible d’obtenir une réponse de l’assistant.",
-    "responseReady": "Réponse de l’assistant prête"
+    "responseReady": "Réponse de l’assistant prête",
+    "agentMode": "Mode agent (l’assistant peut utiliser des outils et proposer des actions)",
+    "agent": {
+      "approve": "Approuver",
+      "approveAll": "Approuver toutes les actions",
+      "reject": "Rejeter",
+      "actionDone": "Action exécutée.",
+      "actionFailed": "L’action n’a pas pu être exécutée.",
+      "status": {
+        "pending": "En attente d’approbation",
+        "executed": "Exécutée",
+        "rejected": "Rejetée",
+        "failed": "Échec",
+        "expired": "Expirée"
+      }
+    }
   },
   "conflict": {
     "title": "Conflit de synchronisation",
@@ -3572,7 +3587,15 @@
     "missingToken": "Jeton de partage manquant",
     "loadError": "Impossible de charger la note partagée",
     "canEdit": "Peut modifier",
-    "viewOnly": "Lecture seule"
+    "viewOnly": "Lecture seule",
+    "namePromptTitle": "Choisissez un nom d'affichage",
+    "namePromptBody": "Les autres collaborateurs verront ce nom pendant que vous travaillez sur cette note.",
+    "nameLabel": "Nom d'affichage",
+    "namePlaceholder": "ex. Alex",
+    "nameContinue": "Continuer",
+    "continueAnonymously": "Continuer anonymement",
+    "changeName": "Modifier le nom d'affichage",
+    "setName": "Définir le nom"
   },
   "developer": {
     "logLevelFrontend": "Frontend log level",

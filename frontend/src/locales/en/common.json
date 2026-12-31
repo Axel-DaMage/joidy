@@ -2042,7 +2042,22 @@
     "emptyHint": "Ask about your notes, goals and progress. Joidy uses your personal context to answer.",
     "contactError": "Sorry, something went wrong while contacting the assistant.",
     "responseError": "Could not get a response from the assistant.",
-    "responseReady": "Assistant response ready"
+    "responseReady": "Assistant response ready",
+    "agentMode": "Agent mode (the assistant can use tools and propose actions)",
+    "agent": {
+      "approve": "Approve",
+      "approveAll": "Approve all actions",
+      "reject": "Reject",
+      "actionDone": "Action executed.",
+      "actionFailed": "The action could not be executed.",
+      "status": {
+        "pending": "Pending approval",
+        "executed": "Executed",
+        "rejected": "Rejected",
+        "failed": "Failed",
+        "expired": "Expired"
+      }
+    }
   },
   "conflict": {
     "title": "Sync Conflict",
@@ -3572,7 +3587,15 @@
     "missingToken": "Missing share token",
     "loadError": "Unable to load shared note",
     "canEdit": "Can edit",
-    "viewOnly": "View only"
+    "viewOnly": "View only",
+    "namePromptTitle": "Choose a display name",
+    "namePromptBody": "Other collaborators will see this name while you work on this note.",
+    "nameLabel": "Display name",
+    "namePlaceholder": "e.g. Alex",
+    "nameContinue": "Continue",
+    "continueAnonymously": "Continue anonymously",
+    "changeName": "Change display name",
+    "setName": "Set name"
   },
   "developer": {
     "logLevelFrontend": "Frontend log level",

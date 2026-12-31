@@ -2042,7 +2042,22 @@
     "emptyHint": "Pergunte sobre suas notas, metas e progresso. O Joidy usa seu contexto pessoal para responder.",
     "contactError": "Desculpe, ocorreu um erro ao contatar o assistente.",
     "responseError": "Não foi possível obter resposta do assistente.",
-    "responseReady": "Resposta do assistente pronta"
+    "responseReady": "Resposta do assistente pronta",
+    "agentMode": "Modo agente (o assistente pode usar ferramentas e propor ações)",
+    "agent": {
+      "approve": "Aprovar",
+      "approveAll": "Aprovar todas as ações",
+      "reject": "Rejeitar",
+      "actionDone": "Ação executada.",
+      "actionFailed": "Não foi possível executar a ação.",
+      "status": {
+        "pending": "Pendente de aprovação",
+        "executed": "Executada",
+        "rejected": "Rejeitada",
+        "failed": "Falhou",
+        "expired": "Expirada"
+      }
+    }
   },
   "conflict": {
     "title": "Conflito de Sincronização",
@@ -3572,7 +3587,15 @@
     "missingToken": "Falta o token da nota compartilhada",
     "loadError": "Não foi possível carregar a nota compartilhada",
     "canEdit": "Pode editar",
-    "viewOnly": "Somente leitura"
+    "viewOnly": "Somente leitura",
+    "namePromptTitle": "Escolha um nome de exibição",
+    "namePromptBody": "Outros colaboradores verão este nome enquanto você trabalha nesta nota.",
+    "nameLabel": "Nome de exibição",
+    "namePlaceholder": "ex. Alex",
+    "nameContinue": "Continuar",
+    "continueAnonymously": "Continuar anonimamente",
+    "changeName": "Alterar nome de exibição",
+    "setName": "Definir nome"
   },
   "developer": {
     "logLevelFrontend": "Frontend log level",

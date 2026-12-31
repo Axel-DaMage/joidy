@@ -1,13 +1,17 @@
 // SPDX-FileCopyrightText: 2025 D4MAG3_WIZ4RD and contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import {
   COLLAB_COLORS,
+  COLLAB_NAME_MAX_LENGTH,
   buildLocalCollabUser,
   deterministicUserColor,
+  getStoredShareName,
   getUserInitials,
   resolveYjsWsUrl,
+  sanitizeCollabName,
+  storeShareName,
 } from './collab';
 
 describe('collab utilities (#771)', () => {
@@ -89,5 +93,76 @@ describe('collab utilities (#771)', () => {
     expect(user.id).toBe('42');
     expect(user.name).toBe('axel');
     expect(user.color).toBe(deterministicUserColor('42'));
+  });
+
+  describe('self-chosen share identity (#2575)', () => {
+    beforeEach(() => {
+      sessionStorage.clear();
+    });
+
+    it('sanitizes display names: control chars stripped, whitespace collapsed, capped', () => {
+      expect(sanitizeCollabName('  A\u0000lice\u0007  ')).toBe('Alice');
+      expect(sanitizeCollabName('a\nb\tc')).toBe('abc');
+      expect(sanitizeCollabName('a  b   c')).toBe('a b c');
+      expect(sanitizeCollabName('   ')).toBe('');
+      expect(sanitizeCollabName('AveryLongDisplayName')).toBe(
+        'AveryLongDisplayName'.slice(0, COLLAB_NAME_MAX_LENGTH)
+      );
+    });
+
+    it('stores and reads the chosen name per share token', () => {
+      expect(getStoredShareName('tok-a')).toBe('');
+      expect(storeShareName('tok-a', ' Alice ')).toBe('Alice');
+      expect(getStoredShareName('tok-a')).toBe('Alice');
+      // Different links keep separate names.
+      expect(getStoredShareName('tok-b')).toBe('');
+      // Blank clears the stored name.
+      expect(storeShareName('tok-a', '   ')).toBe('');
+      expect(getStoredShareName('tok-a')).toBe('');
+    });
+
+    it('keeps the legacy token-derived identity when no name was chosen', () => {
+      const user = buildLocalCollabUser(null, 'abcdefgh12345678');
+      expect(user.id).toBe('share-abcdefgh');
+      expect(user.name).toBe('Guest');
+      expect(user.role).toBe('editor');
+    });
+
+    it('uses the stored chosen name with a per-browser id', () => {
+      storeShareName('tok12345', 'Axel');
+      const user = buildLocalCollabUser(null, 'tok12345');
+      expect(user.name).toBe('Axel');
+      expect(user.role).toBe('editor');
+      expect(user.id.startsWith('share-')).toBe(true);
+      // Not the token-derived id — a distinct per-browser collaborator id.
+      expect(user.id).not.toBe('share-tok12345');
+      // Stable across calls within the tab session.
+      expect(buildLocalCollabUser(null, 'tok12345').id).toBe(user.id);
+      expect(user.color).toBe(deterministicUserColor(user.id));
+    });
+
+    it('lets an explicit displayName win over the stored name', () => {
+      storeShareName('tok12345', 'Stored');
+      const user = buildLocalCollabUser(null, 'tok12345', undefined, 'Direct');
+      expect(user.name).toBe('Direct');
+    });
+
+    it('falls back to token-derived identity after the name is cleared', () => {
+      storeShareName('tok12345', 'Axel');
+      storeShareName('tok12345', '');
+      const user = buildLocalCollabUser(null, 'tok12345');
+      expect(user.id).toBe('share-tok12345');
+      expect(user.name).toBe('Guest');
+    });
+
+    it('JWT identity still wins over share-link identity', () => {
+      storeShareName('tok12345', 'GuestName');
+      const payload = btoa(JSON.stringify({ sub: '42', username: 'axel' }));
+      const fakeJwt = `eyJhbGciOiJIUzI1NiJ9.${payload}.sig`;
+      const user = buildLocalCollabUser(fakeJwt, 'tok12345');
+      expect(user.id).toBe('42');
+      expect(user.name).toBe('axel');
+      expect(user.role).toBe('owner');
+    });
   });
 });

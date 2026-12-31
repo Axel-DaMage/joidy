@@ -289,6 +289,7 @@ const DEVICE_PREFIXES = ['joidy.'] as const;
 
 const SESSION_STORAGE_LITERALS = new Set([
   'joidy_chat_messages',
+  'joidy_chat_agent_mode',
   'joidy_page_snapshots',
   'joidy_notes_cache',
   'joidy-timers-v1',
@@ -299,6 +300,9 @@ const SESSION_STORAGE_LITERALS = new Set([
   'joidy_data_stats',
   'joidy_data_tags',
 ]);
+// Per-share-link collaborator identity keys (#2575) — sessionStorage, scoped
+// per token, wiped wholesale by sessionStorage.clear().
+const SESSION_STORAGE_PREFIXES = ['joidy-share-name:', 'joidy-share-id:'] as const;
 
 const NON_STORAGE_LITERALS = new Set([
   'joidy-', // CacheStorage prefix filter in clearServiceWorkerCaches()
@@ -377,6 +381,7 @@ function classify(literal: string): string | null {
   if (DEVICE_LITERALS.has(literal)) return 'device';
   if (DEVICE_PREFIXES.some((p) => literal.startsWith(p))) return 'device';
   if (SESSION_STORAGE_LITERALS.has(literal)) return 'session';
+  if (SESSION_STORAGE_PREFIXES.some((p) => literal.startsWith(p))) return 'session';
   if (NON_STORAGE_LITERALS.has(literal)) return 'non-storage';
   if (NON_STORAGE_PREFIXES.some((p) => literal.startsWith(p))) return 'non-storage';
   return null;
