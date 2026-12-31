@@ -2961,8 +2961,8 @@
     "error": "Could not create the goal. Please try again.",
     "goalTitle": "Goal title",
     "description": "Description",
-    "temporalityLabel": "Temporalidad",
-    "measurementLabel": "Medición",
+    "temporalityLabel": "Frequency",
+    "measurementLabel": "Measurement",
     "targetValue": "Target value",
     "color": "Color",
     "temporality": {
