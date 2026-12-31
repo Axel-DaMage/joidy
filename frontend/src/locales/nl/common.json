@@ -3572,6 +3572,14 @@
     "missingToken": "Deeltoken ontbreekt",
     "loadError": "Gedeelde notitie kan niet worden geladen",
     "canEdit": "Kan bewerken",
-    "viewOnly": "Alleen bekijken"
+    "viewOnly": "Alleen bekijken",
+    "namePromptTitle": "Kies een weergavenaam",
+    "namePromptBody": "Andere medewerkers zien deze naam terwijl je aan deze notitie werkt.",
+    "nameLabel": "Weergavenaam",
+    "namePlaceholder": "bijv. Alex",
+    "nameContinue": "Doorgaan",
+    "continueAnonymously": "Anoniem doorgaan",
+    "changeName": "Weergavenaam wijzigen",
+    "setName": "Naam instellen"
   }
 }

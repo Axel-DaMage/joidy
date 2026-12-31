@@ -3572,6 +3572,14 @@
     "missingToken": "Freigabe-Token fehlt",
     "loadError": "Geteilte Notiz konnte nicht geladen werden",
     "canEdit": "Kann bearbeiten",
-    "viewOnly": "Nur ansehen"
+    "viewOnly": "Nur ansehen",
+    "namePromptTitle": "Anzeigenamen wählen",
+    "namePromptBody": "Andere Mitarbeiter sehen diesen Namen, während du an dieser Notiz arbeitest.",
+    "nameLabel": "Anzeigename",
+    "namePlaceholder": "z. B. Alex",
+    "nameContinue": "Weiter",
+    "continueAnonymously": "Anonym fortfahren",
+    "changeName": "Anzeigenamen ändern",
+    "setName": "Namen festlegen"
   }
 }

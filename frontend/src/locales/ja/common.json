@@ -3572,6 +3572,14 @@
     "missingToken": "共有トークンがありません",
     "loadError": "共有ノートを読み込めません",
     "canEdit": "編集可能",
-    "viewOnly": "閲覧のみ"
+    "viewOnly": "閲覧のみ",
+    "namePromptTitle": "表示名を選択",
+    "namePromptBody": "このノートで作業している間、他の共同編集者にこの名前が表示されます。",
+    "nameLabel": "表示名",
+    "namePlaceholder": "例: Alex",
+    "nameContinue": "続行",
+    "continueAnonymously": "匿名で続行",
+    "changeName": "表示名を変更",
+    "setName": "名前を設定"
   }
 }
