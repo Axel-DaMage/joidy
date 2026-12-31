@@ -3,8 +3,8 @@
 
 """tenant-scope goals / planning_assignments / calendar_tasks (#2592)
 
-Revision ID: z9a0b1c2d3e4
-Revises: y8z9a0b1c2d3
+Revision ID: a0b1c2d3e4f5
+Revises: z9a1b2c3d4e5
 Create Date: 2026-12-30 00:00:00.000000
 
 Multi-user epic #2554, phase 3 — data-plane tenancy. Adds ``user_id`` to the
@@ -22,8 +22,8 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "z9a0b1c2d3e4"
-down_revision: str | None = "y8z9a0b1c2d3"
+revision: str = "a0b1c2d3e4f5"
+down_revision: str | None = "z9a1b2c3d4e5"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
