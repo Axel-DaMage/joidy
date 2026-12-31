@@ -597,7 +597,7 @@
     "editor": {
       "title": "Редактор",
       "vimMode": "Режим Vim",
-      "vimModeHint": "Модальное редактирование NORMAL/INSERT в markdown-редакторе (hjkl, dd, yy, p, i, Esc).",
+      "vimModeHint": "Модальное редактирование NORMAL/INSERT в обеих поверхностях редактора — Markdown и Visual (hjkl, dd, yy, p, i, Esc). Visual поддерживает подмножество vim (без счётчиков и визуального выделения).",
       "vimModeTouchHint": "Недоступно на устройствах только с сенсорным вводом.",
       "on": "вкл",
       "off": "выкл",

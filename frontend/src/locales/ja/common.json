@@ -597,7 +597,7 @@
     "editor": {
       "title": "エディター",
       "vimMode": "Vimモード",
-      "vimModeHint": "Markdownエディターでのモーダル NORMAL/INSERT 編集 (hjkl、dd、yy、p、i、Esc)。",
+      "vimModeHint": "Markdown と Visual の両方のエディター画面でモーダル NORMAL/INSERT 編集 (hjkl、dd、yy、p、i、Esc)。Visual モードは vim のサブセットをサポートします（カウントやビジュアル選択はありません）。",
       "vimModeTouchHint": "タッチ専用デバイスでは利用できません。",
       "on": "オン",
       "off": "オフ",

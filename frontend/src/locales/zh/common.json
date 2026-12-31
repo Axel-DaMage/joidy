@@ -597,7 +597,7 @@
     "editor": {
       "title": "编辑器",
       "vimMode": "Vim 模式",
-      "vimModeHint": "在 Markdown 编辑器中进行 NORMAL/INSERT 模态编辑（hjkl、dd、yy、p、i、Esc）。",
+      "vimModeHint": "在 Markdown 和 Visual 两种编辑器界面中进行 NORMAL/INSERT 模态编辑（hjkl、dd、yy、p、i、Esc）。Visual 模式支持 vim 子集（不支持计数或可视选择）。",
       "vimModeTouchHint": "纯触屏设备上不可用。",
       "on": "开",
       "off": "关",

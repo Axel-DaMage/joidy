@@ -800,6 +800,7 @@
           if (handleSuggestKey(event)) return true;
           if ((event.ctrlKey || event.metaKey) && event.key === 's') {
             event.preventDefault();
+            event.stopPropagation();
             // Flush any pending mirror conversion so the save payload carries
             // the text typed in the last debounce window.
             flushMirror();

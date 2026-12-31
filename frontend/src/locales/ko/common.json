@@ -597,7 +597,7 @@
     "editor": {
       "title": "에디터",
       "vimMode": "Vim 모드",
-      "vimModeHint": "마크다운 에디터에서 모달 NORMAL/INSERT 편집 (hjkl, dd, yy, p, i, Esc).",
+      "vimModeHint": "Markdown 및 Visual 두 편집기 화면에서 모달 NORMAL/INSERT 편집 (hjkl, dd, yy, p, i, Esc). Visual 모드는 vim 하위 집합을 지원합니다(카운트 또는 비주얼 선택 없음).",
       "vimModeTouchHint": "터치 전용 기기에서는 사용할 수 없어요.",
       "on": "켜짐",
       "off": "꺼짐",

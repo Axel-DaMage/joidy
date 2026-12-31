@@ -597,7 +597,7 @@
     "editor": {
       "title": "Editor",
       "vimMode": "Modo Vim",
-      "vimModeHint": "Edição modal NORMAL/INSERT no editor markdown (hjkl, dd, yy, p, i, Esc).",
+      "vimModeHint": "Edição modal NORMAL/INSERT em ambas as superfícies do editor — Markdown e Visual (hjkl, dd, yy, p, i, Esc). O modo Visual suporta um subconjunto do vim (sem contagens ou seleção visual).",
       "vimModeTouchHint": "Indisponível em dispositivos somente touch.",
       "on": "ativado",
       "off": "desativado",
