@@ -455,6 +455,7 @@
       "app": "应用",
       "desktop": "桌面",
       "session": "会话",
+      "users": "用户",
       "services": "服务",
       "developer": "开发者"
     },
@@ -469,6 +470,7 @@
       "app": "将 Joidy 作为应用安装到你的设备。",
       "desktop": "桌面应用版本与更新。",
       "session": "当前用户与退出登录。",
+      "users": "管理用户账户(仅管理员)。",
       "services": "Joidy 服务的状态与控制。",
       "developer": "仓库与开发者模式。"
     },
@@ -629,7 +631,32 @@
       "logout": "退出登录",
       "noUser": "无会话",
       "loggedOut": "已退出登录",
-      "hint": "退出登录以返回登录界面。"
+      "hint": "退出登录以返回登录界面。",
+      "profileTitle": "个人资料",
+      "username": "用户名",
+      "usernamePh": "你的登录名",
+      "saveProfile": "保存资料",
+      "profileSaved": "资料已更新",
+      "passwordTitle": "修改密码",
+      "currentPassword": "当前密码",
+      "newPassword": "新密码",
+      "confirmPassword": "确认密码",
+      "passwordMismatch": "两次输入的密码不一致",
+      "passwordEmpty": "请输入新密码",
+      "changePassword": "修改密码",
+      "passwordChanged": "密码已更新",
+      "sessionsTitle": "活跃会话",
+      "sessionsLoading": "正在加载会话…",
+      "sessionEntry": "会话",
+      "currentDevice": "此设备",
+      "lastActive": "最近活跃",
+      "firstSeen": "首次登录",
+      "expires": "到期",
+      "revoke": "撤销",
+      "sessionRevoked": "会话已撤销",
+      "sessionsEmpty": "未找到活跃会话。",
+      "apiDown": "个人资料与密码管理需要用户 API,此后端尚未提供。",
+      "sessionsApiDown": "会话 API 在此后端尚不可用。"
     },
     "status": {
       "connected": "已连接",
@@ -819,6 +846,31 @@
       "confirmShutdown": "确认停止",
       "dockerUnavailable": "Docker 不可用。请使用 CLI（`joidy down`）停止服务。",
       "hint": "休眠：停止 AI 服务和 Worker（API 和数据库保持可用）。停止：停止除 API 和数据库外的所有服务 — 使用 `joidy up` 重新启动。"
+    },
+    "roles": {
+      "admin": "管理员",
+      "editor": "编辑者",
+      "commenter": "评论者",
+      "viewer": "查看者"
+    },
+    "users": {
+      "usernamePh": "新用户名",
+      "role": "角色",
+      "create": "创建用户",
+      "createHint": "新用户将在首次登录时设置密码。",
+      "created": "已创建用户“{name}”",
+      "you": "你",
+      "passwordPending": "待设置密码",
+      "active": "活跃",
+      "inactive": "已停用",
+      "revokeSessions": "在所有设备上退出登录",
+      "sessionsRevoked": "已撤销“{name}”的所有会话",
+      "delete": "删除用户",
+      "deleteConfirm": "删除“{name}”?此操作无法撤销。",
+      "deleted": "已删除用户“{name}”",
+      "empty": "未找到用户。",
+      "loading": "正在加载用户…",
+      "apiDown": "用户 API 在此后端尚不可用。"
     }
   },
   "quickCapture": {
@@ -2021,7 +2073,14 @@
     "entering": "正在登录…",
     "enter": "登录",
     "error": "无法登录。请检查凭据后重试。",
-    "success": "登录成功"
+    "success": "登录成功",
+    "setPasswordHint": "此账户由管理员创建——请设置密码以继续。",
+    "newPassword": "新密码",
+    "confirmPassword": "确认密码",
+    "passwordMismatch": "两次输入的密码不一致",
+    "passwordEmpty": "请输入新密码",
+    "setPassword": "设置密码",
+    "passwordSet": "密码已设置——欢迎!"
   },
   "focus": {
     "modeLabel": "专注模式",

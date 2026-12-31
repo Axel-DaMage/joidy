@@ -455,6 +455,7 @@
       "app": "App",
       "desktop": "Desktop",
       "session": "Sessione",
+      "users": "Utenti",
       "services": "Servizi",
       "developer": "Sviluppatore"
     },
@@ -469,6 +470,7 @@
       "app": "Installa Joidy come app sul tuo dispositivo.",
       "desktop": "Versione e aggiornamenti dell'app desktop.",
       "session": "Utente corrente e disconnessione.",
+      "users": "Gestisci gli account utente (solo admin).",
       "services": "Stato e controllo dei servizi Joidy.",
       "developer": "Repository e modalità sviluppo."
     },
@@ -629,7 +631,32 @@
       "logout": "Esci",
       "noUser": "Nessuna sessione",
       "loggedOut": "Disconnesso",
-      "hint": "Esci per tornare alla schermata di accesso."
+      "hint": "Esci per tornare alla schermata di accesso.",
+      "profileTitle": "Profilo",
+      "username": "Nome utente",
+      "usernamePh": "Il tuo nome di accesso",
+      "saveProfile": "Salva profilo",
+      "profileSaved": "Profilo aggiornato",
+      "passwordTitle": "Cambia password",
+      "currentPassword": "Password attuale",
+      "newPassword": "Nuova password",
+      "confirmPassword": "Conferma password",
+      "passwordMismatch": "Le password non coincidono",
+      "passwordEmpty": "Inserisci una nuova password",
+      "changePassword": "Cambia password",
+      "passwordChanged": "Password aggiornata",
+      "sessionsTitle": "Sessioni attive",
+      "sessionsLoading": "Caricamento sessioni…",
+      "sessionEntry": "Sessione",
+      "currentDevice": "Questo dispositivo",
+      "lastActive": "Ultima attività",
+      "firstSeen": "Prima volta",
+      "expires": "Scade",
+      "revoke": "Revoca",
+      "sessionRevoked": "Sessione revocata",
+      "sessionsEmpty": "Nessuna sessione attiva trovata.",
+      "apiDown": "La gestione di profilo e password richiede l’API utenti, non ancora disponibile su questo backend.",
+      "sessionsApiDown": "L’API delle sessioni non è ancora disponibile su questo backend."
     },
     "status": {
       "connected": "Connesso",
@@ -819,6 +846,31 @@
       "confirmShutdown": "Conferma arresto",
       "dockerUnavailable": "Docker non è disponibile. Usa la CLI (`joidy down`) per arrestare i servizi.",
       "hint": "Iberna: arresta AI Service e Worker (l'API e il database restano disponibili). Arresta: ferma tutto tranne l'API e il database — usa `joidy up` per riavviare."
+    },
+    "roles": {
+      "admin": "Admin",
+      "editor": "Editor",
+      "commenter": "Commentatore",
+      "viewer": "Visualizzatore"
+    },
+    "users": {
+      "usernamePh": "Nuovo nome utente",
+      "role": "Ruolo",
+      "create": "Crea utente",
+      "createHint": "Il nuovo utente sceglie la password al primo accesso.",
+      "created": "Utente \"{name}\" creato",
+      "you": "tu",
+      "passwordPending": "Password in attesa",
+      "active": "Attivo",
+      "inactive": "Inattivo",
+      "revokeSessions": "Disconnetti ovunque",
+      "sessionsRevoked": "Tutte le sessioni di \"{name}\" revocate",
+      "delete": "Elimina utente",
+      "deleteConfirm": "Eliminare \"{name}\"? L’azione non può essere annullata.",
+      "deleted": "Utente \"{name}\" eliminato",
+      "empty": "Nessun utente trovato.",
+      "loading": "Caricamento utenti…",
+      "apiDown": "L’API utenti non è ancora disponibile su questo backend."
     }
   },
   "quickCapture": {
@@ -2021,7 +2073,14 @@
     "entering": "Accesso in corso...",
     "enter": "Accedi",
     "error": "Impossibile accedere. Controlla le tue credenziali e riprova.",
-    "success": "Accesso riuscito"
+    "success": "Accesso riuscito",
+    "setPasswordHint": "Questo account è stato creato da un amministratore — imposta la tua password per continuare.",
+    "newPassword": "Nuova password",
+    "confirmPassword": "Conferma password",
+    "passwordMismatch": "Le password non coincidono",
+    "passwordEmpty": "Inserisci una nuova password",
+    "setPassword": "Imposta password",
+    "passwordSet": "Password impostata — benvenuto!"
   },
   "focus": {
     "modeLabel": "Modalità concentrazione",

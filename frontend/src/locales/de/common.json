@@ -455,6 +455,7 @@
       "app": "App",
       "desktop": "Desktop",
       "session": "Sitzung",
+      "users": "Benutzer",
       "services": "Dienste",
       "developer": "Entwickler"
     },
@@ -469,6 +470,7 @@
       "app": "Installiere Joidy als App auf deinem Gerät.",
       "desktop": "Desktop-App-Version und Updates.",
       "session": "Aktueller Benutzer und Abmelden.",
+      "users": "Benutzerkonten verwalten (nur Admin).",
       "services": "Status und Steuerung der Joidy-Dienste.",
       "developer": "Repository und Entwicklermodus."
     },
@@ -629,7 +631,32 @@
       "logout": "Abmelden",
       "noUser": "Keine Sitzung",
       "loggedOut": "Abgemeldet",
-      "hint": "Melde dich ab, um zum Login-Bildschirm zurückzukehren."
+      "hint": "Melde dich ab, um zum Login-Bildschirm zurückzukehren.",
+      "profileTitle": "Profil",
+      "username": "Benutzername",
+      "usernamePh": "Dein Anmeldename",
+      "saveProfile": "Profil speichern",
+      "profileSaved": "Profil aktualisiert",
+      "passwordTitle": "Passwort ändern",
+      "currentPassword": "Aktuelles Passwort",
+      "newPassword": "Neues Passwort",
+      "confirmPassword": "Passwort bestätigen",
+      "passwordMismatch": "Passwörter stimmen nicht überein",
+      "passwordEmpty": "Gib ein neues Passwort ein",
+      "changePassword": "Passwort ändern",
+      "passwordChanged": "Passwort aktualisiert",
+      "sessionsTitle": "Aktive Sitzungen",
+      "sessionsLoading": "Sitzungen werden geladen…",
+      "sessionEntry": "Sitzung",
+      "currentDevice": "Dieses Gerät",
+      "lastActive": "Zuletzt aktiv",
+      "firstSeen": "Zuerst gesehen",
+      "expires": "Läuft ab",
+      "revoke": "Widerrufen",
+      "sessionRevoked": "Sitzung widerrufen",
+      "sessionsEmpty": "Keine aktiven Sitzungen gefunden.",
+      "apiDown": "Profil- und Passwortverwaltung benötigen die Benutzer-API, die auf diesem Backend noch nicht verfügbar ist.",
+      "sessionsApiDown": "Die Sitzungs-API ist auf diesem Backend noch nicht verfügbar."
     },
     "status": {
       "connected": "Verbunden",
@@ -819,6 +846,31 @@
       "confirmShutdown": "Herunterfahren bestätigen",
       "dockerUnavailable": "Docker ist nicht verfügbar. Nutze die CLI (`joidy down`), um Dienste zu stoppen.",
       "hint": "Ruhezustand: stoppt AI-Service und Worker (API und Datenbank bleiben verfügbar). Herunterfahren: stoppt alles außer API und Datenbank — zum Neustarten `joidy up` nutzen."
+    },
+    "roles": {
+      "admin": "Admin",
+      "editor": "Editor",
+      "commenter": "Kommentator",
+      "viewer": "Betrachter"
+    },
+    "users": {
+      "usernamePh": "Neuer Benutzername",
+      "role": "Rolle",
+      "create": "Benutzer erstellen",
+      "createHint": "Der neue Benutzer wählt sein Passwort beim ersten Login.",
+      "created": "Benutzer „{name}“ erstellt",
+      "you": "du",
+      "passwordPending": "Passwort ausstehend",
+      "active": "Aktiv",
+      "inactive": "Inaktiv",
+      "revokeSessions": "Überall abmelden",
+      "sessionsRevoked": "Alle Sitzungen von „{name}“ widerrufen",
+      "delete": "Benutzer löschen",
+      "deleteConfirm": "„{name}“ löschen? Das kann nicht rückgängig gemacht werden.",
+      "deleted": "Benutzer „{name}“ gelöscht",
+      "empty": "Keine Benutzer gefunden.",
+      "loading": "Benutzer werden geladen…",
+      "apiDown": "Die Benutzer-API ist auf diesem Backend noch nicht verfügbar."
     }
   },
   "quickCapture": {
@@ -2021,7 +2073,14 @@
     "entering": "Anmelden…",
     "enter": "Anmelden",
     "error": "Anmeldung fehlgeschlagen. Prüfe deine Zugangsdaten und versuche es erneut.",
-    "success": "Erfolgreich angemeldet"
+    "success": "Erfolgreich angemeldet",
+    "setPasswordHint": "Dieses Konto wurde von einem Administrator erstellt — lege dein Passwort fest, um fortzufahren.",
+    "newPassword": "Neues Passwort",
+    "confirmPassword": "Passwort bestätigen",
+    "passwordMismatch": "Passwörter stimmen nicht überein",
+    "passwordEmpty": "Gib ein neues Passwort ein",
+    "setPassword": "Passwort festlegen",
+    "passwordSet": "Passwort festgelegt — willkommen!"
   },
   "focus": {
     "modeLabel": "Fokusmodus",

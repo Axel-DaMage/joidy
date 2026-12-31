@@ -77,6 +77,7 @@ vi.mock('./SettingsVaultGitConditions.svelte', () => ({ default: () => null }));
 vi.mock('./SettingsGithub.svelte', () => ({ default: () => null }));
 vi.mock('./SettingsApp.svelte', () => ({ default: () => null }));
 vi.mock('./SettingsSession.svelte', () => ({ default: () => null }));
+vi.mock('./SettingsUsers.svelte', () => ({ default: () => null }));
 vi.mock('./SettingsServices.svelte', () => ({ default: () => null }));
 vi.mock('./SettingsDeveloper.svelte', () => ({ default: () => null }));
 vi.mock('./SettingsDesktop.svelte', () => ({ default: () => null }));

@@ -15,6 +15,7 @@
   import SettingsAI from './SettingsAI.svelte';
   import SettingsApp from './SettingsApp.svelte';
   import SettingsSession from './SettingsSession.svelte';
+  import SettingsUsers from './SettingsUsers.svelte';
   import SettingsServices from './SettingsServices.svelte';
   import SettingsDeveloper from './SettingsDeveloper.svelte';
   import SettingsDesktop from './SettingsDesktop.svelte';
@@ -24,6 +25,7 @@
   import { get } from 'svelte/store';
   import { isValidFolderPath } from '$lib/utils/onboardingPrefs';
   import { devMode } from '$lib/stores/settings';
+  import { session } from '$lib/stores/session';
   import { degradedIntegrations } from '$lib/stores/integrationHealth';
   import { deferredPrompt, isAppInstalled } from '$lib/stores/pwa';
   import { isTauriRuntime } from '$lib/utils/tauri';
@@ -51,6 +53,7 @@
     devOnly?: boolean;
     installOnly?: boolean;
     desktopOnly?: boolean;
+    adminOnly?: boolean;
   }[] = [
     { id: 'appearance', icon: 'Palette' },
     { id: 'advanced', icon: 'Settings' },
@@ -62,6 +65,8 @@
     { id: 'app', icon: 'CloudDownload', installOnly: true },
     { id: 'desktop', icon: 'Monitor', desktopOnly: true },
     { id: 'session', icon: 'UserRound' },
+    // Admin-only Users management (#2589) — session.role comes from the JWT.
+    { id: 'users', icon: 'Users', adminOnly: true },
     { id: 'services', icon: 'Power' },
     { id: 'developer', icon: 'Code' },
   ];
@@ -78,7 +83,8 @@
       (s) =>
         (!s.devOnly || $devMode) &&
         (!s.installOnly || appSectionVisible) &&
-        (!s.desktopOnly || desktopRuntime)
+        (!s.desktopOnly || desktopRuntime) &&
+        (!s.adminOnly || $session?.role === 'admin')
     )
   );
 
@@ -412,6 +418,15 @@
           icon="UserRound"
         >
           <SettingsSession />
+        </SettingsSection>
+      {:else if section === 'users'}
+        <SettingsSection
+          id="users"
+          title={$t('settings.nav.users')}
+          description={$t('settings.descriptions.users')}
+          icon="Users"
+        >
+          <SettingsUsers />
         </SettingsSection>
       {:else if section === 'services'}
         <SettingsSection

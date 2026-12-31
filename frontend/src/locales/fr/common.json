@@ -455,6 +455,7 @@
       "app": "Application",
       "desktop": "Bureau",
       "session": "Session",
+      "users": "Utilisateurs",
       "services": "Services",
       "developer": "Développeur"
     },
@@ -469,6 +470,7 @@
       "app": "Installez Joidy comme application sur votre appareil.",
       "desktop": "Version de l’application de bureau et mises à jour.",
       "session": "Utilisateur actuel et déconnexion.",
+      "users": "Gérer les comptes utilisateurs (admin uniquement).",
       "services": "État et contrôle des services Joidy.",
       "developer": "Dépôt et mode développement."
     },
@@ -629,7 +631,32 @@
       "logout": "Se déconnecter",
       "noUser": "Aucune session",
       "loggedOut": "Déconnecté",
-      "hint": "Déconnectez-vous pour revenir à l’écran de connexion."
+      "hint": "Déconnectez-vous pour revenir à l’écran de connexion.",
+      "profileTitle": "Profil",
+      "username": "Nom d’utilisateur",
+      "usernamePh": "Votre identifiant de connexion",
+      "saveProfile": "Enregistrer le profil",
+      "profileSaved": "Profil mis à jour",
+      "passwordTitle": "Changer le mot de passe",
+      "currentPassword": "Mot de passe actuel",
+      "newPassword": "Nouveau mot de passe",
+      "confirmPassword": "Confirmer le mot de passe",
+      "passwordMismatch": "Les mots de passe ne correspondent pas",
+      "passwordEmpty": "Saisissez un nouveau mot de passe",
+      "changePassword": "Changer le mot de passe",
+      "passwordChanged": "Mot de passe mis à jour",
+      "sessionsTitle": "Sessions actives",
+      "sessionsLoading": "Chargement des sessions…",
+      "sessionEntry": "Session",
+      "currentDevice": "Cet appareil",
+      "lastActive": "Dernière activité",
+      "firstSeen": "Première connexion",
+      "expires": "Expire",
+      "revoke": "Révoquer",
+      "sessionRevoked": "Session révoquée",
+      "sessionsEmpty": "Aucune session active trouvée.",
+      "apiDown": "La gestion du profil et du mot de passe nécessite l’API utilisateurs, pas encore disponible sur ce backend.",
+      "sessionsApiDown": "L’API des sessions n’est pas encore disponible sur ce backend."
     },
     "status": {
       "connected": "Connecté",
@@ -819,6 +846,31 @@
       "confirmShutdown": "Confirmer l’arrêt",
       "dockerUnavailable": "Docker n’est pas disponible. Utilisez la CLI (`joidy down`) pour arrêter les services.",
       "hint": "Hiberner : arrête AI Service et Worker (l’API et la base de données restent disponibles). Arrêter : arrête tout sauf l’API et la base de données — utilisez `joidy up` pour redémarrer."
+    },
+    "roles": {
+      "admin": "Admin",
+      "editor": "Éditeur",
+      "commenter": "Commentateur",
+      "viewer": "Lecteur"
+    },
+    "users": {
+      "usernamePh": "Nouveau nom d’utilisateur",
+      "role": "Rôle",
+      "create": "Créer un utilisateur",
+      "createHint": "Le nouvel utilisateur choisit son mot de passe à la première connexion.",
+      "created": "Utilisateur « {name} » créé",
+      "you": "vous",
+      "passwordPending": "Mot de passe en attente",
+      "active": "Actif",
+      "inactive": "Inactif",
+      "revokeSessions": "Déconnecter partout",
+      "sessionsRevoked": "Toutes les sessions de « {name} » révoquées",
+      "delete": "Supprimer l’utilisateur",
+      "deleteConfirm": "Supprimer « {name} » ? Cette action est irréversible.",
+      "deleted": "Utilisateur « {name} » supprimé",
+      "empty": "Aucun utilisateur trouvé.",
+      "loading": "Chargement des utilisateurs…",
+      "apiDown": "L’API utilisateurs n’est pas encore disponible sur ce backend."
     }
   },
   "quickCapture": {
@@ -2021,7 +2073,14 @@
     "entering": "Connexion…",
     "enter": "Se connecter",
     "error": "Impossible de se connecter. Vérifiez vos identifiants et réessayez.",
-    "success": "Connexion réussie"
+    "success": "Connexion réussie",
+    "setPasswordHint": "Ce compte a été créé par un administrateur — définissez votre mot de passe pour continuer.",
+    "newPassword": "Nouveau mot de passe",
+    "confirmPassword": "Confirmer le mot de passe",
+    "passwordMismatch": "Les mots de passe ne correspondent pas",
+    "passwordEmpty": "Saisissez un nouveau mot de passe",
+    "setPassword": "Définir le mot de passe",
+    "passwordSet": "Mot de passe défini — bienvenue !"
   },
   "focus": {
     "modeLabel": "Mode Concentration",

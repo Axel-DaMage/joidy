@@ -455,6 +455,7 @@
       "app": "App",
       "desktop": "Desktop",
       "session": "Session",
+      "users": "Users",
       "services": "Services",
       "developer": "Developer"
     },
@@ -469,6 +470,7 @@
       "app": "Install Joidy as an app on your device.",
       "desktop": "Desktop app version and updates.",
       "session": "Current user and sign out.",
+      "users": "Manage user accounts (admin only).",
       "services": "Status and control of Joidy services.",
       "developer": "Repository and development mode."
     },
@@ -629,7 +631,32 @@
       "logout": "Log out",
       "noUser": "No session",
       "loggedOut": "Signed out",
-      "hint": "Log out to go back to the login screen."
+      "hint": "Log out to go back to the login screen.",
+      "profileTitle": "Profile",
+      "username": "Username",
+      "usernamePh": "Your login name",
+      "saveProfile": "Save profile",
+      "profileSaved": "Profile updated",
+      "passwordTitle": "Change password",
+      "currentPassword": "Current password",
+      "newPassword": "New password",
+      "confirmPassword": "Confirm password",
+      "passwordMismatch": "Passwords do not match",
+      "passwordEmpty": "Enter a new password",
+      "changePassword": "Change password",
+      "passwordChanged": "Password updated",
+      "sessionsTitle": "Active sessions",
+      "sessionsLoading": "Loading sessions…",
+      "sessionEntry": "Session",
+      "currentDevice": "This device",
+      "lastActive": "Last active",
+      "firstSeen": "First seen",
+      "expires": "Expires",
+      "revoke": "Revoke",
+      "sessionRevoked": "Session revoked",
+      "sessionsEmpty": "No active sessions found.",
+      "apiDown": "Profile and password management need the users API, which is not available on this backend yet.",
+      "sessionsApiDown": "The sessions API is not available on this backend yet."
     },
     "status": {
       "connected": "Connected",
@@ -819,6 +846,31 @@
       "confirmShutdown": "Confirm shutdown",
       "dockerUnavailable": "Docker is not available. Use the CLI (`joidy down`) to stop services.",
       "hint": "Hibernate: stops AI Service and Worker (the API and the database stay available). Shut down: stops everything except the API and the database — use `joidy up` to restart."
+    },
+    "roles": {
+      "admin": "Admin",
+      "editor": "Editor",
+      "commenter": "Commenter",
+      "viewer": "Viewer"
+    },
+    "users": {
+      "usernamePh": "New username",
+      "role": "Role",
+      "create": "Create user",
+      "createHint": "The new user chooses their password on first login.",
+      "created": "User \"{name}\" created",
+      "you": "you",
+      "passwordPending": "Password pending",
+      "active": "Active",
+      "inactive": "Inactive",
+      "revokeSessions": "Sign out everywhere",
+      "sessionsRevoked": "All sessions of \"{name}\" revoked",
+      "delete": "Delete user",
+      "deleteConfirm": "Delete \"{name}\"? This cannot be undone.",
+      "deleted": "User \"{name}\" deleted",
+      "empty": "No users found.",
+      "loading": "Loading users…",
+      "apiDown": "The users API is not available on this backend yet."
     }
   },
   "quickCapture": {
@@ -2021,7 +2073,14 @@
     "entering": "Logging in...",
     "enter": "Log in",
     "error": "Could not log in. Check your credentials and try again.",
-    "success": "Logged in successfully"
+    "success": "Logged in successfully",
+    "setPasswordHint": "This account was created by an administrator — set your password to continue.",
+    "newPassword": "New password",
+    "confirmPassword": "Confirm password",
+    "passwordMismatch": "Passwords do not match",
+    "passwordEmpty": "Enter a new password",
+    "setPassword": "Set password",
+    "passwordSet": "Password set — welcome!"
   },
   "focus": {
     "modeLabel": "Focus mode",
