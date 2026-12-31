@@ -2042,7 +2042,22 @@
     "emptyHint": "Pregunta sobre tus notas, metas y progreso. Joidy usa tu contexto personal para responder.",
     "contactError": "Lo siento, ocurrió un error al contactar al asistente.",
     "responseError": "No se pudo obtener respuesta del asistente.",
-    "responseReady": "Respuesta del asistente lista"
+    "responseReady": "Respuesta del asistente lista",
+    "agentMode": "Modo agente (el asistente puede usar herramientas y proponer acciones)",
+    "agent": {
+      "approve": "Aprobar",
+      "approveAll": "Aprobar todas las acciones",
+      "reject": "Rechazar",
+      "actionDone": "Acción ejecutada.",
+      "actionFailed": "No se pudo ejecutar la acción.",
+      "status": {
+        "pending": "Pendiente de aprobación",
+        "executed": "Ejecutada",
+        "rejected": "Rechazada",
+        "failed": "Falló",
+        "expired": "Expirada"
+      }
+    }
   },
   "conflict": {
     "title": "Conflicto de Sincronización",

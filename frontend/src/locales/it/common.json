@@ -2042,7 +2042,22 @@
     "emptyHint": "Chiedi delle tue note, dei tuoi obiettivi e dei tuoi progressi. Joidy usa il tuo contesto personale per rispondere.",
     "contactError": "Spiacente, qualcosa è andato storto contattando l'assistente.",
     "responseError": "Impossibile ottenere una risposta dall'assistente.",
-    "responseReady": "Risposta dell'assistente pronta"
+    "responseReady": "Risposta dell'assistente pronta",
+    "agentMode": "Modalità agente (l'assistente può usare strumenti e proporre azioni)",
+    "agent": {
+      "approve": "Approva",
+      "approveAll": "Approva tutte le azioni",
+      "reject": "Rifiuta",
+      "actionDone": "Azione eseguita.",
+      "actionFailed": "Impossibile eseguire l'azione.",
+      "status": {
+        "pending": "In attesa di approvazione",
+        "executed": "Eseguita",
+        "rejected": "Rifiutata",
+        "failed": "Non riuscita",
+        "expired": "Scaduta"
+      }
+    }
   },
   "conflict": {
     "title": "Conflitto di sincronizzazione",
