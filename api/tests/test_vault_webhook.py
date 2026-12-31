@@ -241,6 +241,69 @@ def test_webhook_jwt_fallback_rejects_invalid_token(client, db_session):
     assert resp.status_code == 401
 
 
+@patch("config.settings.vault_webhook_secret", "")
+@patch("config.settings.auth_password", "hashed-password")
+def test_webhook_jwt_fallback_rejects_deactivated_user(client, db_session):
+    """A deactivated account's still-valid JWT must not keep webhook write
+    access (#2587): the fallback path re-checks the users row → 403."""
+    from models.user import User, UserRole
+    from services.auth_service import create_access_token
+
+    user = User(
+        username="hookuser",
+        password_hash="",
+        role=UserRole.EDITOR,
+        is_active=False,
+    )
+    db_session.add(user)
+    db_session.commit()
+
+    token = create_access_token(user_id=user.id, username=user.username, role=user.role.value)
+    resp = client.post(
+        "/webhook/vault",
+        json={
+            "event": "create",
+            "path": "/vault/deactivated.md",
+            "content": "test",
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert resp.status_code == 403
+    assert resp.json()["detail"] == "Account disabled"
+
+
+@patch("config.settings.vault_webhook_secret", "")
+@patch("config.settings.auth_password", "hashed-password")
+def test_webhook_jwt_fallback_rejects_deleted_user(client, db_session):
+    """A deleted account's JWT (valid signature, missing row on a seeded
+    users table) fails closed with the endpoint's uniform 401 (#2587)."""
+    from models.user import User, UserRole
+    from services.auth_service import create_access_token
+
+    user = User(username="hookghost", password_hash="", role=UserRole.VIEWER)
+    # A second row keeps the users table non-empty so the missing row is
+    # unambiguously a deletion, not the legacy unseeded mode.
+    db_session.add(user)
+    db_session.add(User(username="hooksurvivor", password_hash="", role=UserRole.VIEWER))
+    db_session.commit()
+    token = create_access_token(user_id=user.id, username=user.username, role=user.role.value)
+
+    db_session.delete(user)
+    db_session.commit()
+
+    resp = client.post(
+        "/webhook/vault",
+        json={
+            "event": "create",
+            "path": "/vault/deleted.md",
+            "content": "test",
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert resp.status_code == 401
+    assert resp.json()["detail"] == "Invalid or expired token"
+
+
 # ── Payload validation & OpenAPI contract tests (#2047) ────────────────────────
 
 
