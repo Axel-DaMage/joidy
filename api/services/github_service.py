@@ -332,8 +332,12 @@ async def init_vault_repo(
     commit_message: str = "Initial commit from Joidy",
     auto_push: bool = True,
     token: str | None = None,
+    vault_id: str = "default",
 ) -> dict:
     """Initialize git in the vault, commit, and optionally push via worker (#770).
+
+    ``vault_id`` selects the caller's tenancy root (#2595): the worker maps it
+    to ``{mount}/.users/{id}`` for non-bootstrap users.
 
     Delegates git execution to the worker's ``POST /git/init-repo`` (which runs
     ``GitService.init_vault_repo`` where ``git`` and ``/vault`` live). Returns
@@ -352,6 +356,9 @@ async def init_vault_repo(
         # Forward the caller's resolved credential verbatim — the env
         # token must not leak into other tenants' git pushes (#2594).
         "token": token,
+        # The caller's tenancy root (#2595) — the worker maps it to
+        # ``{mount}/.users/{id}`` for non-bootstrap users.
+        "vault_id": vault_id,
     }
     try:
         async with httpx.AsyncClient(timeout=_WORKER_INIT_TIMEOUT) as client:

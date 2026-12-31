@@ -233,12 +233,12 @@ def _note_id_owning_resolved(db: Session, resolved: str, normalized: str | None 
         .order_by(Note.id)
     )
     for note_id, stored in candidate_rows:
-        if stored and resolve_confined_source_path(stored) == resolved:
+        if stored and resolve_confined_source_path(stored, user_id=user_id) == resolved:
             return note_id
     for note_id, stored in db.query(Note.id, Note.source_path).filter(
         Note.user_id == user_id, Note.source_path.isnot(None)
     ):
-        if stored and resolve_confined_source_path(stored) == resolved:
+        if stored and resolve_confined_source_path(stored, user_id=user_id) == resolved:
             return note_id
     return None
 
@@ -274,10 +274,10 @@ def _validated_source_path(
     """
     if source_path is None:
         return
-    normalized = normalize_source_path(source_path)
+    normalized = normalize_source_path(source_path, user_id)
     if normalized is None:
         return
-    resolved = resolve_confined_source_path(normalized)
+    resolved = resolve_confined_source_path(normalized, user_id=user_id)
     if resolved is None:
         raise HTTPException(status_code=400, detail="Invalid source_path")
     if writes_file and os.path.exists(resolved):
@@ -462,7 +462,7 @@ def create_note(
         try:
             from services.inbox_service import next_inbox_capture_path
 
-            data.source_path = next_inbox_capture_path(db, data.title)
+            data.source_path = next_inbox_capture_path(db, data.title, user_id)
         except Exception:
             logger.exception("Failed to route inbox capture to the managed folder")
     _validated_source_path(
@@ -599,8 +599,8 @@ def delete_note_by_source_path(
     "by-path" would otherwise be swallowed by the ``{note_id}`` route and
     rejected as a 422.
     """
-    normalized = normalize_source_path(source_path)
-    if normalized is None or resolve_confined_source_path(normalized) is None:
+    normalized = normalize_source_path(source_path, user_id)
+    if normalized is None or resolve_confined_source_path(normalized, user_id=user_id) is None:
         # Generic detail — distinguishing "outside vault" from "missing"
         # would leak a file-existence oracle (#1314).
         raise HTTPException(status_code=400, detail="Invalid source_path")

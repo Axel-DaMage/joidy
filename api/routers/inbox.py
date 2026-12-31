@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from models.goal import GoalContext
 from pydantic import BaseModel, field_validator
 from services import inbox_service
-from services.auth_service import get_current_user
+from services.auth_service import get_current_user_or_internal
 from services.inbox_service import (
     InboxConflictError,
     InboxError,
@@ -67,7 +67,7 @@ def _http_error(exc: InboxError) -> HTTPException:
 
 
 @router.get("")
-def get_inbox(user_id: int = Depends(get_current_user), db: Session = Depends(get_db)) -> Any:
+def get_inbox(db: Session = Depends(get_db), user_id: int = Depends(get_current_user_or_internal)) -> Any:
     """Unified inbox: merged items from all three sources, each with origin(s).
 
     ``folder`` is the configured managed inbox folder (``vault_inbox_folder``
@@ -75,14 +75,14 @@ def get_inbox(user_id: int = Depends(get_current_user), db: Session = Depends(ge
     whether filesystem items can appear at all — without a vault the folder
     logic is a no-op and DB-only items still show.
     """
-    return inbox_service.list_inbox(db, user_id)
+    return inbox_service.list_inbox(db, user_id=user_id)
 
 
 @router.post("/triage")
 def triage(
     data: TriageRequest,
-    user_id: int = Depends(get_current_user),
     db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_or_internal),
 ) -> Any:
     """Apply a triage action to a single inbox item. Untouched items stay."""
     if data.kind in ("note", "goal") and data.ref_id is None:

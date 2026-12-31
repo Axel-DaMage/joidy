@@ -26,6 +26,7 @@ from services import oauth_state
 from services.auth_service import get_current_user
 from services.env_file import validate_env_value, write_env
 from services.http_client import http_client
+from services.vault_paths import vault_id_for_user
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
@@ -731,12 +732,17 @@ async def init_vault_repo_endpoint(
     except Exception:
         logger.warning("github_repos sync failed after create_repo for %s", full_name, exc_info=True)
 
+    # The init runs in the caller's own tenancy root (#2595) — the worker
+    # resolves ``vault_id`` to ``{mount}/.users/{id}`` for non-bootstrap
+    # users and links the repo under the scoped vault_id below.
+    vault_id = vault_id_for_user(user_id)
     init_result = await gh_svc.init_vault_repo(
         clone_url,
         payload.branch,
         commit_message=payload.commit_message,
         auto_push=payload.auto_push,
         token=token,
+        vault_id=vault_id,
     )
 
     if not init_result.get("ok"):
@@ -774,11 +780,11 @@ async def init_vault_repo_endpoint(
     try:
         from models.vault_git import VaultGitLink
 
-        from routers.vault import DEFAULT_VAULT_ID, _notify_worker_reload
+        from routers.vault import _notify_worker_reload
 
-        link = db.query(VaultGitLink).filter(VaultGitLink.vault_id == DEFAULT_VAULT_ID).first()
+        link = db.query(VaultGitLink).filter(VaultGitLink.vault_id == vault_id).first()
         if link is None:
-            link = VaultGitLink(vault_id=DEFAULT_VAULT_ID, repo_url=clone_url)
+            link = VaultGitLink(vault_id=vault_id, repo_url=clone_url)
             db.add(link)
         else:
             link.repo_url = clone_url

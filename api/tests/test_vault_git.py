@@ -109,7 +109,7 @@ def test_manual_pull_proxy(client: TestClient):
         resp = client.post("/vault/git/pull")
     assert resp.status_code == 200
     assert resp.json() == {"ok": True, "detail": "pulled", "lastSync": {"branch": "main"}}
-    mock.assert_awaited_once_with("/git/pull", payload={})
+    mock.assert_awaited_once_with("/git/pull", payload={"vault_id": "default"})
 
 
 def test_manual_commit_passes_message(client: TestClient):
@@ -117,7 +117,7 @@ def test_manual_commit_passes_message(client: TestClient):
     with patch.object(vault_router, "_worker_git", new=AsyncMock(return_value=worker)) as mock:
         resp = client.post("/vault/git/commit", json={"message": "manual"})
     assert resp.status_code == 200
-    mock.assert_awaited_once_with("/git/commit", payload={"message": "manual"})
+    mock.assert_awaited_once_with("/git/commit", payload={"message": "manual", "vault_id": "default"})
 
 
 def test_manual_op_worker_down_returns_503(client: TestClient):

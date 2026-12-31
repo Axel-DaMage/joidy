@@ -42,7 +42,7 @@ from datetime import UTC, datetime
 
 from models.goal import Goal, GoalContext, GoalState, GoalTemporality
 from models.note import Note, NoteTag, Tag
-from repositories import ConfigRepository
+from repositories import ConfigRepository, scoped_config_key
 from services.joidy_vault_writer import (
     delete_goal_file,
     get_objectives_dir,
@@ -134,18 +134,25 @@ def _validate_rel_folder(name: str, *, allow_root: bool = False) -> str:
     return clean
 
 
-def _vault_root() -> str | None:
-    """Real vault root when a vault is configured AND exists on disk."""
-    vault = get_effective_vault_path()
+def _inbox_config_key(user_id: int | None) -> str:
+    """Per-user ``system_config`` key for the managed inbox folder (#2595):
+    each tenancy root keeps its own folder name — the bootstrap owner keeps
+    the historical bare ``vault_inbox_folder`` key."""
+    return scoped_config_key(INBOX_FOLDER_CONFIG_KEY, user_id)
+
+
+def _vault_root(user_id: int | None = 1) -> str | None:
+    """Real vault root for ``user_id`` when configured AND exists on disk."""
+    vault = get_effective_vault_path(user_id)
     if not vault:
         return None
     real = os.path.realpath(vault)
     return real if os.path.isdir(real) else None
 
 
-def _confined_dir(vault: str, rel: str) -> str | None:
+def _confined_dir(vault: str, rel: str, user_id: int | None = 1) -> str | None:
     """Resolve ``vault/rel`` inside the vault boundary, or ``None``."""
-    return resolve_confined_source_path(os.path.join(vault, rel), require_markdown=False)
+    return resolve_confined_source_path(os.path.join(vault, rel), require_markdown=False, user_id=user_id)
 
 
 def _is_inside(path: str, directory: str) -> bool:
@@ -159,54 +166,58 @@ def _rel_of(vault: str, resolved: str) -> str:
     return os.path.relpath(resolved, vault).replace(os.sep, "/")
 
 
-def _canonical_source_path(rel: str) -> str:
-    """``/vault/<rel>`` — the canonical ``source_path`` domain (#1099)."""
-    return f"{get_effective_vault_path()}/{rel}"
+def _canonical_source_path(rel: str, user_id: int | None = 1) -> str:
+    """``{effective_vault}/<rel>`` — the canonical ``source_path`` domain
+    (#1099); for a non-bootstrap user that is ``/vault/.users/{id}/<rel>``
+    (#2595)."""
+    return f"{get_effective_vault_path(user_id)}/{rel}"
 
 
 # ─── Managed inbox folder ─────────────────────────────────────────────────────
 
 
-def get_inbox_folder(db: Session) -> str:
+def get_inbox_folder(db: Session, user_id: int | None = 1) -> str:
     """Configured inbox folder (vault-relative), defaulting to ``0 - Inbox``.
 
     A corrupted stored value can never reach the filesystem: it is
-    re-validated on read and falls back to the default.
+    re-validated on read and falls back to the default. The setting is
+    per-user (#2595) — a non-bootstrap user's rename never touches the
+    bootstrap owner's ``vault_inbox_folder`` row.
     """
-    raw = ConfigRepository(db).get(INBOX_FOLDER_CONFIG_KEY)
+    raw = ConfigRepository(db).get(_inbox_config_key(user_id))
     clean = (raw or "").strip()
     if not clean:
         return DEFAULT_INBOX_FOLDER
     try:
         return _validate_rel_folder(clean)
     except InboxValidationError:
-        logger.warning("Ignoring invalid stored %s=%r", INBOX_FOLDER_CONFIG_KEY, raw)
+        logger.warning("Ignoring invalid stored %s=%r", _inbox_config_key(user_id), raw)
         return DEFAULT_INBOX_FOLDER
 
 
-def resolve_inbox_dir(db: Session) -> str | None:
+def resolve_inbox_dir(db: Session, user_id: int | None = 1) -> str | None:
     """Resolved absolute path of the managed inbox folder, or ``None``.
 
     ``None`` means either no vault is configured or the configured name fails
     confinement — callers treat both as "folder logic is a no-op".
     """
-    vault = _vault_root()
+    vault = _vault_root(user_id)
     if vault is None:
         return None
     try:
-        rel = _validate_rel_folder(get_inbox_folder(db))
+        rel = _validate_rel_folder(get_inbox_folder(db, user_id))
     except InboxValidationError:
         return None
-    return _confined_dir(vault, rel)
+    return _confined_dir(vault, rel, user_id)
 
 
-def ensure_inbox_folder(db: Session) -> str | None:
+def ensure_inbox_folder(db: Session, user_id: int | None = 1) -> str | None:
     """Create the managed inbox folder if missing; return its resolved path.
 
     Never overwrites or empties an existing folder (``exist_ok``). No-op —
     ``None`` — when no vault is configured, so DB-only installs still work.
     """
-    inbox_dir = resolve_inbox_dir(db)
+    inbox_dir = resolve_inbox_dir(db, user_id)
     if inbox_dir is None:
         return None
     try:
@@ -217,13 +228,24 @@ def ensure_inbox_folder(db: Session) -> str | None:
     return inbox_dir
 
 
-def _rewrite_stored_paths(db: Session, vault: str, old_dir: str, old_rel: str, new_rel: str) -> int:
+def _rewrite_stored_paths(
+    db: Session,
+    vault: str,
+    old_dir: str,
+    old_rel: str,
+    new_rel: str,
+    user_id: int | None = 1,
+) -> int:
     """Point stored ``source_path`` values at ``new_rel`` (folder rename).
 
-    Notes store ``{effective_vault}/<rel>`` (#1099), goals store
-    vault-relative paths (``goal_file_source_path``). Matching is done on the
-    resolved realpath so non-canonical spellings also move. Runs BEFORE the
-    on-disk rename — see module docstring for the watcher ordering.
+    Notes store ``{effective_vault}/<rel>`` (#1099) and are scoped to
+    ``user_id`` (#2595); goals store vault-relative paths
+    (``goal_file_source_path``) and are a single-tenant domain — their
+    rewrite only runs for the bootstrap owner, since a non-bootstrap user's
+    folder rename must not retarget shared ``Goal.source_path`` rows.
+    Matching is done on the resolved realpath so non-canonical spellings
+    also move. Runs BEFORE the on-disk rename — see module docstring for the
+    watcher ordering.
     """
     rewritten = 0
     # Pre-filter before hydrating (#2275): only rows whose stored path sits
@@ -231,32 +253,38 @@ def _rewrite_stored_paths(db: Session, vault: str, old_dir: str, old_rel: str, n
     # prefix per known vault-domain spelling (effective + persisted host
     # root). LIKE wildcards inside the prefix can only widen the net — the
     # realpath confirm below stays authoritative.
-    note_prefixes = {f"{root.rstrip('/')}/{old_rel}%" for root in _vault_roots()}
+    note_prefixes = {f"{root.rstrip('/')}/{old_rel}%" for root in _vault_roots(user_id)}
     notes = (
         db.query(Note)
-        .filter(Note.source_path.isnot(None), or_(*(Note.source_path.like(p) for p in note_prefixes)))
+        .filter(
+            Note.user_id == (user_id or 1),
+            Note.source_path.isnot(None),
+            or_(*(Note.source_path.like(p) for p in note_prefixes)),
+        )
         .all()
     )
     for note in notes:
-        resolved = resolve_confined_source_path(note.source_path)
+        resolved = resolve_confined_source_path(note.source_path, user_id=user_id)
         if resolved is None or not _is_inside(resolved, old_dir):
             continue
         inner = os.path.relpath(resolved, old_dir).replace(os.sep, "/")
-        note.source_path = _canonical_source_path(f"{new_rel}/{inner}")
+        note.source_path = _canonical_source_path(f"{new_rel}/{inner}", user_id)
         rewritten += 1
     # Goals store vault-relative paths — same bounded prefix pre-filter.
-    for goal in db.query(Goal).filter(Goal.source_path.isnot(None), Goal.source_path.like(f"{old_rel}%")).all():
-        sp = goal.source_path or ""
-        if sp == old_rel:
-            goal.source_path = new_rel
-            rewritten += 1
-        elif sp.startswith(old_rel + "/"):
-            goal.source_path = new_rel + sp[len(old_rel) :]
-            rewritten += 1
+    # Single-tenant domain: only the bootstrap owner's rows are meaningful.
+    if not user_id or int(user_id) <= 1:
+        for goal in db.query(Goal).filter(Goal.source_path.isnot(None), Goal.source_path.like(f"{old_rel}%")).all():
+            sp = goal.source_path or ""
+            if sp == old_rel:
+                goal.source_path = new_rel
+                rewritten += 1
+            elif sp.startswith(old_rel + "/"):
+                goal.source_path = new_rel + sp[len(old_rel) :]
+                rewritten += 1
     return rewritten
 
 
-def set_inbox_folder(db: Session, raw_name: str) -> dict:
+def set_inbox_folder(db: Session, raw_name: str, user_id: int | None = 1) -> dict:
     """Apply a new ``vault_inbox_folder`` value (rename/adopt/create matrix).
 
     - new == old → ensure the folder exists, report ``unchanged``;
@@ -269,35 +297,36 @@ def set_inbox_folder(db: Session, raw_name: str) -> dict:
     clean = (raw_name or "").strip()
     new_rel = _validate_rel_folder(clean) if clean else DEFAULT_INBOX_FOLDER
     repo = ConfigRepository(db)
-    old_rel = get_inbox_folder(db)
+    config_key = _inbox_config_key(user_id)
+    old_rel = get_inbox_folder(db, user_id)
 
     if new_rel == old_rel:
-        ensure_inbox_folder(db)
+        ensure_inbox_folder(db, user_id)
         return {"action": "unchanged", "folder": new_rel}
 
-    vault = _vault_root()
+    vault = _vault_root(user_id)
     if vault is None:
-        repo.set(INBOX_FOLDER_CONFIG_KEY, new_rel)
+        repo.set(config_key, new_rel)
         db.commit()
         return {"action": "saved", "folder": new_rel, "vault_configured": False}
 
-    new_dir = _confined_dir(vault, new_rel)
+    new_dir = _confined_dir(vault, new_rel, user_id)
     if new_dir is None:
         raise InboxValidationError("Folder is hidden or internal")
 
     # The old folder name could be invalid only if the stored row was
     # hand-edited — guard instead of letting it reach os.rename.
-    old_dir = resolve_inbox_dir(db)
+    old_dir = resolve_inbox_dir(db, user_id)
 
     if os.path.isdir(new_dir):
         # Adopt: never merge or delete — the old folder stays untouched.
-        repo.set(INBOX_FOLDER_CONFIG_KEY, new_rel)
+        repo.set(config_key, new_rel)
         db.commit()
         return {"action": "adopted", "folder": new_rel, "previous": old_rel}
 
     if old_dir is not None and os.path.isdir(old_dir):
-        rewritten = _rewrite_stored_paths(db, vault, old_dir, old_rel, new_rel)
-        repo.set(INBOX_FOLDER_CONFIG_KEY, new_rel)
+        rewritten = _rewrite_stored_paths(db, vault, old_dir, old_rel, new_rel, user_id)
+        repo.set(config_key, new_rel)
         # Commit the DB rewrite BEFORE the on-disk rename (watcher ordering —
         # see module docstring). On failure the rewrite is reverted.
         db.commit()
@@ -310,8 +339,8 @@ def set_inbox_folder(db: Session, raw_name: str) -> dict:
             logger.exception("Failed to rename vault inbox folder %s → %s", old_dir, new_dir)
             # Compensate: point the stored paths and the setting back.
             try:
-                _rewrite_stored_paths(db, vault, new_dir, new_rel, old_rel)
-                repo.set(INBOX_FOLDER_CONFIG_KEY, old_rel)
+                _rewrite_stored_paths(db, vault, new_dir, new_rel, old_rel, user_id)
+                repo.set(config_key, old_rel)
                 db.commit()
             except Exception:
                 logger.exception("Failed to revert source_path rewrite after rename failure")
@@ -319,12 +348,12 @@ def set_inbox_folder(db: Session, raw_name: str) -> dict:
         return {"action": "renamed", "folder": new_rel, "previous": old_rel, "paths_rewritten": rewritten}
 
     os.makedirs(new_dir, exist_ok=True)
-    repo.set(INBOX_FOLDER_CONFIG_KEY, new_rel)
+    repo.set(config_key, new_rel)
     db.commit()
     return {"action": "created", "folder": new_rel}
 
 
-def next_inbox_capture_path(db: Session, title: str) -> str | None:
+def next_inbox_capture_path(db: Session, title: str, user_id: int | None = 1) -> str | None:
     """Canonical ``source_path`` for a quick capture inside the inbox folder.
 
     Returns ``None`` (folderless note) when no vault is configured. The
@@ -333,18 +362,21 @@ def next_inbox_capture_path(db: Session, title: str) -> str | None:
     "existing file must be owned" check (#1314) and the create dedup (#1099)
     can never collide.
     """
-    inbox_dir = ensure_inbox_folder(db)
+    inbox_dir = ensure_inbox_folder(db, user_id)
     if inbox_dir is None:
         return None
-    folder_rel = get_inbox_folder(db)
+    folder_rel = get_inbox_folder(db, user_id)
     slug = slugify(title) or "capture"
     for i in range(1, 1000):
         filename = f"{slug}.md" if i == 1 else f"{slug}-{i}.md"
         if os.path.exists(os.path.join(inbox_dir, filename)):
             continue
         rel = f"{folder_rel}/{filename}"
-        source_path = _canonical_source_path(rel)
-        if db.query(Note.id).filter(Note.source_path == source_path).first() is not None:
+        source_path = _canonical_source_path(rel, user_id)
+        if (
+            db.query(Note.id).filter(Note.user_id == (user_id or 1), Note.source_path == source_path).first()
+            is not None
+        ):
             continue
         return source_path
     return None
@@ -358,10 +390,10 @@ def _excerpt(text: str | None) -> str:
     return clean[:_EXCERPT_LEN]
 
 
-def _note_item(note: Note, vault: str | None, inbox_dir: str | None) -> dict:
+def _note_item(note: Note, vault: str | None, inbox_dir: str | None, user_id: int | None = 1) -> dict:
     rel_path = None
     in_inbox = False
-    resolved = resolve_confined_source_path(note.source_path) if note.source_path else None
+    resolved = resolve_confined_source_path(note.source_path, user_id=user_id) if note.source_path else None
     if resolved is not None and vault is not None:
         rel_path = _rel_of(vault, resolved)
         in_inbox = bool(inbox_dir and _is_inside(resolved, inbox_dir))
@@ -396,36 +428,34 @@ def _file_head(resolved: str) -> tuple[str, str]:
     return title, _excerpt(head)
 
 
-def list_inbox(db: Session, user_id: int = 1) -> dict:
+def list_inbox(db: Session, user_id: int | None = 1) -> dict:
     """Merge the three inbox sources into a single item list (#1811).
 
     Every item is tagged with its origin(s); an item matching more than one
     source (e.g. an ``inbox``-tagged note whose file lives in the managed
-    folder) appears once with both origins.
-
-    ``user_id`` (#2592) scopes the goal source. Note/file sources are
-    per-vault and per-note — their tenancy lands with the notes slice
-    (#2591) and vault paths slice (#2595).
+    folder) appears once with both origins. Sources are scoped to
+    ``user_id``: the goal source since #2592, the note/file sources via
+    their ``inbox`` tag and the per-user vault root (#2595).
     """
-    vault = _vault_root()
-    folder = get_inbox_folder(db)
-    inbox_dir = _confined_dir(vault, folder) if vault else None
+    vault = _vault_root(user_id)
+    folder = get_inbox_folder(db, user_id)
+    inbox_dir = _confined_dir(vault, folder, user_id) if vault else None
 
     items: list[dict] = []
     by_note_id: dict[int, dict] = {}
 
     # Source 1 — notes tagged "inbox" (folderless legacy captures included).
-    tag = db.query(Tag).filter(Tag.name == INBOX_TAG).first()
+    tag = db.query(Tag).filter(Tag.user_id == (user_id or 1), Tag.name == INBOX_TAG).first()
     if tag is not None:
         tagged_notes = (
             db.query(Note)
             .options(selectinload(Note.tags).selectinload(NoteTag.tag))
             .join(NoteTag)
-            .filter(NoteTag.tag_id == tag.id)
+            .filter(Note.user_id == (user_id or 1), NoteTag.tag_id == tag.id)
             .all()
         )
         for note in tagged_notes:
-            item = _note_item(note, vault, inbox_dir)
+            item = _note_item(note, vault, inbox_dir, user_id)
             items.append(item)
             by_note_id[note.id] = item
 
@@ -469,12 +499,12 @@ def list_inbox(db: Session, user_id: int = 1) -> dict:
                     continue
                 rel_path = _rel_of(vault, resolved)
                 if owners_by_path is None:
-                    owners_by_path = _resolved_source_path_map(db)
+                    owners_by_path = _resolved_source_path_map(db, user_id)
                 owner = owners_by_path.get(resolved)
                 if owner is not None:
                     existing = by_note_id.get(owner.id)
                     if existing is None:
-                        existing = _note_item(owner, vault, inbox_dir)
+                        existing = _note_item(owner, vault, inbox_dir, user_id)
                         existing["origins"] = []
                         items.append(existing)
                         by_note_id[owner.id] = existing
@@ -498,7 +528,7 @@ def list_inbox(db: Session, user_id: int = 1) -> dict:
                         "title": title or os.path.splitext(filename)[0],
                         "excerpt": excerpt,
                         "tags": [],
-                        "source_path": _canonical_source_path(rel_path),
+                        "source_path": _canonical_source_path(rel_path, user_id),
                         "rel_path": rel_path,
                         "in_inbox_folder": True,
                         "created_at": created,
@@ -514,7 +544,7 @@ def list_inbox(db: Session, user_id: int = 1) -> dict:
     }
 
 
-def _resolved_source_path_map(db: Session) -> dict[str, Note]:
+def _resolved_source_path_map(db: Session, user_id: int | None = 1) -> dict[str, Note]:
     """Resolved realpath → owning note for every stored ``source_path``.
 
     Built once per ``list_inbox`` call (#2275) so the vault walk matches
@@ -530,12 +560,12 @@ def _resolved_source_path_map(db: Session) -> dict[str, Note]:
     notes = (
         db.query(Note)
         .options(selectinload(Note.tags).selectinload(NoteTag.tag))
-        .filter(Note.source_path.isnot(None))
+        .filter(Note.user_id == (user_id or 1), Note.source_path.isnot(None))
         .order_by(Note.id)
         .all()
     )
     for note in notes:
-        resolved = resolve_confined_source_path(note.source_path)
+        resolved = resolve_confined_source_path(note.source_path, user_id=user_id)
         if resolved is not None and resolved not in owners:
             owners[resolved] = note
     return owners
@@ -544,9 +574,9 @@ def _resolved_source_path_map(db: Session) -> dict[str, Note]:
 # ─── Triage actions ───────────────────────────────────────────────────────────
 
 
-def _drop_inbox_tag(db: Session, note: Note) -> bool:
+def _drop_inbox_tag(db: Session, note: Note, user_id: int | None = 1) -> bool:
     """Remove the ``inbox`` tag from a note (tag-graph + skills resync)."""
-    tag = db.query(Tag).filter(Tag.name == INBOX_TAG).first()
+    tag = db.query(Tag).filter(Tag.user_id == (user_id or 1), Tag.name == INBOX_TAG).first()
     if tag is None:
         return False
     removed = (
@@ -568,6 +598,7 @@ def _move_vault_file(
     target_folder: str | None,
     vault: str,
     note: Note | None = None,
+    user_id: int | None = 1,
 ) -> str:
     """Move a vault file into ``target_folder`` (``""``/``None`` = vault root).
 
@@ -575,7 +606,7 @@ def _move_vault_file(
     BEFORE the rename and reverted if the rename fails (module docstring).
     """
     target_rel = _validate_rel_folder(target_folder or "", allow_root=True)
-    target_dir = vault if not target_rel else _confined_dir(vault, target_rel)
+    target_dir = vault if not target_rel else _confined_dir(vault, target_rel, user_id)
     if target_dir is None:
         raise InboxValidationError("Invalid target folder")
     dest = os.path.join(target_dir, os.path.basename(resolved_src))
@@ -587,7 +618,7 @@ def _move_vault_file(
 
     old_source_path = note.source_path if note is not None else None
     if note is not None:
-        note.source_path = _canonical_source_path(new_rel)
+        note.source_path = _canonical_source_path(new_rel, user_id)
         db.commit()
 
     try:
@@ -619,7 +650,7 @@ def _create_goal_for_note(
     context: GoalContext,
     priority: int,
     today: bool,
-    user_id: int = 1,
+    user_id: int | None = 1,
 ) -> Goal:
     """Create an ACTIVE ONEOFF goal linked to ``note`` (#1811 triage).
 
@@ -641,9 +672,9 @@ def _create_goal_for_note(
     db.commit()
     db.refresh(goal)
     try:
-        obj_dir = get_objectives_dir()
+        obj_dir = get_objectives_dir(user_id)
         if obj_dir:
-            write_goal_file(db, goal, obj_dir)
+            write_goal_file(db, goal, obj_dir, user_id=user_id)
             db.commit()
     except Exception:
         db.rollback()
@@ -686,7 +717,7 @@ def _assign_goal_to_today(db: Session, goal: Goal) -> None:
             logger.warning("Google sync failed for mirror task %s", task.id, exc_info=True)
 
 
-def _delete_goal(db: Session, goal: Goal) -> None:
+def _delete_goal(db: Session, goal: Goal, user_id: int | None = 1) -> None:
     """Delete a goal with the same semantics as ``DELETE /goals/{id}``.
 
     Best-effort vault file removal (#1478), then goal-linked calendar tasks:
@@ -698,7 +729,7 @@ def _delete_goal(db: Session, goal: Goal) -> None:
     from services import task_google_sync
 
     try:
-        delete_goal_file(goal.id)
+        delete_goal_file(goal.id, user_id)
     except Exception:
         logger.exception("Failed to delete goal file")
 
@@ -715,7 +746,7 @@ def _delete_goal(db: Session, goal: Goal) -> None:
     invalidate_cache_groups("planning")
 
 
-def _import_vault_file_as_note(db: Session, resolved: str, rel_path: str) -> Note:
+def _import_vault_file_as_note(db: Session, resolved: str, rel_path: str, user_id: int | None = 1) -> Note:
     """Import a vault file as a note — same provenance as the watcher."""
     try:
         with open(resolved, encoding="utf-8", errors="replace") as f:
@@ -732,8 +763,9 @@ def _import_vault_file_as_note(db: Session, resolved: str, rel_path: str) -> Not
             content=content,
             tags=[],
             source="obsidian",
-            source_path=_canonical_source_path(rel_path),
+            source_path=_canonical_source_path(rel_path, user_id),
             from_vault=True,
+            user_id=user_id or 1,
         )
     except ValueError as exc:
         raise InboxValidationError(str(exc)) from exc
@@ -742,22 +774,22 @@ def _import_vault_file_as_note(db: Session, resolved: str, rel_path: str) -> Not
     return note
 
 
-def _resolve_inbox_file(db: Session, rel_path: str) -> tuple[str, str]:
+def _resolve_inbox_file(db: Session, rel_path: str, user_id: int | None = 1) -> tuple[str, str]:
     """Resolve a triage ``rel_path`` — must live inside the managed inbox.
 
     The managed-folder bound is the file-op safety net for triage (#1811):
     ``kind=file`` can never reach outside the configured inbox folder, and
     ``resolve_confined_source_path`` covers traversal/symlink escapes.
     """
-    folder = get_inbox_folder(db)
+    folder = get_inbox_folder(db, user_id)
     clean = (rel_path or "").strip().replace("\\", "/").lstrip("/")
     if not clean or not clean.startswith(folder + "/"):
         raise InboxValidationError("File must live inside the managed inbox folder")
-    vault = _vault_root()
+    vault = _vault_root(user_id)
     if vault is None:
         raise InboxValidationError("No vault configured")
-    resolved = resolve_confined_source_path(os.path.join(vault, clean))
-    inbox_dir = _confined_dir(vault, folder)
+    resolved = resolve_confined_source_path(os.path.join(vault, clean), user_id=user_id)
+    inbox_dir = _confined_dir(vault, folder, user_id)
     # Confinement covers the vault boundary; the managed-folder bound is the
     # second net — a symlink inside the inbox pointing elsewhere in the vault
     # resolves outside ``inbox_dir`` and is refused like a path outside it.
@@ -778,7 +810,7 @@ def triage_item(
     target_folder: str | None = None,
     context: GoalContext = GoalContext.ANY,
     priority: int = 0,
-    user_id: int = 1,
+    user_id: int | None = 1,
 ) -> dict:
     """Run one triage action on one inbox item (#1811).
 
@@ -792,14 +824,22 @@ def triage_item(
     - ``delete``: note → row + file inside the inbox folder removed; file →
       unlinked; INBOX goal → deleted.
 
-    Anything untouched stays in the inbox for tomorrow.
+    ``user_id`` selects the tenancy root + note scope (#2595): a
+    non-bootstrap user can only reach notes/files inside their own vault
+    and their own ``inbox`` tag.
     """
     if kind == "note":
         note = db.get(Note, ref_id) if ref_id is not None else None
-        if note is None:
+        if note is None or note.user_id != (user_id or 1):
             raise InboxNotFoundError("Note not found")
         return _triage_note(
-            db, note, action, target_folder=target_folder, context=context, priority=priority, user_id=user_id
+            db,
+            note,
+            action,
+            target_folder=target_folder,
+            context=context,
+            priority=priority,
+            user_id=user_id,
         )
     if kind == "goal":
         goal = db.query(Goal).filter(Goal.id == ref_id, Goal.user_id == user_id).first() if ref_id is not None else None
@@ -807,9 +847,9 @@ def triage_item(
             raise InboxNotFoundError("Goal not found")
         if goal.state != GoalState.INBOX:
             raise InboxConflictError("Goal is not in the inbox")
-        return _triage_goal(db, goal, action, context=context, priority=priority)
+        return _triage_goal(db, goal, action, context=context, priority=priority, user_id=user_id)
     if kind == "file":
-        resolved, clean = _resolve_inbox_file(db, rel_path or "")
+        resolved, clean = _resolve_inbox_file(db, rel_path or "", user_id)
         return _triage_file(
             db,
             resolved,
@@ -829,16 +869,17 @@ def _note_move_if_in_inbox(
     target_folder: str | None,
     vault: str | None,
     inbox_dir: str | None,
+    user_id: int | None = 1,
 ) -> str | None:
     """Move the note's file out of the managed inbox folder when it is there."""
     if vault is None or inbox_dir is None or not note.source_path:
         return None
-    resolved = resolve_confined_source_path(note.source_path)
+    resolved = resolve_confined_source_path(note.source_path, user_id=user_id)
     if resolved is None or not _is_inside(resolved, inbox_dir):
         return None
     if not os.path.isfile(resolved):
         return None
-    return _move_vault_file(db, resolved, target_folder, vault, note=note)
+    return _move_vault_file(db, resolved, target_folder, vault, note=note, user_id=user_id)
 
 
 def _triage_note(
@@ -849,30 +890,35 @@ def _triage_note(
     target_folder: str | None,
     context: GoalContext,
     priority: int,
-    user_id: int = 1,
+    user_id: int | None = 1,
 ) -> dict:
-    vault = _vault_root()
-    inbox_dir = resolve_inbox_dir(db)
+    vault = _vault_root(user_id)
+    inbox_dir = resolve_inbox_dir(db, user_id)
 
     if action == "delete":
         # The watcher deletes notes whose file disappears, so remove the file
         # first — both paths converge on the same end state; a file outside
         # the managed inbox folder is user data and stays put.
-        resolved = resolve_confined_source_path(note.source_path) if note.source_path else None
+        resolved = resolve_confined_source_path(note.source_path, user_id=user_id) if note.source_path else None
         if resolved and inbox_dir and _is_inside(resolved, inbox_dir) and os.path.isfile(resolved):
             try:
                 os.unlink(resolved)
             except OSError as exc:
                 raise InboxConflictError("Could not delete the vault file") from exc
-        delete_note_service(db, note.id)
+        delete_note_service(db, note.id, user_id or 1)
         return {"status": "ok", "action": "delete", "kind": "note", "note_id": note.id}
 
     if action in ("task_today", "goal"):
         goal = _create_goal_for_note(
-            db, note, context=context, priority=priority, today=action == "task_today", user_id=user_id
+            db,
+            note,
+            context=context,
+            priority=priority,
+            today=action == "task_today",
+            user_id=user_id,
         )
-        _drop_inbox_tag(db, note)
-        moved_to = _note_move_if_in_inbox(db, note, target_folder, vault, inbox_dir)
+        _drop_inbox_tag(db, note, user_id)
+        moved_to = _note_move_if_in_inbox(db, note, target_folder, vault, inbox_dir, user_id)
         return {
             "status": "ok",
             "action": action,
@@ -883,8 +929,8 @@ def _triage_note(
         }
 
     if action == "keep_note":
-        _drop_inbox_tag(db, note)
-        moved_to = _note_move_if_in_inbox(db, note, target_folder, vault, inbox_dir)
+        _drop_inbox_tag(db, note, user_id)
+        moved_to = _note_move_if_in_inbox(db, note, target_folder, vault, inbox_dir, user_id)
         return {
             "status": "ok",
             "action": "keep_note",
@@ -903,10 +949,11 @@ def _triage_goal(
     *,
     context: GoalContext,
     priority: int,
+    user_id: int | None = 1,
 ) -> dict:
     if action == "delete":
         goal_id = goal.id
-        _delete_goal(db, goal)
+        _delete_goal(db, goal, user_id)
         return {"status": "ok", "action": "delete", "kind": "goal", "goal_id": goal_id}
 
     if action == "keep_note":
@@ -918,8 +965,9 @@ def _triage_goal(
             source="joidy",
             source_path=None,
             sync_goals=False,
+            user_id=user_id or 1,
         )
-        _delete_goal(db, goal)
+        _delete_goal(db, goal, user_id)
         return {
             "status": "ok",
             "action": "keep_note",
@@ -935,9 +983,9 @@ def _triage_goal(
             goal.priority = priority
         db.commit()
         try:
-            obj_dir = get_objectives_dir()
+            obj_dir = get_objectives_dir(user_id)
             if obj_dir:
-                write_goal_file(db, goal, obj_dir)
+                write_goal_file(db, goal, obj_dir, user_id=user_id)
                 db.commit()
         except Exception:
             db.rollback()
@@ -958,9 +1006,9 @@ def _triage_file(
     target_folder: str | None,
     context: GoalContext,
     priority: int,
-    user_id: int = 1,
+    user_id: int | None = 1,
 ) -> dict:
-    vault = _vault_root()
+    vault = _vault_root(user_id)
     if vault is None:
         raise InboxValidationError("No vault configured")
 
@@ -972,8 +1020,8 @@ def _triage_file(
         return {"status": "ok", "action": "delete", "kind": "file", "rel_path": rel_path}
 
     if action == "keep_note":
-        note = _import_vault_file_as_note(db, resolved, rel_path)
-        moved_to = _move_vault_file(db, resolved, target_folder, vault, note=note)
+        note = _import_vault_file_as_note(db, resolved, rel_path, user_id)
+        moved_to = _move_vault_file(db, resolved, target_folder, vault, note=note, user_id=user_id)
         return {
             "status": "ok",
             "action": "keep_note",
@@ -983,11 +1031,16 @@ def _triage_file(
         }
 
     if action in ("task_today", "goal"):
-        note = _import_vault_file_as_note(db, resolved, rel_path)
+        note = _import_vault_file_as_note(db, resolved, rel_path, user_id)
         goal = _create_goal_for_note(
-            db, note, context=context, priority=priority, today=action == "task_today", user_id=user_id
+            db,
+            note,
+            context=context,
+            priority=priority,
+            today=action == "task_today",
+            user_id=user_id,
         )
-        moved_to = _move_vault_file(db, resolved, target_folder, vault, note=note)
+        moved_to = _move_vault_file(db, resolved, target_folder, vault, note=note, user_id=user_id)
         return {
             "status": "ok",
             "action": action,

@@ -146,12 +146,12 @@ def resolve_conflict(
         if not settings.vault_path or not note.source_path:
             return {"status": "error", "message": "Cannot read remote vault file"}
 
-        full_path = resolve_confined_source_path(note.source_path)
+        full_path = resolve_confined_source_path(note.source_path, user_id=user_id)
         if full_path is None:
             return {"status": "error", "message": "Cannot read remote vault file"}
 
         try:
-            with open_confined_vault_file(full_path, "r") as f:
+            with open_confined_vault_file(full_path, "r", user_id=user_id) as f:
                 remote_content = f.read()
         except Exception:
             logger.warning("[sync] keep_remote: cannot read %s", full_path, exc_info=True)

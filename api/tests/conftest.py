@@ -43,6 +43,16 @@ os.environ["JOIDY_ENV_FILE"] = str(_TEST_ENV_FILE)
 # stayed green.
 os.environ["APP_ENV"] = "test"
 
+# INTERNAL_SECRET is injected by the compose `environment:` block (from the
+# developer's real .env) into `docker compose run api` shells — same leak
+# class as APP_ENV above. A real value makes internal service-to-service
+# routers (collaboration, internal agent tools) demand credentials the
+# loopback dev bypass exists to replace (#1277), and every unauthenticated
+# internal-endpoint test 401s locally while CI (no compose env) stays green.
+# Tests that need a configured secret opt in by monkeypatching
+# settings.internal_secret or writing the persisted env file.
+os.environ.pop("INTERNAL_SECRET", None)
+
 # Vault confinement (#1362) resolves source_path against
 # settings.vault_path; webhook/sync tests use ``/vault/...``
 # paths, so the suite needs a configured vault root. In the dev stack

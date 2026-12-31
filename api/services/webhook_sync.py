@@ -126,10 +126,11 @@ def process_webhook_event(
         raise ValueError(f"Unsupported event type: {event}")
 
     # Confinement (#1314): the supplied path becomes a note's source_path —
-    # it must resolve inside the effective vault root, be a ``.md`` file, and
-    # stay clear of hidden dirs (``.obsidian`` …) and hidden directories.
-    normalized = normalize_source_path(path)
-    if normalized is None or resolve_confined_source_path(normalized) is None:
+    # it must resolve inside the *requesting user's* effective vault root
+    # (#2595), be a ``.md`` file, and stay clear of hidden dirs
+    # (``.obsidian`` …) and hidden directories.
+    normalized = normalize_source_path(path, user_id)
+    if normalized is None or resolve_confined_source_path(normalized, user_id=user_id) is None:
         raise ValueError("Invalid path")
     path = normalized
 
