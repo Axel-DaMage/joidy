@@ -2387,7 +2387,43 @@
     "estimatedCost": "예상 비용:",
     "yes": "예",
     "no": "아니요",
-    "statusUnavailable": "상태를 가져오지 못했어요."
+    "statusUnavailable": "상태를 가져오지 못했어요.",
+    "memory": {
+      "title": "에이전트 메모리",
+      "help": "에이전트가 대화 사이에서 기억하는 사실이에요. 아래 모든 내용은 내 인스턴스에만 저장되며 언제든 삭제할 수 있어요.",
+      "loading": "메모리 불러오는 중...",
+      "loadError": "메모리를 불러오지 못했어요.",
+      "enabled": "메모리 활성화됨",
+      "extraction": "채팅에서 메모리 자동 추출",
+      "categories": "카테고리",
+      "kindLabel": "메모리 카테고리",
+      "contentPlaceholder": "예: 간결한 답변을 선호해요",
+      "expiresLabel": "만료일 (선택 사항)",
+      "expiresOn": "{date} 만료",
+      "add": "기억하기",
+      "filterLabel": "카테고리로 필터",
+      "filterAll": "모든 카테고리",
+      "showExpired": "만료된 항목 표시",
+      "empty": "아직 메모리가 없어요.",
+      "expired": "만료됨",
+      "edit": "수정",
+      "forget": "잊기",
+      "forgetAll": "모두 잊기",
+      "forgetAllTitle": "모든 메모리를 잊을까요?",
+      "forgetAllMessage": "저장된 모든 에이전트 메모리가 영구적으로 삭제돼요. 이 작업은 되돌릴 수 없어요.",
+      "export": "내보내기",
+      "kinds": {
+        "fact": "사실",
+        "preference": "선호",
+        "commitment": "약속",
+        "person": "인물"
+      },
+      "sources": {
+        "conversation": "채팅",
+        "note": "노트",
+        "manual": "수동"
+      }
+    }
   },
   "aiDisclosure": {
     "notice": "AI 생성 — 부정확할 수 있어요. 데이터가 설정된 AI 제공자로 전송돼요.",

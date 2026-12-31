@@ -2387,7 +2387,43 @@
     "estimatedCost": "预估成本：",
     "yes": "是",
     "no": "否",
-    "statusUnavailable": "无法获取状态。"
+    "statusUnavailable": "无法获取状态。",
+    "memory": {
+      "title": "智能体记忆",
+      "help": "智能体在对话之间记住的事实。以下所有内容都保存在你的实例上，可随时删除。",
+      "loading": "正在加载记忆…",
+      "loadError": "无法加载记忆。",
+      "enabled": "记忆已启用",
+      "extraction": "自动从聊天中提取记忆",
+      "categories": "类别",
+      "kindLabel": "记忆类别",
+      "contentPlaceholder": "例如：我更喜欢简洁的回答",
+      "expiresLabel": "过期日期（可选）",
+      "expiresOn": "于 {date} 过期",
+      "add": "记住",
+      "filterLabel": "按类别筛选",
+      "filterAll": "所有类别",
+      "showExpired": "显示已过期",
+      "empty": "暂无记忆。",
+      "expired": "已过期",
+      "edit": "编辑",
+      "forget": "遗忘",
+      "forgetAll": "全部遗忘",
+      "forgetAllTitle": "遗忘所有记忆？",
+      "forgetAllMessage": "这将永久删除所有已存储的智能体记忆。此操作不可撤销。",
+      "export": "导出",
+      "kinds": {
+        "fact": "事实",
+        "preference": "偏好",
+        "commitment": "承诺",
+        "person": "人物"
+      },
+      "sources": {
+        "conversation": "聊天",
+        "note": "笔记",
+        "manual": "手动"
+      }
+    }
   },
   "aiDisclosure": {
     "notice": "由 AI 生成 — 可能不准确。数据会发送给所配置的 AI 提供商。",

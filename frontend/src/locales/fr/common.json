@@ -2387,7 +2387,43 @@
     "estimatedCost": "Coût estimé :",
     "yes": "Oui",
     "no": "Non",
-    "statusUnavailable": "Impossible d’obtenir l’état."
+    "statusUnavailable": "Impossible d’obtenir l’état.",
+    "memory": {
+      "title": "Mémoire de l’agent",
+      "help": "Faits dont l’agent se souvient entre les conversations. Tout ce qui suit reste sur votre instance et peut être supprimé à tout moment.",
+      "loading": "Chargement des mémoires…",
+      "loadError": "Impossible de charger les mémoires.",
+      "enabled": "Mémoire activée",
+      "extraction": "Extraire automatiquement les mémoires des discussions",
+      "categories": "Catégories",
+      "kindLabel": "Catégorie de mémoire",
+      "contentPlaceholder": "ex. Je préfère les réponses concises",
+      "expiresLabel": "Expire le (facultatif)",
+      "expiresOn": "expire {date}",
+      "add": "Mémoriser",
+      "filterLabel": "Filtrer par catégorie",
+      "filterAll": "Toutes les catégories",
+      "showExpired": "Afficher les expirées",
+      "empty": "Aucune mémoire pour le moment.",
+      "expired": "expirée",
+      "edit": "Modifier",
+      "forget": "Oublier",
+      "forgetAll": "Tout oublier",
+      "forgetAllTitle": "Oublier toutes les mémoires ?",
+      "forgetAllMessage": "Ceci supprime définitivement toutes les mémoires de l’agent enregistrées. Cette action est irréversible.",
+      "export": "Exporter",
+      "kinds": {
+        "fact": "Fait",
+        "preference": "Préférence",
+        "commitment": "Engagement",
+        "person": "Personne"
+      },
+      "sources": {
+        "conversation": "chat",
+        "note": "note",
+        "manual": "manuel"
+      }
+    }
   },
   "aiDisclosure": {
     "notice": "Généré par IA — peut être inexact. Les données sont envoyées au fournisseur d’IA configuré.",
