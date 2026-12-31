@@ -2387,7 +2387,43 @@
     "estimatedCost": "Costo stimato:",
     "yes": "Sì",
     "no": "No",
-    "statusUnavailable": "Impossibile recuperare lo stato."
+    "statusUnavailable": "Impossibile recuperare lo stato.",
+    "memory": {
+      "title": "Memoria dell'agente",
+      "help": "Fatti che l'agente ricorda tra una conversazione e l'altra. Tutto ciò che segue resta sulla tua istanza e può essere eliminato in qualsiasi momento.",
+      "loading": "Caricamento delle memorie…",
+      "loadError": "Impossibile caricare le memorie.",
+      "enabled": "Memoria attivata",
+      "extraction": "Estrai automaticamente le memorie dalle chat",
+      "categories": "Categorie",
+      "kindLabel": "Categoria della memoria",
+      "contentPlaceholder": "es. Preferisco risposte concise",
+      "expiresLabel": "Scade il (facoltativo)",
+      "expiresOn": "scade {date}",
+      "add": "Ricorda",
+      "filterLabel": "Filtra per categoria",
+      "filterAll": "Tutte le categorie",
+      "showExpired": "Mostra scadute",
+      "empty": "Ancora nessuna memoria.",
+      "expired": "scaduta",
+      "edit": "Modifica",
+      "forget": "Dimentica",
+      "forgetAll": "Dimentica tutto",
+      "forgetAllTitle": "Dimenticare tutte le memorie?",
+      "forgetAllMessage": "Questo elimina definitivamente tutte le memorie dell'agente salvate. L'operazione non può essere annullata.",
+      "export": "Esporta",
+      "kinds": {
+        "fact": "Fatto",
+        "preference": "Preferenza",
+        "commitment": "Impegno",
+        "person": "Persona"
+      },
+      "sources": {
+        "conversation": "chat",
+        "note": "nota",
+        "manual": "manuale"
+      }
+    }
   },
   "aiDisclosure": {
     "notice": "Generato dall'IA — potrebbe essere impreciso. I dati vengono inviati al provider IA configurato.",

@@ -2387,7 +2387,43 @@
     "estimatedCost": "Geschätzte Kosten:",
     "yes": "Ja",
     "no": "Nein",
-    "statusUnavailable": "Status konnte nicht abgerufen werden."
+    "statusUnavailable": "Status konnte nicht abgerufen werden.",
+    "memory": {
+      "title": "Agenten-Gedächtnis",
+      "help": "Fakten, die sich der Agent zwischen Unterhaltungen merkt. Alles unten bleibt auf deiner Instanz und kann jederzeit gelöscht werden.",
+      "loading": "Erinnerungen werden geladen…",
+      "loadError": "Erinnerungen konnten nicht geladen werden.",
+      "enabled": "Gedächtnis aktiviert",
+      "extraction": "Erinnerungen automatisch aus Chats extrahieren",
+      "categories": "Kategorien",
+      "kindLabel": "Erinnerungskategorie",
+      "contentPlaceholder": "z. B. Ich bevorzuge kurze Antworten",
+      "expiresLabel": "Läuft ab am (optional)",
+      "expiresOn": "läuft ab {date}",
+      "add": "Merken",
+      "filterLabel": "Nach Kategorie filtern",
+      "filterAll": "Alle Kategorien",
+      "showExpired": "Abgelaufene anzeigen",
+      "empty": "Noch keine Erinnerungen.",
+      "expired": "abgelaufen",
+      "edit": "Bearbeiten",
+      "forget": "Vergessen",
+      "forgetAll": "Alle vergessen",
+      "forgetAllTitle": "Alle Erinnerungen vergessen?",
+      "forgetAllMessage": "Dies löscht dauerhaft alle gespeicherten Agenten-Erinnerungen. Dies kann nicht rückgängig gemacht werden.",
+      "export": "Exportieren",
+      "kinds": {
+        "fact": "Fakt",
+        "preference": "Präferenz",
+        "commitment": "Verpflichtung",
+        "person": "Person"
+      },
+      "sources": {
+        "conversation": "Chat",
+        "note": "Notiz",
+        "manual": "manuell"
+      }
+    }
   },
   "aiDisclosure": {
     "notice": "KI-generiert — kann ungenau sein. Daten werden an den konfigurierten KI-Anbieter gesendet.",

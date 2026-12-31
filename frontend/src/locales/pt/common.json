@@ -2387,7 +2387,43 @@
     "estimatedCost": "Custo estimado:",
     "yes": "Sim",
     "no": "Não",
-    "statusUnavailable": "Não foi possível obter o estado."
+    "statusUnavailable": "Não foi possível obter o estado.",
+    "memory": {
+      "title": "Memória do agente",
+      "help": "Fatos que o agente lembra entre conversas. Tudo abaixo permanece na sua instância e pode ser excluído a qualquer momento.",
+      "loading": "Carregando memórias…",
+      "loadError": "Não foi possível carregar as memórias.",
+      "enabled": "Memória ativada",
+      "extraction": "Extrair memórias das conversas automaticamente",
+      "categories": "Categorias",
+      "kindLabel": "Categoria da memória",
+      "contentPlaceholder": "ex.: Prefiro respostas concisas",
+      "expiresLabel": "Expira em (opcional)",
+      "expiresOn": "expira {date}",
+      "add": "Lembrar",
+      "filterLabel": "Filtrar por categoria",
+      "filterAll": "Todas as categorias",
+      "showExpired": "Mostrar expiradas",
+      "empty": "Ainda não há memórias.",
+      "expired": "expirada",
+      "edit": "Editar",
+      "forget": "Esquecer",
+      "forgetAll": "Esquecer tudo",
+      "forgetAllTitle": "Esquecer todas as memórias?",
+      "forgetAllMessage": "Isso exclui permanentemente todas as memórias do agente armazenadas. Esta ação não pode ser desfeita.",
+      "export": "Exportar",
+      "kinds": {
+        "fact": "Fato",
+        "preference": "Preferência",
+        "commitment": "Compromisso",
+        "person": "Pessoa"
+      },
+      "sources": {
+        "conversation": "conversa",
+        "note": "nota",
+        "manual": "manual"
+      }
+    }
   },
   "aiDisclosure": {
     "notice": "Gerado por IA — pode ser impreciso. Os dados são enviados ao provedor de IA configurado.",
