@@ -369,8 +369,10 @@ def authorize_collab_connection(
             # not an integer — has no account to enforce against: fail closed
             # instead of silently mapping onto the legacy bootstrap user 1.
             sub = payload.get("sub")
+            if sub is None:
+                return {"allowed": False, "reason": "Missing or invalid authentication token"}
             try:
-                user_pk = int(sub)
+                user_pk = int(str(sub))
             except (TypeError, ValueError):
                 return {"allowed": False, "reason": "Missing or invalid authentication token"}
             denial = _collab_user_denial(db, user_pk)
