@@ -223,6 +223,7 @@ const DEVICE_PREFIXES = ['joidy.'] as const;
 
 const SESSION_STORAGE_LITERALS = new Set([
   'joidy_chat_messages',
+  'joidy_chat_agent_mode',
   'joidy_page_snapshots',
   'joidy_notes_cache',
   'joidy-timers-v1',
