@@ -585,6 +585,8 @@ export interface AgentMemorySettings {
   enabled: boolean;
   extraction_enabled: boolean;
   categories: Record<AgentMemoryKind, boolean>;
+}
+
 /** One audited tool call from an agent run (#2552). */
 export interface AgentToolCallAudit {
   iteration: number;

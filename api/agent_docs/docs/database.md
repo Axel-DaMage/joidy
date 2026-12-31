@@ -46,7 +46,7 @@ Las migraciones se gestionan con **Alembic** (`api/alembic/versions/`). Aplicar 
 
 ## 2. Esquema de Tablas
 
-El esquema activo consta de **45 tablas con modelo ORM** en `api/models/` más **1 tabla gestionada por SQLAlchemy Core** (`api_usage`, escrita por `ai-service`). La antigua tabla huérfana `email_messages` fue eliminada por la migración `p8q9r0s1t2u3` (ver [Sección 2.18](#218-esquema-huérfano--en-desuso)).
+El esquema activo consta de **46 tablas con modelo ORM** en `api/models/` más **1 tabla gestionada por SQLAlchemy Core** (`api_usage`, escrita por `ai-service`). La antigua tabla huérfana `email_messages` fue eliminada por la migración `p8q9r0s1t2u3` (ver [Sección 2.18](#218-esquema-huérfano--en-desuso)).
 
 ### 2.1 Notas y Etiquetas
 
@@ -907,6 +907,29 @@ CREATE INDEX ix_agent_memories_kind ON agent_memories(kind);
 CREATE INDEX ix_agent_memories_user_kind ON agent_memories(user_id, kind);
 CREATE INDEX ix_agent_memories_user_expires ON agent_memories(user_id, expires_at);
 CREATE INDEX ix_agent_memories_user_updated ON agent_memories(user_id, updated_at);
+
+#### agent_actions
+
+Acciones de escritura del agente IA (#2552, migración `z9a0b1c2d3e4`): cada tool de escritura que invoca el loop del agente hace dry-run y persiste una fila aquí — ticket de confirmación y registro de auditoría a la vez. `arguments` se guarda para que `POST /agent-tools/actions/confirm` pueda re-ejecutar tras la aprobación; `args_digest` (SHA-256 truncado) permite auditar sin volcar args crudos a los logs.
+
+```sql
+CREATE TABLE agent_actions (
+    id INTEGER PRIMARY KEY,
+    tool VARCHAR(64) NOT NULL,
+    arguments JSON,
+    args_digest VARCHAR(32),
+    preview JSON,
+    status VARCHAR(16) NOT NULL,
+    auto_confirmed BOOLEAN NOT NULL DEFAULT FALSE,
+    result_summary TEXT,
+    error TEXT,
+    actor VARCHAR(64) NOT NULL,
+    request_id VARCHAR(64),
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    resolved_at DATETIME
+);
+CREATE INDEX ix_agent_actions_status_created ON agent_actions(status, created_at);
+CREATE INDEX ix_agent_actions_tool_digest_pending ON agent_actions(tool, args_digest, status);
 ```
 
 | Campo | Tipo | Descripción |
@@ -922,6 +945,15 @@ CREATE INDEX ix_agent_memories_user_updated ON agent_memories(user_id, updated_a
 | created_at / updated_at | DATETIME | Timestamps UTC |
 
 **Controles de usuario:** master switch, toggle de extracción y toggles por categoría se persisten en `system_config` bajo la clave por usuario `user_settings:{user_id}:agent_memory` (JSON); la clave global legada `user_settings:agent_memory` solo se lee como semilla cuando el usuario aún no tiene fila propia. Las filas expiradas permanecen visibles pero fuera del recall.
+
+| tool | VARCHAR(64) | Nombre del tool de escritura |
+| arguments / args_digest | JSON / VARCHAR(32) | Args guardados para el replay + digest para auditoría/dedup |
+| preview | JSON | Payload del dry-run que renderiza la tarjeta de confirmación |
+| status | VARCHAR(16) | `pending` → `executed` \| `rejected` \| `failed` \| `expired` |
+| auto_confirmed | BOOLEAN | Escritura directa vía allowlist en settings |
+| actor / request_id | VARCHAR(64) | Quién resolvió (`agent`, `user:<id>`) + correlation id de la llamada interna |
+
+**Expiración:** Las filas `pending` caducan a las 24 h (`PENDING_ACTION_TTL` en `api/services/agent_tools.py`) — una preview obsoleta nunca muta estado.
 
 ---
 
@@ -2152,6 +2184,8 @@ erDiagram
 |---------|---------|--------|
 | `achievement.py` | `Achievement` | `achievements` |
 | `agent_memory.py` | `AgentMemory` | `agent_memories` |
+
+| `agent_action.py` | `AgentAction` | `agent_actions` |
 | `calendar_task.py` | `CalendarTask` | `calendar_tasks` |
 | `chat_session.py` | `ChatSession` | `chat_sessions` |
 | `config.py` | `SystemConfig` | `system_config` |
