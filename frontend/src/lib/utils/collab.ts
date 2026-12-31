@@ -112,11 +112,93 @@ function decodeJwtPayload(token: string | null): Record<string, unknown> | null 
   }
 }
 
+/** Max length for self-chosen share-link collaborator names (#2575). */
+export const COLLAB_NAME_MAX_LENGTH = 10;
+
+const SHARE_NAME_KEY_PREFIX = 'joidy-share-name:';
+const SHARE_ID_KEY_PREFIX = 'joidy-share-id:';
+
+/**
+ * Normalize a self-chosen collaborator display name (#2575): strip control
+ * characters, collapse whitespace runs and cap at COLLAB_NAME_MAX_LENGTH.
+ * Returns '' when nothing usable remains.
+ */
+export function sanitizeCollabName(name: string): string {
+  const stripped = Array.from(name)
+    .filter((ch) => {
+      const cp = ch.codePointAt(0) ?? 0;
+      return cp >= 0x20 && !(cp >= 0x7f && cp <= 0x9f);
+    })
+    .join('');
+  return stripped.replace(/\s+/g, ' ').trim().slice(0, COLLAB_NAME_MAX_LENGTH);
+}
+
+/** sessionStorage guarded for SSR and privacy-mode environments. */
+function safeSessionStorage(): Storage | null {
+  try {
+    return typeof sessionStorage !== 'undefined' ? sessionStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Read the display name a visitor stored for a share link (#2575).
+ * Returns '' when none was chosen.
+ */
+export function getStoredShareName(shareToken: string): string {
+  const store = safeSessionStorage();
+  if (!store || !shareToken) return '';
+  return sanitizeCollabName(store.getItem(`${SHARE_NAME_KEY_PREFIX}${shareToken}`) ?? '');
+}
+
+/**
+ * Persist the self-chosen display name for a share link in sessionStorage —
+ * scoped per tab session so it survives reloads without leaking across
+ * links or tabs (#2575). An empty/blank name clears the stored value.
+ * Returns the sanitized name that was stored ('' when cleared).
+ */
+export function storeShareName(shareToken: string, name: string): string {
+  const clean = sanitizeCollabName(name);
+  const store = safeSessionStorage();
+  if (!store || !shareToken) return clean;
+  if (clean) {
+    store.setItem(`${SHARE_NAME_KEY_PREFIX}${shareToken}`, clean);
+  } else {
+    store.removeItem(`${SHARE_NAME_KEY_PREFIX}${shareToken}`);
+  }
+  return clean;
+}
+
+/**
+ * Per-browser collaborator id for a share link, lazily created and kept in
+ * sessionStorage (#2575). Two visitors on the same link get distinct ids —
+ * and thus distinct colors/awareness entries — even if they pick the same
+ * name.
+ */
+function getOrCreateShareClientId(shareToken: string): string {
+  const store = safeSessionStorage();
+  const key = `${SHARE_ID_KEY_PREFIX}${shareToken}`;
+  const existing = store?.getItem(key);
+  if (existing) return existing;
+  const id =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+  try {
+    store?.setItem(key, id);
+  } catch {
+    // Storage blocked — an ephemeral id still works for this session.
+  }
+  return id;
+}
+
 /** Build the local collaborator identity for TipTap CollaborationCaret. */
 export function buildLocalCollabUser(
   jwtToken: string | null,
   shareToken?: string | null,
-  fallbackName?: string
+  fallbackName?: string,
+  displayName?: string
 ): CollabUser {
   const payload = decodeJwtPayload(jwtToken);
   if (payload) {
@@ -125,6 +207,15 @@ export function buildLocalCollabUser(
     return { id, name, color: deterministicUserColor(id), role: 'owner' };
   }
   if (shareToken) {
+    // Self-chosen identity (#2575): an explicit displayName wins, then the
+    // name the visitor picked on this share link (sessionStorage, per tab).
+    // Named collaborators get a per-browser id so two people on the same
+    // link show up as distinct collaborators even with identical names.
+    const chosenName = sanitizeCollabName(displayName ?? '') || getStoredShareName(shareToken);
+    if (chosenName) {
+      const id = `share-${getOrCreateShareClientId(shareToken)}`;
+      return { id, name: chosenName, color: deterministicUserColor(id), role: 'editor' };
+    }
     const id = `share-${shareToken.slice(0, 8)}`;
     const name = fallbackName || 'Guest';
     return { id, name, color: deterministicUserColor(id), role: 'editor' };
