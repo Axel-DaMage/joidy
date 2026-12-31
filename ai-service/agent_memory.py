@@ -28,6 +28,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 from datetime import UTC, datetime
 from typing import Any
 
@@ -146,6 +147,20 @@ def recall_memories(user_id: int, limit: int | None = None) -> list[dict]:
     ]
 
 
+# Prompt-fence neutralization (#1330 model): stored content/labels are
+# interpolated verbatim inside <long_term_memory> and <existing_memories>.
+# The api write path strips tag-like sequences before persisting; this is the
+# render-side belt so rows written before that sanitization — or arriving
+# from any future caller — can never close the fence from the inside.
+_TAG_LIKE = re.compile(r"</?[a-zA-Z_][a-zA-Z0-9_-]*>")
+
+
+def _neutralize_markup(text: str) -> str:
+    """Remove XML-tag-like sequences (``<foo>``, ``</foo>``) so interpolated
+    text can never close the prompt fences it is rendered inside."""
+    return _TAG_LIKE.sub("", text)
+
+
 def memories_context_block(memories: list[dict]) -> str:
     """Render recalled memories as the prompt block, with provenance.
 
@@ -154,10 +169,10 @@ def memories_context_block(memories: list[dict]) -> str:
     """
     lines: list[str] = []
     for mem in memories:
-        line = f"- [{mem['kind']}] {mem['content']}"
+        line = f"- [{mem['kind']}] {_neutralize_markup(mem['content'])}"
         label = mem.get("source_label")
         if label:
-            line += f" (source: {label})"
+            line += f" (source: {_neutralize_markup(label)})"
         elif mem.get("source") == "manual":
             line += " (source: added by user)"
         lines.append(line)
@@ -250,7 +265,7 @@ async def extract_memories(
         f'<turn role="{"user" if t.get("role") == "user" else "assistant"}">\n{t.get("content", "")}\n</turn>'
         for t in turns
     )
-    existing_block = "\n".join(f"- {c}" for c in existing[:_MAX_EXISTING_HINTS]) or "(none)"
+    existing_block = "\n".join(f"- {_neutralize_markup(c)}" for c in existing[:_MAX_EXISTING_HINTS]) or "(none)"
     prompt = (
         f"MODE: {mode}\n\n"
         f"EXISTING MEMORIES (do not repeat):\n<existing_memories>\n{existing_block}\n</existing_memories>\n\n"
@@ -285,10 +300,13 @@ async def extract_memories_endpoint(req: ExtractMemoriesRequest) -> dict[str, An
     try:
         turns = [{"role": t.role, "content": t.content} for t in req.turns]
         candidates = await llm_circuit_breaker.call(extract_memories, client, turns, req.existing, req.mode)
+        # The dedupe-hint block rides inside the same prompt, so its size
+        # counts toward real input tokens — not just the turn transcript.
+        prompt_chars = sum(len(t.content) for t in req.turns) + sum(len(e) for e in req.existing)
         await asyncio.to_thread(
             record_usage,
             "extract-memories",
-            input_tokens=max(1, sum(len(t.content) for t in req.turns) // 4),
+            input_tokens=max(1, prompt_chars // 4),
         )
         return {"status": "success", "memories": candidates, "provider": client.provider_name}
     except CircuitBreakerError:

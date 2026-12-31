@@ -438,6 +438,11 @@ def _sse(event: str, data: dict) -> str:
 # detached task so a slow provider never delays the chat response.
 _MEMORY_EXTRACT_TIMEOUT = 45.0
 
+# Skip extraction for trivially-short user turns: acknowledgments and
+# one-word replies ("ok", "gracias", "sí") carry no durable facts and are
+# not worth a detached LLM call on every chat turn.
+_MIN_EXTRACTION_USER_WORDS = 3
+
 # Strong refs for fire-and-forget tasks — without a set the GC can collect
 # (and cancel) the task before it finishes.
 _memory_extraction_tasks: set[asyncio.Task[None]] = set()
@@ -497,7 +502,7 @@ async def _run_memory_extraction(user_id: int, session_id: int, user_text: str, 
 
 def schedule_memory_extraction(user_id: int, session_id: int, user_text: str, assistant_text: str) -> None:
     """Fire-and-forget the extraction task; safe to call from any chat path."""
-    if not user_text.strip() or not assistant_text.strip():
+    if len(user_text.split()) < _MIN_EXTRACTION_USER_WORDS or not assistant_text.strip():
         return
     try:
         task = asyncio.create_task(_run_memory_extraction(user_id, session_id, user_text, assistant_text))

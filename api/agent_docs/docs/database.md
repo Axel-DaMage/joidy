@@ -887,7 +887,7 @@ CREATE INDEX ix_chat_sessions_user_updated ON chat_sessions(user_id, updated_at)
 
 #### agent_memories
 
-Memoria de largo plazo del agente IA, tipada y con alcance por usuario (#2551, migración `z0a1b2c3d4e5`). A diferencia de `note_embeddings` — que es un índice de recuperación semántica sobre el contenido bruto de notas — aquí se guardan **hechos destilados sobre el usuario** (fact, preference, commitment, person), extraídos de las conversaciones o destilados de una nota solo de forma opt-in (`POST /ai/memories/distill`). Cada fila es inspeccionable, editable y eliminable por el usuario; el contenido pasa por redacción de secretos y deduplicación antes de persistir.
+Memoria de largo plazo del agente IA, tipada y con alcance por usuario (#2551, migración `z0a1b2c3d4e5`). A diferencia de `note_embeddings` — que es un índice de recuperación semántica sobre el contenido bruto de notas — aquí se guardan **hechos destilados sobre el usuario** (fact, preference, commitment, person), extraídos de las conversaciones o destilados de una nota solo de forma opt-in (`POST /ai/memories/distill`). Cada fila es inspeccionable, editable y eliminable por el usuario; el contenido pasa por redacción de secretos y deduplicación antes de persistir. Además, el contenido y `source_label` se limpian de secuencias tipo tag XML (`</...>`) para que una memoria nunca pueda cerrar el fence `<long_term_memory>` del prompt (defensa #1330; el ai-service re-limpia al renderizar como segunda capa). Al superarse el cupo por usuario se expulsan primero las memorias extraídas (conversation/note); las `manual` solo se evictan cuando no queda otra cosa.
 
 ```sql
 CREATE TABLE agent_memories (

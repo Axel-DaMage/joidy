@@ -55,7 +55,8 @@ def upgrade() -> None:
         sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index("ix_agent_memories_id", "agent_memories", ["id"])
+    # No ix_agent_memories_id: a standalone index on the PK duplicates the
+    # primary-key index every backend already maintains.
     op.create_index("ix_agent_memories_user_id", "agent_memories", ["user_id"])
     op.create_index("ix_agent_memories_kind", "agent_memories", ["kind"])
     op.create_index("ix_agent_memories_user_kind", "agent_memories", ["user_id", "kind"])
@@ -69,7 +70,6 @@ def downgrade() -> None:
     op.drop_index("ix_agent_memories_user_kind", table_name="agent_memories")
     op.drop_index("ix_agent_memories_kind", table_name="agent_memories")
     op.drop_index("ix_agent_memories_user_id", table_name="agent_memories")
-    op.drop_index("ix_agent_memories_id", table_name="agent_memories")
     op.drop_table("agent_memories")
     sa.Enum(name="agentmemorykind").drop(op.get_bind(), checkfirst=True)
     sa.Enum(name="agentmemorysource").drop(op.get_bind(), checkfirst=True)

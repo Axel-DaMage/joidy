@@ -55,7 +55,10 @@ MAX_CANDIDATES_PER_BATCH = 10
 # evicted on insert so extraction cannot grow the table without limit.
 MAX_MEMORIES_PER_USER = 500
 # How many existing contents are fed back to the extractor as a dedupe hint.
-EXISTING_DEDUPE_HINT_LIMIT = 100
+# Kept at the recall-limit scale (ai-service ``agent_memory_recall_limit``
+# defaults to 20): the hint block rides inside every extraction request, so
+# a bigger list directly multiplies per-turn LLM input cost.
+EXISTING_DEDUPE_HINT_LIMIT = 20
 
 DEFAULT_SETTINGS: dict[str, Any] = {
     "enabled": True,
@@ -90,6 +93,38 @@ def redact_text(text: str) -> str:
     for pattern in _REDACTION_PATTERNS:
         redacted = pattern.sub(_REDACTED, redacted)
     return redacted.strip()
+
+
+# ── Prompt-fence neutralization ─────────────────────────────────────────────
+# Stored memory content/labels are interpolated verbatim inside the
+# <long_term_memory> block of the chat system prompt and inside
+# <existing_memories> for the extractor (ai-service/agent_memory.py). A
+# stored "</long_term_memory>" would close the untrusted-data fence and let
+# injected text reach the model as instructions (#1330 mitigation model).
+# Write path (here): strip tag-like sequences so nothing can ever persist a
+# fence delimiter — stripping beats escaping because memories are one-line
+# facts where literal markup carries no meaning. Render path: ai-service
+# re-strips at interpolation time for rows written before this existed.
+_TAG_LIKE = re.compile(r"</?[a-zA-Z_][a-zA-Z0-9_-]*>")
+
+
+def _neutralize_markup(text: str) -> str:
+    """Remove XML-tag-like sequences (``<foo>``, ``</foo>``) so stored text
+    can never close the prompt fences it is rendered inside."""
+    return _TAG_LIKE.sub("", text)
+
+
+def _clean_content(text: str) -> str:
+    """Trim + fence-neutralize + secret-redact — the single funnel every
+    stored memory body goes through."""
+    return redact_text(_neutralize_markup(_trim_content(text)))
+
+
+def _clean_label(label: str | None) -> str | None:
+    """Source labels render inside the same fences — same neutralization."""
+    if not label:
+        return None
+    return _neutralize_markup(label).strip()[:MAX_SOURCE_LABEL_CHARS] or None
 
 
 def _normalize_content(text: str) -> str:
@@ -163,6 +198,27 @@ def is_expired(memory: AgentMemory) -> bool:
     return memory.expires_at is not None and memory.expires_at <= datetime.now(UTC).replace(tzinfo=None)
 
 
+def _naive_utc(value: datetime | None) -> datetime | None:
+    """Normalize to the naive-UTC form the ``DateTime`` columns store —
+    tz-aware input (e.g. pydantic-parsed ``...+00:00``/``Z``) is converted,
+    naive input is assumed already UTC. Same convention ``_parse_expiry``
+    uses for extractor-provided expiry."""
+    if value is not None and value.tzinfo is not None:
+        return value.astimezone(UTC).replace(tzinfo=None)
+    return value
+
+
+def _iso_utc(value: datetime | None) -> str | None:
+    """Serialize a naive-UTC ``DateTime`` as ISO 8601 with an explicit ``Z``
+    so clients parse the right instant (JS ``new Date()`` reads naive ISO as
+    *local* time, which would shift the timestamp by the browser's offset)."""
+    if value is None:
+        return None
+    if value.tzinfo is not None:
+        value = value.astimezone(UTC).replace(tzinfo=None)
+    return value.isoformat() + "Z"
+
+
 def serialize(memory: AgentMemory) -> dict[str, Any]:
     return {
         "id": memory.id,
@@ -171,10 +227,10 @@ def serialize(memory: AgentMemory) -> dict[str, Any]:
         "source": memory.source.value if isinstance(memory.source, AgentMemorySource) else memory.source,
         "source_ref": memory.source_ref,
         "source_label": memory.source_label,
-        "expires_at": memory.expires_at.isoformat() if memory.expires_at else None,
+        "expires_at": _iso_utc(memory.expires_at),
         "expired": is_expired(memory),
-        "created_at": memory.created_at.isoformat() if memory.created_at else None,
-        "updated_at": memory.updated_at.isoformat() if memory.updated_at else None,
+        "created_at": _iso_utc(memory.created_at),
+        "updated_at": _iso_utc(memory.updated_at),
     }
 
 
@@ -194,20 +250,35 @@ def _find_duplicate(db: Session, user_id: int, normalized: str) -> AgentMemory |
     return None
 
 
+def _evict_oldest(db: Session, user_id: int, count: int, *, protect_manual: bool = False) -> int:
+    """Delete up to ``count`` oldest memories for ``user_id``.
+
+    ``protect_manual=True`` skips ``source='manual'`` rows; returns how many
+    rows were actually removed (may be less than ``count``).
+    """
+    query = db.query(AgentMemory.id).filter(AgentMemory.user_id == user_id)
+    if protect_manual:
+        query = query.filter(AgentMemory.source != AgentMemorySource.MANUAL)
+    oldest_ids = query.order_by(AgentMemory.updated_at.asc(), AgentMemory.id.asc()).limit(count).all()
+    for (mid,) in oldest_ids:
+        db.query(AgentMemory).filter(AgentMemory.id == mid).delete(synchronize_session=False)
+    return len(oldest_ids)
+
+
 def _enforce_cap(db: Session, user_id: int, incoming: int) -> None:
-    """Evict the oldest memories so ``count + incoming <= MAX_MEMORIES_PER_USER``."""
+    """Evict the oldest memories so ``count + incoming <= MAX_MEMORIES_PER_USER``.
+
+    ``source='manual'`` rows are evicted last: a fact the user typed by hand
+    outranks anything conversation/note extraction stored, so extraction can
+    never silently push out a deliberately-kept memory. Manual rows are only
+    evicted once nothing else remains (i.e. the user alone is over the cap).
+    """
     overflow = db.query(AgentMemory).filter(AgentMemory.user_id == user_id).count() + incoming - MAX_MEMORIES_PER_USER
     if overflow <= 0:
         return
-    oldest_ids = (
-        db.query(AgentMemory.id)
-        .filter(AgentMemory.user_id == user_id)
-        .order_by(AgentMemory.updated_at.asc(), AgentMemory.id.asc())
-        .limit(overflow)
-        .all()
-    )
-    for (mid,) in oldest_ids:
-        db.query(AgentMemory).filter(AgentMemory.id == mid).delete(synchronize_session=False)
+    removed = _evict_oldest(db, user_id, overflow, protect_manual=True)
+    if removed < overflow:
+        _evict_oldest(db, user_id, overflow - removed)
 
 
 def create_memory(
@@ -223,7 +294,7 @@ def create_memory(
 ) -> AgentMemory | None:
     """Persist one memory. Returns ``None`` when redaction left nothing worth
     storing or an identical memory already exists (dedupe)."""
-    redacted = redact_text(_trim_content(content))
+    redacted = _clean_content(content)
     if not redacted:
         return None
     if _find_duplicate(db, user_id, _normalize_content(redacted)) is not None:
@@ -235,8 +306,8 @@ def create_memory(
         content=redacted,
         source=AgentMemorySource(source),
         source_ref=source_ref,
-        source_label=(source_label or "")[:MAX_SOURCE_LABEL_CHARS] or None,
-        expires_at=expires_at,
+        source_label=_clean_label(source_label),
+        expires_at=_naive_utc(expires_at),
     )
     db.add(memory)
     db.flush()
@@ -254,13 +325,13 @@ def update_memory(
     """Patch a memory. ``expires_at=_UNSET`` (default) leaves the field
     untouched; pass ``None`` explicitly to clear the expiry."""
     if content is not None:
-        redacted = redact_text(_trim_content(content))
+        redacted = _clean_content(content)
         if redacted:
             memory.content = redacted
     if kind is not None:
         memory.kind = AgentMemoryKind(kind)
     if expires_at is not _UNSET:
-        memory.expires_at = expires_at  # type: ignore[assignment]
+        memory.expires_at = _naive_utc(expires_at)  # type: ignore[arg-type]
     db.flush()
     return memory
 

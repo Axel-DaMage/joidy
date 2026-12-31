@@ -200,7 +200,15 @@ async def distill_note(
     """
     if not await ai_module_available():
         return {"status": "disabled", "created": 0, "memories": []}
-    note = db.get(Note, req.note_id)
+    # Scope to the caller's notes: Note gets real ``user_id`` scoping with
+    # #2554 — filter only when the column exists so the endpoint is correct
+    # on both sides of that migration and can never leak another user's
+    # note body to the extractor.
+    note_query = db.query(Note).filter(Note.id == req.note_id)
+    note_user_id = getattr(Note, "user_id", None)
+    if note_user_id is not None:
+        note_query = note_query.filter(note_user_id == user_id)
+    note = note_query.first()
     if note is None:
         raise HTTPException(status_code=404, detail="Note not found")
 

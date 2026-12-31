@@ -59,7 +59,10 @@ class AgentMemory(Base):
 
     __tablename__ = "agent_memories"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    # No index=True on the PK: a standalone index would duplicate the
+    # primary-key index every backend already maintains (mirrors the
+    # z0a1b2c3d4e5 migration, which does not create ix_agent_memories_id).
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(Integer, nullable=False, default=1, index=True)
     kind: Mapped[AgentMemoryKind] = mapped_column(
         Enum(AgentMemoryKind, values_callable=_enum_values), nullable=False, index=True
