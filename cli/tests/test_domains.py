@@ -95,6 +95,64 @@ def test_ai_commands(invoke, api):
     assert output_json(invoke("ai", "usage"))["tokens"] == 120
 
 
+def test_ai_memory_commands(invoke, api):
+    """``joidy ai memory`` — the #2551 memory-management surface."""
+    posted: list[dict] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        path = req.url.path
+        if path == "/ai/memories" and req.method == "GET":
+            return httpx.Response(
+                200,
+                json={
+                    "memories": [{"id": 1, "kind": "fact", "content": "Lives in Madrid"}],
+                    "settings": {"enabled": True, "extraction_enabled": True, "categories": {"fact": True}},
+                },
+            )
+        if path == "/ai/memories" and req.method == "POST":
+            posted.append(json.loads(req.content))
+            return httpx.Response(201, json={"id": 2, "kind": posted[-1]["kind"], "content": posted[-1]["content"]})
+        if path == "/ai/memories/1" and req.method == "PATCH":
+            posted.append(json.loads(req.content))
+            return httpx.Response(200, json={"id": 1, "content": posted[-1].get("content")})
+        if path == "/ai/memories/1" and req.method == "DELETE":
+            return httpx.Response(200, json={"status": "deleted", "id": 1})
+        if path == "/ai/memories" and req.method == "DELETE":
+            return httpx.Response(200, json={"status": "deleted", "deleted": 3})
+        if path == "/ai/memories/export":
+            return httpx.Response(200, json={"memories": [], "exported_at": "t"})
+        if path == "/ai/memories/settings" and req.method == "PUT":
+            posted.append(json.loads(req.content))
+            return httpx.Response(200, json={"settings": {"enabled": False}})
+        if path == "/ai/memories/distill":
+            return httpx.Response(200, json={"status": "success", "created": 1})
+        return httpx.Response(404)
+
+    api.respond["fn"] = handler
+    assert output_json(invoke("ai", "memory", "ls"))["memories"][0]["content"] == "Lives in Madrid"
+    assert output_json(invoke("ai", "memory", "ls", "--kind", "fact"))["memories"][0]["id"] == 1
+    assert invoke("ai", "memory", "ls", "--kind", "bogus").exit_code == 2
+    assert output_json(invoke("ai", "memory", "add", "--kind", "preference", "-c", "prefers tea"))["id"] == 2
+    assert posted[-1] == {"kind": "preference", "content": "prefers tea"}
+    assert output_json(invoke("ai", "memory", "edit", "1", "-c", "updated"))["content"] == "updated"
+    assert invoke("ai", "memory", "edit", "1").exit_code == 2
+    assert invoke("ai", "memory", "rm", "1").exit_code == 2
+    assert output_json(invoke("ai", "memory", "rm", "1", "--yes"))["status"] == "deleted"
+    assert invoke("ai", "memory", "clear").exit_code == 2
+    assert output_json(invoke("ai", "memory", "clear", "--yes"))["deleted"] == 3
+    assert output_json(invoke("ai", "memory", "export"))["exported_at"] == "t"
+    # settings: read-only default, PATCH on flags
+    assert output_json(invoke("ai", "memory", "settings"))["settings"]["enabled"] is True
+    assert (
+        output_json(invoke("ai", "memory", "settings", "--disable", "--disable-category", "person"))["settings"][
+            "enabled"
+        ]
+        is False
+    )
+    assert posted[-1] == {"enabled": False, "categories": {"person": False}}
+    assert output_json(invoke("ai", "memory", "distill", "--note-id", "7"))["created"] == 1
+
+
 def test_config_and_user_settings_commands(invoke, api):
     def handler(req: httpx.Request) -> httpx.Response:
         if req.url.path == "/config" and req.method == "GET":

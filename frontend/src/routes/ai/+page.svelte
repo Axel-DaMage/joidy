@@ -64,6 +64,29 @@
     if (!DeadLetterQueue && !dlqLoadError) loadDeadLetterQueue();
   });
 
+  // Lazy-load AgentMemoryPanel (#2551) — rendered inside a collapsed
+  // <details>, but the chunk is prefetched so opening it is instant.
+  let AgentMemoryPanel = $state<typeof import('$lib/components/AgentMemoryPanel.svelte').default | null>(
+    null
+  );
+  let memoryLoadError = $state(false);
+  let memoryLoading = $state(false);
+  function loadMemoryPanel() {
+    if (AgentMemoryPanel || memoryLoading) return;
+    memoryLoading = true;
+    memoryLoadError = false;
+    import('$lib/components/AgentMemoryPanel.svelte')
+      .then((m) => (AgentMemoryPanel = m.default))
+      .catch((err) => {
+        logger.error('[ai] AgentMemoryPanel chunk failed:', err);
+        memoryLoadError = true;
+      })
+      .finally(() => (memoryLoading = false));
+  }
+  $effect(() => {
+    if (!AgentMemoryPanel && !memoryLoadError) loadMemoryPanel();
+  });
+
   onMount(async () => {
     try {
       usage = await api.ai.usage();
@@ -118,6 +141,18 @@
       </div>
     {/if}
   </div>
+
+  <details class="dev-section">
+    <summary>{$t('ai.memory.title')}</summary>
+    {#if AgentMemoryPanel}
+      <AgentMemoryPanel />
+    {:else if memoryLoadError}
+      <p class="muted">
+        {$t('common.loadFailed')}
+        <button class="btn btn-ghost" onclick={loadMemoryPanel}>{$t('common.retry')}</button>
+      </p>
+    {/if}
+  </details>
 
   <details class="dev-section">
     <summary>{$t('ai.devSection')}</summary>

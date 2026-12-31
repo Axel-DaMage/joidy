@@ -205,6 +205,7 @@ La API registra **41 módulos de routers** (34 en `api/routers/` + 7 en `api/rou
 | `shortlist` | `/ritual` | `get_current_user` | Shortlist diaria bajo el prefijo `/ritual` |
 | `focus` | `/focus` | `get_current_user` | Sesiones y reglas de Modo Focus v2 |
 | `ai` | `/ai` | `get_current_user` | Proxy autenticado hacia `ai-service` (chat, RAG, clasificación) |
+| `agent_memories` | `/ai/memories` | `get_current_user` | CRUD y controles de privacidad de la memoria del agente (listar, crear, editar, olvidar, exportar, toggles por categoría, destilación opt-in desde notas) (#2551) |
 | `analytics` | `/analytics` | `get_current_user` | Analíticas agregadas |
 | `stats` | `/stats` | `get_current_user` | Estadísticas generales |
 | `metrics` | `/metrics` | `get_current_user` | Métricas Prometheus de la API |
@@ -242,8 +243,8 @@ api/
 │   ├── rate_limit.py
 │   ├── request_id.py
 │   └── security_headers.py
-├── routers/                     # 34 routers + 7 de integraciones
-│   ├── achievements.py, agent_docs.py, ai.py, analytics.py, auth.py, calendar_tasks.py,
+├── routers/                     # 35 routers + 7 de integraciones
+│   ├── achievements.py, agent_docs.py, agent_memories.py, ai.py, analytics.py, auth.py, calendar_tasks.py,
 │   ├── collaboration.py, config.py, export.py, focus.py, folders.py,
 │   ├── gamification.py, goals.py, internal_tools.py,
 │   ├── inbox.py, metrics.py, mood.py, notes.py, vault_webhook.py,
@@ -258,14 +259,14 @@ api/
 │       ├── health.py
 │       ├── spotify.py
 │       └── strava.py
-├── services/                    # 58 módulos de lógica de negocio + email_providers/
+├── services/                    # 59 módulos de lógica de negocio + email_providers/
 │   ├── agent_tools.py, auth_service.py, gamification_engine.py, xp_curve.py, goal_service.py,
 │   ├── note_service.py, personal_streak_service.py, ritual_service.py,
 │   ├── focus_service.py, tag_graph.py, skill_tree.py, embedding_service.py,
 │   ├── embedding_retry.py, response_cache.py, joidy_vault_writer.py,
 │   ├── sync_service.py, sanitizer.py, http_client.py, ...
 │   └── email_providers/         # base.py, gmail.py
-├── models/                      # 27 módulos SQLAlchemy ORM (43 tablas)
+├── models/                      # 28 módulos SQLAlchemy ORM (44 tablas)
 ├── alembic/
 │   ├── env.py
 │   └── versions/                # Migraciones de esquema (make migrate)

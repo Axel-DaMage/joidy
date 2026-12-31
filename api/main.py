@@ -21,6 +21,7 @@ from middleware.security_headers import SecurityHeadersMiddleware
 from routers import (
     achievements,
     agent_docs,
+    agent_memories,
     ai,
     analytics,
     auth,
@@ -600,6 +601,7 @@ app.include_router(spotify.router)
 app.include_router(vault.router, dependencies=[Depends(get_current_user_or_internal)])
 app.include_router(folders.router, dependencies=[Depends(get_current_user)])
 app.include_router(ai.router, dependencies=[Depends(get_current_user)])
+app.include_router(agent_memories.router, dependencies=[Depends(get_current_user)])
 app.include_router(planning.router, dependencies=[Depends(get_current_user)])
 app.include_router(ritual.router, dependencies=[Depends(get_current_user)])
 app.include_router(focus.router, dependencies=[Depends(get_current_user)])

@@ -73,7 +73,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 <!-- BEGIN GENERATED ENDPOINTS (api/scripts/gen_api_reference.py) -->
 <!-- Do not edit by hand: run `make api-docs` to regenerate. -->
 
-307 operations in 40 groups (grouped by OpenAPI tag; integrations by provider).
+315 operations in 41 groups (grouped by OpenAPI tag; integrations by provider).
 
 ### core
 
@@ -120,6 +120,19 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | GET | `/ai/chat/history` | JWT | Return the user's most recent chat session so the UI can restore the conversation across reloads (#1131 AC2). | — | — | — |
 | DELETE | `/ai/chat/history` | JWT | Delete all of the user's chat sessions (the UI "clear conversation" action). | — | — | — |
 | POST | `/ai/plan-suggest` | JWT | AI planning suggestions (#1237): slot open tasks around busy blocks. | — | `PlanSuggestRequest` | — |
+
+### ai-memories
+
+| Method | Path | Auth | Summary | Query | Body | Response |
+|--------|------|------|---------|-------|------|----------|
+| GET | `/ai/memories` | JWT | List the caller's memories (active by default) + control settings. | `kind`, `include_expired` | — | — |
+| POST | `/ai/memories` | JWT | Create a memory manually (source `manual`). Content is redacted for secret shapes before persisting. | — | `MemoryCreateIn` | (201) |
+| DELETE | `/ai/memories` | JWT | Forget every memory, optionally only one category. | `kind` | — | — |
+| GET | `/ai/memories/export` | JWT | Full export — every memory including expired ones, plus settings. | — | — | — |
+| PATCH | `/ai/memories/{memory_id}` | JWT | Edit a memory's content, kind or expiry. | — | `MemoryUpdateIn` | — |
+| DELETE | `/ai/memories/{memory_id}` | JWT | Forget a single memory. | — | — | — |
+| PUT | `/ai/memories/settings` | JWT | Update the master switch, extraction flag and per-category toggles. | — | `MemorySettingsIn` | — |
+| POST | `/ai/memories/distill` | JWT | Opt-in distillation of a note's content into typed memories (#2551). | — | `MemoryDistillIn` | — |
 
 ### analytics
 
