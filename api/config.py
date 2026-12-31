@@ -23,8 +23,11 @@ class Settings(BaseSettings):
     # on `== "production"`, so an unconstrained value (APP_ENV=prod, a typo)
     # would silently enable wildcard CORS, /docs+/openapi.json, /debug and the
     # loopback auth bypass. Unknown values must fail settings validation at
-    # startup instead.
-    app_env: Literal["development", "production", "test"] = "development"
+    # startup instead. "desktop" (#2315) is the bundled Tauri runtime env:
+    # production-hardened fallbacks (no wildcard CORS, no /docs, no /debug,
+    # fail-closed internal auth) but the loopback user-auth bypass stays —
+    # the single-user bundle runs without AUTH_PASSWORD by design.
+    app_env: Literal["development", "production", "test", "desktop"] = "development"
     cors_allowed_origins: str = (
         ""  # Comma-separated origins for production (e.g. "https://joidy.app,https://www.joidy.app")
     )
