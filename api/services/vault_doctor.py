@@ -26,7 +26,7 @@ from config import settings
 from repositories import ConfigRepository
 from services.inbox_service import (
     DEFAULT_INBOX_FOLDER,
-    INBOX_FOLDER_CONFIG_KEY,
+    _inbox_config_key,
     get_inbox_folder,
 )
 from services.joidy_vault_writer import (
@@ -38,7 +38,7 @@ from services.joidy_vault_writer import (
     get_vault_path,
     validate_managed_folder,
 )
-from services.vault_paths import resolve_confined_source_path
+from services.vault_paths import get_effective_vault_path, resolve_confined_source_path
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -64,7 +64,7 @@ def _issue(issues: list[dict], code: str, detail: str, path: str | None = None) 
     issues.append({"severity": STATUS_WARN, "code": code, "path": path, "detail": detail})
 
 
-def _folder_entries(db: Session, vault_root: str | None) -> list[dict[str, Any]]:
+def _folder_entries(db: Session, vault_root: str | None, user_id: int | None = 1) -> list[dict[str, Any]]:
     """Resolve each configured managed folder and flag invalid settings.
 
     ``configured`` is the raw stored value (``None`` = unset → the default
@@ -80,13 +80,14 @@ def _folder_entries(db: Session, vault_root: str | None) -> list[dict[str, Any]]
 
     folders: list[tuple[str, str, str | None, str, bool]] = []
 
-    inbox_raw = ConfigRepository(db).get(INBOX_FOLDER_CONFIG_KEY)
-    inbox_resolved = get_inbox_folder(db)
+    inbox_key = _inbox_config_key(user_id)
+    inbox_raw = ConfigRepository(db).get(inbox_key)
+    inbox_resolved = get_inbox_folder(db, user_id)
     inbox_clean = (inbox_raw or "").strip() or DEFAULT_INBOX_FOLDER
     folders.append(
         (
             "inbox",
-            f"system_config:{INBOX_FOLDER_CONFIG_KEY}",
+            f"system_config:{inbox_key}",
             inbox_raw or None,
             inbox_resolved,
             inbox_resolved == inbox_clean,
@@ -104,7 +105,9 @@ def _folder_entries(db: Session, vault_root: str | None) -> list[dict[str, Any]]
     for name, setting, configured, resolved, valid in folders:
         exists = False
         if vault_root is not None:
-            resolved_abs = resolve_confined_source_path(os.path.join(vault_root, resolved), require_markdown=False)
+            resolved_abs = resolve_confined_source_path(
+                os.path.join(vault_root, resolved), require_markdown=False, user_id=user_id
+            )
             exists = resolved_abs is not None and os.path.isdir(resolved_abs)
         entries.append(
             {
@@ -253,17 +256,19 @@ def _scan_vault_files(vault_root: str, managed_dirs: list[str]) -> tuple[dict[st
     return counts, issues, issue_count
 
 
-def run_vault_doctor(db: Session) -> dict[str, Any]:
+def run_vault_doctor(db: Session, user_id: int | None = 1) -> dict[str, Any]:
     """Validate the configured vault against the format spec (#2496).
 
     ``status`` is ``no_vault`` when no vault is configured or the path is
     not a directory, ``warn`` when any issue is found, else ``ok``.
+    ``user_id`` selects the tenancy root — each user validates their own
+    ``.users/{id}`` subtree (#2595).
     """
-    vault = get_vault_path()
+    vault = get_vault_path(user_id)
     vault_root = str(vault.resolve()) if vault is not None and vault.is_dir() else None
 
     issues: list[dict] = []
-    folders = _folder_entries(db, vault_root)
+    folders = _folder_entries(db, vault_root, user_id)
 
     for entry in folders:
         if not entry["valid"]:
@@ -307,7 +312,7 @@ def run_vault_doctor(db: Session) -> dict[str, Any]:
     status = STATUS_NO_VAULT if vault_root is None else (STATUS_WARN if issue_count else STATUS_OK)
     return {
         "status": status,
-        "vault_path": settings.vault_path or None,
+        "vault_path": get_effective_vault_path(user_id) or None,
         "folders": folders,
         "files": files,
         "issues": issues,

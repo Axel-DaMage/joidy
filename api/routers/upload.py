@@ -237,12 +237,12 @@ def _attachments_rel_dir() -> str:
     return validate_managed_folder(settings.vault_attachments_folder, DEFAULT_ATTACHMENTS_DIR)
 
 
-def _confined_vault_path(rel_path: str) -> str | None:
+def _confined_vault_path(rel_path: str, user_id: int | None = 1) -> str | None:
     """Resolve a vault-relative path through the canonical confinement stack."""
-    vault = get_effective_vault_path()
+    vault = get_effective_vault_path(user_id)
     if not vault:
         return None
-    return resolve_confined_source_path(os.path.join(vault, rel_path), require_markdown=False)
+    return resolve_confined_source_path(os.path.join(vault, rel_path), require_markdown=False, user_id=user_id)
 
 
 def _vault_ref(rel_path: str) -> str:
@@ -250,7 +250,7 @@ def _vault_ref(rel_path: str) -> str:
     return "/".join(quote(part) for part in rel_path.split("/"))
 
 
-def _write_vault_attachment(content: bytes, content_type: str, safe_name: str) -> dict:
+def _write_vault_attachment(content: bytes, content_type: str, safe_name: str, user_id: int | None = 1) -> dict:
     """Persist an upload inside the vault attachments dir (#2495).
 
     The destination is confined twice, like every other vault write:
@@ -261,18 +261,18 @@ def _write_vault_attachment(content: bytes, content_type: str, safe_name: str) -
     redirect the write outside the vault (#2148). ``create_parents``
     materializes the attachments dir on first use.
     """
-    if not get_effective_vault_path():
+    if not get_effective_vault_path(user_id):
         raise HTTPException(status_code=503, detail="vault storage unavailable")
 
     rel_dir = _attachments_rel_dir()
     unique_name = f"{uuid.uuid4().hex[:8]}_{safe_name}"
     rel_path = f"{rel_dir}/{unique_name}"
-    resolved = _confined_vault_path(rel_path)
+    resolved = _confined_vault_path(rel_path, user_id)
     if resolved is None:
         raise HTTPException(status_code=400, detail="Invalid vault attachment path")
 
     try:
-        with open_confined_vault_file(resolved, "wb", create_parents=True) as f:
+        with open_confined_vault_file(resolved, "wb", create_parents=True, user_id=user_id) as f:
             f.write(content)
     except PermissionError as exc:
         logger.warning("[upload] refused vault attachment %s: %s", rel_path, exc)
@@ -299,11 +299,17 @@ def _write_vault_attachment(content: bytes, content_type: str, safe_name: str) -
     }
 
 
-async def _save_upload(file: UploadFile, max_bytes: int, allowed: set[str], target: str = "uploads") -> dict:
+async def _save_upload(
+    file: UploadFile,
+    max_bytes: int,
+    allowed: set[str],
+    target: str = "uploads",
+    user_id: int | None = 1,
+) -> dict:
     content, content_type, safe_name = await _read_and_validate_upload(file, max_bytes, allowed)
 
     if target == "vault":
-        return await asyncio.to_thread(_write_vault_attachment, content, content_type, safe_name)
+        return await asyncio.to_thread(_write_vault_attachment, content, content_type, safe_name, user_id)
 
     upload_path = await asyncio.to_thread(_ensure_upload_dir)
     unique_name = f"{uuid.uuid4().hex[:8]}_{safe_name}"
@@ -326,32 +332,35 @@ async def _save_upload(file: UploadFile, max_bytes: int, allowed: set[str], targ
 async def upload_image(
     file: UploadFile = File(...),
     target: Literal["uploads", "vault"] = "uploads",
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """Sube una imagen y devuelve la URL pública.
 
     ``target=vault`` writes the file into the vault attachments dir (#2495)
     and returns a vault-relative reference instead of a ``/uploads/`` URL.
+    For a non-bootstrap user the write lands inside ``.users/{id}`` (#2595).
     """
-    return await _save_upload(file, settings.upload_max_image_bytes, ALLOWED_IMAGE_TYPES, target)
+    return await _save_upload(file, settings.upload_max_image_bytes, ALLOWED_IMAGE_TYPES, target, user_id)
 
 
 @router.post("/file")
 async def upload_file(
     file: UploadFile = File(...),
     target: Literal["uploads", "vault"] = "uploads",
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """Sube un archivo adjunto y devuelve la URL pública.
 
     ``target=vault`` writes the file into the vault attachments dir (#2495)
     and returns a vault-relative reference instead of a ``/uploads/`` URL.
     """
-    return await _save_upload(file, settings.upload_max_file_bytes, ALLOWED_FILE_TYPES, target)
+    return await _save_upload(file, settings.upload_max_file_bytes, ALLOWED_FILE_TYPES, target, user_id)
 
 
 # ── Vault file serving (#2495) ────────────────────────────────────────────
 
 
-def _require_vault_file_auth(request: Request, db: Session) -> None:
+def _require_vault_file_auth(request: Request, db: Session) -> int | None:
     """Authenticate a vault-file request — SafeStaticFiles parity (#1279).
 
     ``<img src>``/``<a href>`` rendered from markdown cannot carry headers,
@@ -369,10 +378,10 @@ def _require_vault_file_auth(request: Request, db: Session) -> None:
     if not token:
         token = request.query_params.get("token", "")
     credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials=token) if token else None
-    get_current_user(request, credentials, db)
+    return get_current_user(request, credentials, db)
 
 
-def _resolve_servable_vault_file(path: str) -> str | None:
+def _resolve_servable_vault_file(path: str, user_id: int | None = 1) -> str | None:
     """Resolve a client-supplied vault-relative reference to a servable file.
 
     Bare filenames (Obsidian ``![[name.png]]`` embeds carry no directory)
@@ -385,7 +394,7 @@ def _resolve_servable_vault_file(path: str) -> str | None:
     if "/" not in path.strip("/"):
         candidates = [f"{_attachments_rel_dir()}/{path}", path]
     for candidate in candidates:
-        resolved = _confined_vault_path(candidate)
+        resolved = _confined_vault_path(candidate, user_id)
         if resolved is not None and os.path.isfile(resolved):
             return resolved
     return None
@@ -409,14 +418,14 @@ async def serve_vault_file(path: str, request: Request, db: Session = Depends(ge
     inline display only for the validated image extensions — everything
     else (incl. anything looking like markup) is forced to download.
     """
-    _require_vault_file_auth(request, db)
+    user_id = _require_vault_file_auth(request, db)
 
-    resolved = await asyncio.to_thread(_resolve_servable_vault_file, path)
+    resolved = await asyncio.to_thread(_resolve_servable_vault_file, path, user_id)
     if resolved is None:
         raise HTTPException(status_code=404, detail="File not found")
 
     try:
-        f = await asyncio.to_thread(open_confined_vault_file, resolved, "rb")
+        f = await asyncio.to_thread(open_confined_vault_file, resolved, "rb", user_id=user_id)
     except (PermissionError, OSError) as exc:
         logger.warning("[vault-files] refused %s: %s", path, exc)
         raise HTTPException(status_code=404, detail="File not found") from exc

@@ -504,7 +504,7 @@ def update_task(
         task.goal_id = goal_id
     if "note_id" in data:
         note_id = data.pop("note_id")
-        if note_id is not None and not db.get(Note, note_id):
+        if note_id is not None and not db.query(Note).filter(Note.id == note_id, Note.user_id == user_id).first():
             raise HTTPException(status_code=404, detail="Note not found")
         task.note_id = note_id
     for field in (

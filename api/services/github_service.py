@@ -281,9 +281,15 @@ async def create_repo(
     description: str | None = None,
     private: bool = True,
     org: str | None = None,
+    *,
     token: str | None = None,
 ) -> dict:
     """Create a GitHub repository for the authenticated user or an org (#770).
+
+    ``token`` selects the credential the call acts under (#2594/#2595):
+    ``None`` fails closed in ``_api_headers`` — it never falls back to the
+    bootstrap ``env:GITHUB_TOKEN``, so callers must resolve the caller's
+    credential (``resolve_github_token``) or reject before reaching here.
 
     Calls ``POST /user/repos`` when ``org`` is omitted or
     ``POST /orgs/{org}/repos`` when ``org`` is provided. Maps GitHub 422
@@ -332,8 +338,12 @@ async def init_vault_repo(
     commit_message: str = "Initial commit from Joidy",
     auto_push: bool = True,
     token: str | None = None,
+    vault_id: str = "default",
 ) -> dict:
     """Initialize git in the vault, commit, and optionally push via worker (#770).
+
+    ``vault_id`` selects the caller's tenancy root (#2595): the worker maps it
+    to ``{mount}/.users/{id}`` for non-bootstrap users.
 
     Delegates git execution to the worker's ``POST /git/init-repo`` (which runs
     ``GitService.init_vault_repo`` where ``git`` and ``/vault`` live). Returns
@@ -352,6 +362,9 @@ async def init_vault_repo(
         # Forward the caller's resolved credential verbatim — the env
         # token must not leak into other tenants' git pushes (#2594).
         "token": token,
+        # The caller's tenancy root (#2595) — the worker maps it to
+        # ``{mount}/.users/{id}`` for non-bootstrap users.
+        "vault_id": vault_id,
     }
     try:
         async with httpx.AsyncClient(timeout=_WORKER_INIT_TIMEOUT) as client:

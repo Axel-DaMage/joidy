@@ -23,7 +23,7 @@ from models.goal import Goal
 from models.note import NoteTag, Tag
 from models.skill import Skill
 from services.timezone_utils import get_logical_today
-from services.vault_paths import resolve_confined_source_path
+from services.vault_paths import get_effective_vault_path, resolve_confined_source_path
 from sqlalchemy.orm import Session
 
 GENERATED_HEADER = "joidy_generated: true"
@@ -140,8 +140,10 @@ def _parse_frontmatter_int(value: Any) -> int | None:
         return None
 
 
-def get_vault_path() -> Path | None:
-    vault = settings.vault_path
+def get_vault_path(user_id: int | None = 1) -> Path | None:
+    """The vault root for ``user_id`` — the mount itself for the bootstrap
+    owner, ``{mount}/.users/{id}`` otherwise (#2595)."""
+    vault = get_effective_vault_path(user_id)
     if not vault:
         return None
     p = Path(vault)
@@ -171,14 +173,14 @@ def validate_managed_folder(value: str | None, default: str) -> str:
     return clean
 
 
-def _managed_dir(value: str | None, default: str) -> Path | None:
+def _managed_dir(value: str | None, default: str, user_id: int | None = 1) -> Path | None:
     """Create and return a configured managed folder, confined to the vault."""
-    vault = get_vault_path()
+    vault = get_vault_path(user_id)
     if not vault:
         return None
     rel = validate_managed_folder(value, default)
     candidate = os.path.join(str(vault), rel)
-    resolved = resolve_confined_source_path(candidate, require_markdown=False)
+    resolved = resolve_confined_source_path(candidate, require_markdown=False, user_id=user_id)
     if resolved is None:
         logger.warning("Refusing managed vault folder outside confinement: %s", rel)
         return None
@@ -191,12 +193,12 @@ def _managed_dir(value: str | None, default: str) -> Path | None:
     return path
 
 
-def get_daily_dir() -> Path | None:
-    return _managed_dir(settings.daily_notes_folder, DAILY_DIR)
+def get_daily_dir(user_id: int | None = 1) -> Path | None:
+    return _managed_dir(settings.daily_notes_folder, DAILY_DIR, user_id)
 
 
-def get_skills_dir() -> Path | None:
-    return _managed_dir(settings.vault_skills_folder, SKILLS_DIR)
+def get_skills_dir(user_id: int | None = 1) -> Path | None:
+    return _managed_dir(settings.vault_skills_folder, SKILLS_DIR, user_id)
 
 
 def _atomic_write_text(path: Path, content: str) -> None:
@@ -327,12 +329,12 @@ def _write_generated_note(path: Path, *, title: str, frontmatter: dict, sections
     return True
 
 
-def get_objectives_dir() -> Path | None:
-    return _managed_dir(settings.vault_objectives_folder, OBJECTIVES_DIR)
+def get_objectives_dir(user_id: int | None = 1) -> Path | None:
+    return _managed_dir(settings.vault_objectives_folder, OBJECTIVES_DIR, user_id)
 
 
-def read_goal_file(goal_id: int) -> dict | None:
-    obj_dir = get_objectives_dir()
+def read_goal_file(goal_id: int, user_id: int | None = 1) -> dict | None:
+    obj_dir = get_objectives_dir(user_id)
     if not obj_dir:
         return None
     for f in obj_dir.glob(f"{goal_id}_*.md"):
@@ -377,7 +379,7 @@ def _parse_goal_content(content: str) -> dict:
     }
 
 
-def goal_file_source_path(filepath: Path) -> str:
+def goal_file_source_path(filepath: Path, user_id: int | None = 1) -> str:
     """Vault-relative ``source_path`` for a goal file under ``Objetivos/`` (#1583).
 
     The objectives folder is configurable and may be nested, so derive the
@@ -385,7 +387,7 @@ def goal_file_source_path(filepath: Path) -> str:
     Shared by ``write_goal_file``, ``restore_goals_from_vault`` and routers
     persisting the path of a file written via ``update_goal_file``.
     """
-    vault = get_vault_path()
+    vault = get_vault_path(user_id)
     if vault is not None:
         try:
             return str(filepath.relative_to(vault))
@@ -400,8 +402,8 @@ def goal_file_source_path(filepath: Path) -> str:
         return filepath.name
 
 
-def update_goal_file(goal_id: int, title: str, content: str, metadata: dict) -> Path | None:
-    obj_dir = get_objectives_dir()
+def update_goal_file(goal_id: int, title: str, content: str, metadata: dict, user_id: int | None = 1) -> Path | None:
+    obj_dir = get_objectives_dir(user_id)
     if not obj_dir:
         return None
 
@@ -432,8 +434,8 @@ def update_goal_file(goal_id: int, title: str, content: str, metadata: dict) -> 
     return filepath
 
 
-def delete_goal_file(goal_id: int) -> bool:
-    obj_dir = get_objectives_dir()
+def delete_goal_file(goal_id: int, user_id: int | None = 1) -> bool:
+    obj_dir = get_objectives_dir(user_id)
     if not obj_dir:
         return False
 
@@ -443,13 +445,13 @@ def delete_goal_file(goal_id: int) -> bool:
     return False
 
 
-def restore_goals_from_vault(db: Session) -> dict:
+def restore_goals_from_vault(db: Session, user_id: int | None = 1) -> dict:
     """Scan Objetivos/ for joidy_managed files and restore missing goals to DB (#504).
 
     Only restores goals whose goal_id is not already in the database, preserving
     original IDs and all frontmatter fields. Returns a summary dict.
     """
-    obj_dir = get_objectives_dir()
+    obj_dir = get_objectives_dir(user_id)
     if not obj_dir:
         return {"status": "no_vault", "restored": 0, "skipped": 0}
 
@@ -495,6 +497,10 @@ def restore_goals_from_vault(db: Session) -> dict:
 
                 goal = Goal(
                     id=goal_id,
+                    # The file lives in ``user_id``'s vault, so the restored
+                    # row must be owned by that tenant — the model default
+                    # would silently assign it to the bootstrap owner (#2595).
+                    user_id=user_id or 1,
                     title=parsed.get("title", "Untitled"),
                     description=parsed.get("content", ""),
                     temporality=_normalize_enum_value(parsed.get("temporality", "DAILY")),
@@ -520,7 +526,7 @@ def restore_goals_from_vault(db: Session) -> dict:
                     completed_at=datetime.fromisoformat(parsed["completed_at"])
                     if parsed.get("completed_at") and parsed["completed_at"] != "None"
                     else None,
-                    source_path=goal_file_source_path(f),
+                    source_path=goal_file_source_path(f, user_id),
                 )
                 db.add(goal)
                 db.flush()
@@ -531,7 +537,7 @@ def restore_goals_from_vault(db: Session) -> dict:
             failed += 1
             continue
 
-    _apply_restored_goal_refs(db, pending_refs)
+    _apply_restored_goal_refs(db, pending_refs, user_id)
 
     db.commit()
     result = {"status": "ok", "restored": restored, "skipped": skipped}
@@ -540,34 +546,41 @@ def restore_goals_from_vault(db: Session) -> dict:
     return result
 
 
-def _apply_restored_goal_refs(db: Session, pending_refs: list[tuple[int, dict]]) -> None:
+def _apply_restored_goal_refs(db: Session, pending_refs: list[tuple[int, dict]], user_id: int | None = 1) -> None:
     """Re-apply FK refs from restored goal frontmatter, whitelisted by existence.
 
     Frontmatter is untrusted (user-editable files), so ``note_id``/``tag_id``/
     ``parent_id`` are only adopted when the referenced row actually exists,
-    and ``parent_id`` additionally must not close a goal-parent cycle (#1332).
+    ``parent_id`` additionally must not close a goal-parent cycle (#1332), and
+    every referenced row must belong to the same tenant — a planted file must
+    never link a restored goal to another user's note/tag/goal (#2595).
     Running after all files are restored also lets a child pick up a parent
     that was restored from a later file in the same pass.
     """
     from models.note import Note
 
+    tenant = user_id or 1
     for goal_id, parsed in pending_refs:
         goal = db.get(Goal, goal_id)
-        if goal is None:
+        if goal is None or goal.user_id != tenant:
             continue
 
         note_id = _parse_frontmatter_int(parsed.get("note_id"))
-        if note_id is not None and db.get(Note, note_id) is not None:
+        note = db.get(Note, note_id) if note_id is not None else None
+        if note is not None and note.user_id == tenant:
             goal.note_id = note_id
 
         tag_id = _parse_frontmatter_int(parsed.get("tag_id"))
-        if tag_id is not None and db.get(Tag, tag_id) is not None:
+        tag = db.get(Tag, tag_id) if tag_id is not None else None
+        if tag is not None and tag.user_id == tenant:
             goal.tag_id = tag_id
 
         parent_id = _parse_frontmatter_int(parsed.get("parent_id"))
-        if parent_id is not None and parent_id != goal_id and db.get(Goal, parent_id) is not None:
+        parent = db.get(Goal, parent_id) if parent_id is not None else None
+        if parent_id is not None and parent_id != goal_id and parent is not None and parent.user_id == tenant:
             # Walk the ancestor chain — two planted files must not create a
-            # parent loop.
+            # parent loop. The walk stops at any ancestor outside the tenant:
+            # a cross-user chain can never be adopted.
             seen = {goal_id}
             cur: int | None = parent_id
             cycle = False
@@ -577,12 +590,12 @@ def _apply_restored_goal_refs(db: Session, pending_refs: list[tuple[int, dict]])
                     break
                 seen.add(cur)
                 ancestor = db.get(Goal, cur)
-                cur = ancestor.parent_id if ancestor is not None else None
+                cur = ancestor.parent_id if ancestor is not None and ancestor.user_id == tenant else None
             if not cycle:
                 goal.parent_id = parent_id
 
 
-def write_daily(db: Session, target_date: date | None = None, user_id: int = 1) -> bool:
+def write_daily(db: Session, target_date: date | None = None, user_id: int | None = 1) -> bool:
     """Write the event-driven daily note for a logical ritual day.
 
     The note is machine-owned only inside explicit section markers. Regeneration
@@ -592,9 +605,13 @@ def write_daily(db: Session, target_date: date | None = None, user_id: int = 1) 
     (UserStats / StreakRecord / XPEvent / DailySession are per-user since
     #2593) — callers pass the owner of the ritual day the note covers.
     """
-    daily_dir = get_daily_dir()
+    daily_dir = get_daily_dir(user_id)
     if not daily_dir:
         return False
+
+    # An explicit ``None`` caller targets the default tenant's vault — same
+    # fallback as ``_get_notes_created_today``/``_get_top_tags_week`` (#2595).
+    user_id = user_id or 1
 
     # The daily note belongs to the logical (cutoff-aware) day (#1818) —
     # same definition of "today" as XP, streaks, mood and the ritual.
@@ -610,14 +627,18 @@ def write_daily(db: Session, target_date: date | None = None, user_id: int = 1) 
     )
     xp_today = streak_record.xp_earned if streak_record else 0
 
-    notes_today = _get_notes_created_today(db, today)
-    top_tags = _get_top_tags_week(db)
+    notes_today = _get_notes_created_today(db, today, user_id)
+    top_tags = _get_top_tags_week(db, user_id)
 
     from models.calendar_task import CalendarTask
     from models.daily_session import CLOSE_MODE_MANUAL, STARTUP_COMPLETED, STARTUP_SKIPPED, DailySession
     from models.gamification import XPEvent
     from models.mood_entry import MoodEntry
 
+    # The session lookup is user-scoped (#2595 review): ``(user_id, day)`` is
+    # unique, and an unscoped ``.first()`` could render another tenant's
+    # plan/mood/retro into this user's daily note. UserStats, StreakRecord,
+    # XPEvent, Goal and CalendarTask are scoped the same way (#2592/#2593).
     session = db.query(DailySession).filter(DailySession.user_id == user_id, DailySession.day == today).first()
     plan = dict(session.plan_json or {}) if session is not None else {}
     goal_ids = {
@@ -630,7 +651,11 @@ def write_daily(db: Session, target_date: date | None = None, user_id: int = 1) 
         ]
         if isinstance(goal_id, int)
     }
-    goals = {g.id: g for g in db.query(Goal).filter(Goal.id.in_(goal_ids)).all()} if goal_ids else {}
+    goals = (
+        {g.id: g for g in db.query(Goal).filter(Goal.user_id == user_id, Goal.id.in_(goal_ids)).all()}
+        if goal_ids
+        else {}
+    )
 
     def goal_line(goal_id: int) -> str:
         goal = goals.get(goal_id)
@@ -652,7 +677,7 @@ def write_daily(db: Session, target_date: date | None = None, user_id: int = 1) 
         task_filter = CalendarTask.date == today
     calendar_tasks = (
         db.query(CalendarTask)
-        .filter(task_filter)
+        .filter(CalendarTask.user_id == user_id, task_filter)
         .order_by(CalendarTask.start_time.asc(), CalendarTask.created_at.asc())
         .all()
     )
@@ -829,16 +854,22 @@ def write_daily(db: Session, target_date: date | None = None, user_id: int = 1) 
     )
 
 
-def write_objectives(db: Session) -> bool:
-    obj_dir = get_objectives_dir()
+def write_objectives(db: Session, user_id: int | None = 1) -> bool:
+    obj_dir = get_objectives_dir(user_id)
     if not obj_dir:
         return False
 
     # Bounded batch (#2275): most recent goals first; a vault with more
     # goals than the cap writes the rest on the next pass.
-    goals = db.query(Goal).order_by(Goal.created_at.desc()).limit(_VAULT_WRITE_BATCH_LIMIT).all()
+    goals = (
+        db.query(Goal)
+        .filter(Goal.user_id == (user_id or 1))
+        .order_by(Goal.created_at.desc())
+        .limit(_VAULT_WRITE_BATCH_LIMIT)
+        .all()
+    )
     for goal in goals:
-        write_goal_file(db, goal, obj_dir)
+        write_goal_file(db, goal, obj_dir, user_id=user_id)
     # #1583 — ``write_goal_file`` only assigns ``source_path`` in-memory;
     # without this commit the /vault/write-objectives pass wrote the files
     # but its ``source_path`` updates were discarded at session close.
@@ -846,7 +877,7 @@ def write_objectives(db: Session) -> bool:
     return True
 
 
-def write_goal_file(db: Session, goal: Goal, obj_dir: Path) -> Path | None:
+def write_goal_file(db: Session, goal: Goal, obj_dir: Path, user_id: int | None = 1) -> Path | None:
     s = slugify(goal.title)
     filepath = obj_dir / f"{goal.id}_{s}.md"
 
@@ -885,7 +916,7 @@ def write_goal_file(db: Session, goal: Goal, obj_dir: Path) -> Path | None:
 
     _atomic_write_text(filepath, "\n".join(content_lines))
 
-    goal.source_path = goal_file_source_path(filepath)
+    goal.source_path = goal_file_source_path(filepath, user_id)
     return filepath
 
 
@@ -899,8 +930,8 @@ def slugify(text: str) -> str:
     return text.strip("-")
 
 
-def write_skills(db: Session, user_id: int = 1) -> bool:
-    skills_dir = get_skills_dir()
+def write_skills(db: Session, user_id: int | None = 1) -> bool:
+    skills_dir = get_skills_dir(user_id)
     if not skills_dir:
         return False
     filepath = skills_dir / "skills.md"
@@ -916,7 +947,11 @@ def write_skills(db: Session, user_id: int = 1) -> bool:
         .all()
     )
     tag_ids = {skill.tag_id for skill in skills}
-    tags = {t.id: t for t in db.query(Tag).filter(Tag.id.in_(tag_ids)).all()} if tag_ids else {}
+    tags = (
+        {t.id: t for t in db.query(Tag).filter(Tag.user_id == (user_id or 1), Tag.id.in_(tag_ids)).all()}
+        if tag_ids
+        else {}
+    )
 
     lines = []
     root_skills = [s for s in skills if tags.get(s.tag_id) and tags[s.tag_id].parent_id is None]
@@ -934,17 +969,20 @@ def write_skills(db: Session, user_id: int = 1) -> bool:
     )
 
 
-def _get_notes_created_today(db: Session, today: date) -> list:
+def _get_notes_created_today(db: Session, today: date, user_id: int | None = 1) -> list:
+    """Notes created on ``today`` — scoped to ``user_id`` (#2595): a
+    non-bootstrap user's daily note must never list another user's notes."""
     from datetime import datetime
 
     from models.note import Note
 
     start = datetime.combine(today, datetime.min.time())
     end = datetime.combine(today, datetime.max.time())
-    return db.query(Note).filter(Note.created_at >= start, Note.created_at <= end).all()
+    return db.query(Note).filter(Note.user_id == (user_id or 1), Note.created_at >= start, Note.created_at <= end).all()
 
 
-def _get_top_tags_week(db: Session) -> list:
+def _get_top_tags_week(db: Session, user_id: int | None = 1) -> list:
+    """Most active tags over the last week on ``user_id``'s notes (#2595)."""
     from datetime import timedelta
 
     from models.note import Note, Tag
@@ -954,7 +992,7 @@ def _get_top_tags_week(db: Session) -> list:
         db.query(Tag.name, Tag.id)
         .join(NoteTag, NoteTag.tag_id == Tag.id)
         .join(Note, Note.id == NoteTag.note_id)
-        .filter(Note.updated_at >= week_ago)
+        .filter(Note.user_id == (user_id or 1), Note.updated_at >= week_ago)
         .group_by(Tag.id)
         .limit(5)
         .all()

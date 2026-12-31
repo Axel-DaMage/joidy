@@ -93,7 +93,7 @@ def _is_vault_write_echo(note: Note, *, content: str | None, source_path: str | 
         return False
     if sanitize_content(content) != note.content:
         return False
-    return source_path is None or normalize_source_path(source_path) == note.source_path
+    return source_path is None or normalize_source_path(source_path, note.user_id) == note.source_path
 
 
 def _note_xp_awards_by_note(db: Session, note_ids: set[int], user_id: int = 1) -> dict[int, int]:
@@ -202,22 +202,25 @@ def write_to_vault(note: Note, from_vault: bool = False) -> bool:
     if not settings.vault_path:
         return False
     try:
-        # The vault root itself must already be a real directory — without
+        # The vault mount itself must already be a real directory — without
         # this guard a misconfigured path would let makedirs() fabricate a
-        # vault subtree anywhere on the filesystem.
+        # vault subtree anywhere on the filesystem. The per-user tenancy root
+        # (``.users/{id}``, #2595) is materialized by ``create_parents`` on
+        # first write — keyed by the note's own ``user_id``, never by the
+        # request, so a stored path can only ever land in its owner's root.
         if not os.path.isdir(os.path.realpath(settings.vault_path)):
             return False
-        full_path = resolve_confined_source_path(note.source_path)
+        full_path = resolve_confined_source_path(note.source_path, user_id=note.user_id)
         if full_path is None:
             return False
         try:
-            with open_confined_vault_file(full_path, "r") as f:
+            with open_confined_vault_file(full_path, "r", user_id=note.user_id) as f:
                 current: str | None = f.read()
         except (FileNotFoundError, UnicodeDecodeError):
             current = None
         if current is not None and current == note.content:
             return True
-        with open_confined_vault_file(full_path, "w", create_parents=True) as f:
+        with open_confined_vault_file(full_path, "w", create_parents=True, user_id=note.user_id) as f:
             f.write(note.content)
         return True
     except Exception:  # noqa: BLE001 — vault write is best-effort; the note update already succeeded
@@ -339,7 +342,7 @@ def create_note(
     tags = [sanitize_tag(t) for t in tags if sanitize_tag(t)]
     # Re-map client-side vault domains (host path from .env) onto the effective
     # vault root so writes and watcher dedup (#1099) stay consistent.
-    source_path = normalize_source_path(source_path)
+    source_path = normalize_source_path(source_path, user_id)
 
     # Idempotent creation by source_path — pressing the daily-note button
     # twice must not create duplicate notes pointing at the same file. The
@@ -408,7 +411,7 @@ def create_note(
         write_to_vault(note)
         from services.sync_service import update_local_mtime
 
-        update_local_mtime(db, note.id)
+        update_local_mtime(db, note.id, user_id=note.user_id)
         db.commit()
     invalidate_cache_groups("notes")
 
@@ -482,7 +485,7 @@ def update_note(
     if title is not None:
         note.title = sanitize_title(title)
     if source_path is not None:
-        note.source_path = normalize_source_path(source_path)
+        note.source_path = normalize_source_path(source_path, user_id)
     if source is not None and not from_vault:
         # Provenance is immutable on vault-originated writes (#2620): the
         # watcher always reports "obsidian", and letting it rewrite ``source``
@@ -543,7 +546,7 @@ def update_note(
         write_to_vault(note)
         from services.sync_service import update_local_mtime
 
-        update_local_mtime(db, note.id)
+        update_local_mtime(db, note.id, user_id=note.user_id)
         db.commit()
     if content is not None:
         try:

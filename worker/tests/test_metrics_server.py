@@ -201,7 +201,7 @@ class MetricsServerHTTPTest(unittest.TestCase):
         bounds them, and the stranded future is cancelled on the loop."""
         cancelled = asyncio.Event()
 
-        async def slow_pull():
+        async def slow_pull(*_args, **_kwargs):
             try:
                 await asyncio.sleep(60)
                 return {"ok": True}
@@ -229,7 +229,7 @@ class MetricsServerHTTPTest(unittest.TestCase):
         """500 detail is ``ExceptionType`` only — str(exc) can embed repo
         URLs and vault paths (#1299)."""
 
-        async def boom():
+        async def boom(*_args, **_kwargs):
             raise RuntimeError("fatal in https://github.com/private/repo.git")
 
         with (
@@ -362,6 +362,7 @@ class MetricsServerHTTPTest(unittest.TestCase):
                 commit_message="Initial commit from Joidy",
                 auto_push=True,
                 token=None,
+                vault_id="default",
             )
 
     def test_git_commit_passes_message(self):
@@ -381,7 +382,7 @@ class MetricsServerHTTPTest(unittest.TestCase):
             )
             self.assertEqual(status, 200)
             self.assertTrue(data["ok"])
-            commit.assert_awaited_once_with("vault backup")
+            commit.assert_awaited_once_with("vault backup", "default")
 
     def test_git_pull_push_dispatched(self):
         for path, mock_name in (
@@ -530,7 +531,7 @@ class TestThreadingServer(_InternalSecretOff):
         metrics_server.set_main_loop(loop)
         server, thread, port = _serve()
 
-        async def _slow_pull():
+        async def _slow_pull(*_args, **_kwargs):
             await asyncio.sleep(3.0)
             return {"ok": True, "detail": "pulled"}
 

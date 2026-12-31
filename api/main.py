@@ -331,6 +331,18 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
             with SessionLocal() as db:
                 provision_vault(db)
+                # Per-user vault roots (#2595): seed ``{vault}/.users/{id}``
+                # for every registered account so a member's first login
+                # finds the same managed skeleton as the bootstrap vault.
+                # Best-effort per user — one failing root must not skip the
+                # rest.
+                from models.user import User
+
+                for uid in [row.id for row in db.query(User.id).all() if row.id > 1]:
+                    try:
+                        provision_vault(db, uid)
+                    except Exception:
+                        logger.exception("Failed to provision vault for user %s", uid)
         except Exception:
             logger.exception("Failed to provision vault")
 

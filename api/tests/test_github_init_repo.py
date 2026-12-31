@@ -7,14 +7,20 @@ created, local init/push failed — no destructive auto-delete), and JWT auth.
 """
 
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 import pytest
+from database import get_db
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
+from main import app
 from models.github import GitHubOrg, GitHubRepo
 from models.vault_git import VaultGitLink
 from services import github_service as gh_svc
+from services.auth_service import get_current_user, get_current_user_or_internal
 from sqlalchemy import delete
 
 ENDPOINT = "/integrations/github/vault/init-repo"
@@ -110,6 +116,29 @@ def _mock_http_client(post_return):
     cm.__aenter__.return_value = mock_client
     cm.__aexit__.return_value = False
     return mock_client, cm
+
+
+@contextmanager
+def as_user(db_session, user_id: int) -> Iterator[TestClient]:
+    """Yield a TestClient authenticated as ``user_id`` (same override pattern
+    as test_vault_tenancy.as_user) for tenancy assertions."""
+
+    def override_db():
+        yield db_session
+
+    def override_user():
+        return user_id
+
+    original = dict(app.dependency_overrides)
+    app.dependency_overrides[get_db] = override_db
+    app.dependency_overrides[get_current_user] = override_user
+    app.dependency_overrides[get_current_user_or_internal] = override_user
+    try:
+        with TestClient(app, client=("127.0.0.1", 50000)) as other:
+            yield other
+    finally:
+        app.dependency_overrides.clear()
+        app.dependency_overrides.update(original)
 
 
 # ── Service unit tests: create_repo ─────────────────────────────────────
@@ -417,6 +446,36 @@ def test_init_repo_endpoint_partial_failure_unknown_step_maps_to_init(client, to
     assert detail["failedStep"] == "init"
     assert detail["message"] == "Vault git initialization failed"
     assert "leaked internals" not in resp.text
+
+
+def test_init_repo_endpoint_member_fails_closed_before_create(db_session, token_mode):
+    """#2595: a non-bootstrap user must not mint repos under the owner's
+    GitHub account — no per-user credential source exists, so init-repo
+    fails closed (403) before any upstream call."""
+    with (
+        as_user(db_session, 2) as member,
+        patch("routers.integrations.github.gh_svc.create_repo", new=AsyncMock()) as mock_create,
+        patch("routers.integrations.github.gh_svc.init_vault_repo", new=AsyncMock()) as mock_init,
+    ):
+        resp = member.post(ENDPOINT, json={"name": "member-vault"})
+
+    assert resp.status_code == 403
+    assert "credential" in resp.json()["detail"].lower()
+    mock_create.assert_not_awaited()
+    mock_init.assert_not_awaited()
+
+
+def test_init_repo_endpoint_member_cannot_use_org_escape(db_session, token_mode):
+    """#2595: the org path must fail closed too — a member naming an org the
+    owner's PAT belongs to would otherwise mint repos under that account."""
+    with (
+        as_user(db_session, 7) as member,
+        patch("routers.integrations.github.gh_svc.create_repo", new=AsyncMock()) as mock_create,
+    ):
+        resp = member.post(ENDPOINT, json={"name": "member-org-vault", "org": "acme-org"})
+
+    assert resp.status_code == 403
+    mock_create.assert_not_awaited()
 
 
 def test_init_repo_endpoint_already_exists_returns_409(client, token_mode):

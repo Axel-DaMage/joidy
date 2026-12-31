@@ -442,9 +442,9 @@ def create_goal(data: GoalCreate, user_id: int = Depends(get_current_user), db: 
     # vault must not 500 the request; the goal row stands on its own and
     # ``source_path`` simply stays unset (#1478).
     try:
-        obj_dir = get_objectives_dir()
+        obj_dir = get_objectives_dir(user_id)
         if obj_dir:
-            write_goal_file(db, goal, obj_dir)
+            write_goal_file(db, goal, obj_dir, user_id=user_id)
             # #1583 — ``write_goal_file`` only assigns ``source_path``
             # in-memory, after the operation's last commit; persist it in
             # the same request or the value reached the response but never
@@ -532,11 +532,11 @@ def update_goal(
         }
         # #1478 — goal-file sync is best-effort (same guard as create_goal).
         try:
-            written = update_goal_file(goal_id, goal.title, content, metadata)
+            written = update_goal_file(goal_id, goal.title, content, metadata, user_id=user_id)
             # #1583 — persist the path of the file actually written (it may
             # have just been created if the create-time write failed).
             if written is not None:
-                goal.source_path = goal_file_source_path(written)
+                goal.source_path = goal_file_source_path(written, user_id)
                 db.commit()
         except Exception:
             db.rollback()
@@ -549,7 +549,7 @@ def update_goal(
                 linked_note.content = sanitize_content(content)
                 db.commit()
                 write_to_vault(linked_note)
-                update_local_mtime(db, linked_note.id)
+                update_local_mtime(db, linked_note.id, user_id=linked_note.user_id)
                 db.commit()
 
     return _serialize_goal(goal, db)
@@ -926,9 +926,9 @@ def _set_goal_pause_state(db: Session, goal_id: int, target: GoalState, user_id:
 
     # #1478 — goal-file sync is best-effort (same guard as fail_goal).
     try:
-        obj_dir = get_objectives_dir()
+        obj_dir = get_objectives_dir(user_id)
         if obj_dir:
-            write_goal_file(db, goal, obj_dir)
+            write_goal_file(db, goal, obj_dir, user_id=user_id)
             db.commit()
     except Exception:
         db.rollback()
@@ -990,7 +990,7 @@ def get_goal_content(goal_id: int, user_id: int = Depends(get_current_user), db:
     # mkdir — an unwritable vault must not 500 a read that has a DB
     # fallback (#1478).
     try:
-        file_data = read_goal_file(goal_id)
+        file_data = read_goal_file(goal_id, user_id)
     except Exception:
         logger.exception("Failed to read goal file")
         file_data = None
@@ -1068,7 +1068,7 @@ def save_goal_content(
 
     # #1478 — goal-file sync is best-effort (same guard as create_goal).
     try:
-        obj_dir = get_objectives_dir()
+        obj_dir = get_objectives_dir(user_id)
         if obj_dir:
             metadata = {
                 "temporality": goal.temporality,
@@ -1088,10 +1088,10 @@ def save_goal_content(
                 "is_completed": goal.is_completed,
                 "completed_at": goal.completed_at.isoformat() if goal.completed_at else None,
             }
-            written = update_goal_file(goal_id, data.title, data.content, metadata)
+            written = update_goal_file(goal_id, data.title, data.content, metadata, user_id=user_id)
             # #1583 — same in-request source_path persistence as update_goal.
             if written is not None:
-                goal.source_path = goal_file_source_path(written)
+                goal.source_path = goal_file_source_path(written, user_id)
                 db.commit()
     except Exception:
         db.rollback()
@@ -1099,7 +1099,7 @@ def save_goal_content(
 
     if linked_note is not None:
         write_to_vault(linked_note)
-        update_local_mtime(db, linked_note.id)
+        update_local_mtime(db, linked_note.id, user_id=linked_note.user_id)
         db.commit()
 
     return _serialize_goal(goal, db)
@@ -1172,11 +1172,11 @@ def complete_goal(
 
     # Sync updates back to the vault — best-effort (#1478).
     try:
-        obj_dir = get_objectives_dir()
+        obj_dir = get_objectives_dir(user_id)
         if obj_dir:
-            write_goal_file(db, goal, obj_dir)
+            write_goal_file(db, goal, obj_dir, user_id=user_id)
             if child:
-                write_goal_file(db, child, obj_dir)
+                write_goal_file(db, child, obj_dir, user_id=user_id)
             # #1583 — persist the source_path assignments in-request (see
             # create_goal); the snowball child's path is committed too.
             db.commit()
@@ -1204,9 +1204,9 @@ def fail_goal(
 
     # #1478 — goal-file sync is best-effort (same guard as create_goal).
     try:
-        obj_dir = get_objectives_dir()
+        obj_dir = get_objectives_dir(user_id)
         if obj_dir:
-            write_goal_file(db, goal, obj_dir)
+            write_goal_file(db, goal, obj_dir, user_id=user_id)
             # #1583 — persist source_path in-request (see create_goal).
             db.commit()
     except Exception:
@@ -1225,7 +1225,7 @@ def delete_goal(goal_id: int, user_id: int = Depends(get_current_user), db: Sess
     # Removing the vault file is best-effort too — the DB row must go away
     # even when the vault is unwritable (#1478).
     try:
-        delete_goal_file(goal_id)
+        delete_goal_file(goal_id, user_id)
     except Exception:
         logger.exception("Failed to delete goal file")
 

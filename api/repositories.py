@@ -217,6 +217,22 @@ class StreakCheckInRepository(BaseRepository[StreakCheckIn]):
 # ─── Config ──────────────────────────────────────────────────────────────────
 
 
+def scoped_config_key(base_key: str, user_id: int | None = 1) -> str:
+    """Per-user ``system_config`` key (#2595).
+
+    The table has no ``user_id`` column, so tenancy for vault-scoped
+    preferences (inbox folder, templates folder) is expressed in the key
+    itself: the bootstrap owner (``user_id == 1``) keeps the historical
+    bare key — every existing row and config migration stays valid — and
+    other users store under ``user:{id}:{base_key}``. Derived from the
+    request's authenticated ``user_id`` only; a client can never supply the
+    namespace directly.
+    """
+    if not user_id or int(user_id) <= 1:
+        return base_key
+    return f"user:{int(user_id)}:{base_key}"
+
+
 class ConfigRepository:
     def __init__(self, db: Session) -> None:
         self._db = db

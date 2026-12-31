@@ -561,7 +561,7 @@ def persist_crdt_state(
         db.commit()
         db.refresh(note)
         write_to_vault(note)
-        update_local_mtime(db, note.id)
+        update_local_mtime(db, note.id, user_id=note.user_id)
         db.commit()
     else:
         db.commit()

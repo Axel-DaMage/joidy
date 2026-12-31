@@ -26,6 +26,7 @@ from services import oauth_state
 from services.auth_service import get_current_user
 from services.env_file import validate_env_value, write_env
 from services.http_client import http_client
+from services.vault_paths import DEFAULT_VAULT_ID, vault_id_for_user
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
@@ -712,7 +713,24 @@ async def init_vault_repo_endpoint(
 
     org = _repo_part(payload.org.strip()) if payload.org and payload.org.strip() else None
 
+    # The init runs in the caller's own tenancy root (#2595) — the worker
+    # resolves ``vault_id`` to ``{mount}/.users/{id}`` for non-bootstrap
+    # users and links the repo under the scoped vault_id below.
+    vault_id = vault_id_for_user(user_id)
+    # Fail closed for members (#2595 review): ``create_repo`` would
+    # otherwise mint the repo under the *owner's* GitHub account for any
+    # authenticated user — credential lending at the API layer, the same
+    # hole the worker-side token gate below closed for git push.
+    # ``_resolve_token`` hands a member their own stored grant or ``None``
+    # — never the bootstrap ``env:GITHUB_TOKEN`` (#2594) — so a member
+    # with no grant cannot proceed.
     token = await _resolve_token(db, user_id)
+    if vault_id != DEFAULT_VAULT_ID and token is None:
+        raise HTTPException(
+            status_code=403,
+            detail="init-repo requires a per-user GitHub credential, which is not configured",
+        )
+
     created = await gh_svc.create_repo(
         name=payload.name,
         description=payload.description,
@@ -731,12 +749,23 @@ async def init_vault_repo_endpoint(
     except Exception:
         logger.warning("github_repos sync failed after create_repo for %s", full_name, exc_info=True)
 
+    # The worker receives the same vault-scoped credential resolved above —
+    # the bootstrap PAT only ever rides along for the ``default`` vault,
+    # never for ``user:{id}`` (private-repo read, vault exfiltration; same
+    # hole as routers.vault._resolve_git_token).
     init_result = await gh_svc.init_vault_repo(
         clone_url,
         payload.branch,
         commit_message=payload.commit_message,
         auto_push=payload.auto_push,
+        # ``token`` is the caller's resolved credential (#2594): the env
+        # ``GITHUB_TOKEN`` only ever reaches the worker for the bootstrap
+        # user — i.e. the ``default`` vault (#2595). A member's ``user:{id}``
+        # init runs under their own stored grant or unauthenticated, never
+        # the owner's PAT (private-repo read, vault exfiltration — same hole
+        # as routers/vault._resolve_git_token).
         token=token,
+        vault_id=vault_id,
     )
 
     if not init_result.get("ok"):
@@ -774,11 +803,11 @@ async def init_vault_repo_endpoint(
     try:
         from models.vault_git import VaultGitLink
 
-        from routers.vault import DEFAULT_VAULT_ID, _notify_worker_reload
+        from routers.vault import _notify_worker_reload
 
-        link = db.query(VaultGitLink).filter(VaultGitLink.vault_id == DEFAULT_VAULT_ID).first()
+        link = db.query(VaultGitLink).filter(VaultGitLink.vault_id == vault_id).first()
         if link is None:
-            link = VaultGitLink(vault_id=DEFAULT_VAULT_ID, repo_url=clone_url)
+            link = VaultGitLink(vault_id=vault_id, repo_url=clone_url)
             db.add(link)
         else:
             link.repo_url = clone_url

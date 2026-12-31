@@ -423,6 +423,14 @@ def get_current_user(
     return _enforce_active_user(db, user_id)
 
 
+# Header an INTERNAL_API_TOKEN caller may send to act on behalf of a
+# specific user (#2595). Per-user vault roots mean the vault watcher must
+# attribute file events to the owning user; the header is honoured *only*
+# alongside the service credential — a user JWT's own ``sub`` claim always
+# wins, so the header can never be used for privilege escalation.
+INTERNAL_USER_ID_HEADER = "X-User-Id"  # noqa: S105 — header name, not a password
+
+
 def get_current_user_or_internal(
     request: Request,
     credentials: HTTPAuthorizationCredentials = Depends(security),
@@ -434,9 +442,24 @@ def get_current_user_or_internal(
     addition to a user JWT. The service token is validated here and never
     goes through ``/auth/login`` or ``verify_password`` — it is unrelated to
     ``AUTH_PASSWORD`` (#1275).
+
+    With the service token, an optional ``X-User-Id: <id>`` header selects
+    the tenancy context (per-user vault roots, #2595): the vault watcher
+    derives it from the ``.users/{id}`` path segment. A malformed or
+    non-positive value fails closed with 401 — a worker bug must not
+    silently collapse onto the bootstrap user and leak sibling data.
     """
     if credentials and verify_internal_token(credentials.credentials):
-        return 1
+        requested = request.headers.get(INTERNAL_USER_ID_HEADER)
+        if requested is None:
+            return 1
+        try:
+            user_id = int(requested.strip())
+        except (TypeError, ValueError):
+            raise AuthenticationError(detail="Invalid X-User-Id header") from None
+        if user_id < 1:
+            raise AuthenticationError(detail="Invalid X-User-Id header")
+        return user_id
     return get_current_user(request, credentials, db)
 
 

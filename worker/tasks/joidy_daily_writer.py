@@ -7,6 +7,7 @@ import asyncio
 import logging
 import uuid
 from datetime import UTC, date, datetime, time, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import auth as shared_auth
@@ -45,6 +46,24 @@ async def _get_auth_token(client: httpx.AsyncClient) -> str | None:
     return token
 
 
+def _tenancy_user_ids() -> list[int]:
+    """User ids with a materialized ``{vault}/.users/{id}`` root (#2595).
+
+    The bootstrap owner (1) always writes; each discovered numeric ``.users``
+    directory gets its own write pass scoped by the ``X-User-Id`` header —
+    the same tenancy attribution the vault watcher uses.
+    """
+    root = Path(settings.vault_path) / ".users"
+    ids: list[int] = [1]
+    try:
+        for entry in root.iterdir():
+            if entry.is_dir() and entry.name.isascii() and entry.name.isdigit() and int(entry.name) >= 1:
+                ids.append(int(entry.name))
+    except OSError:
+        pass
+    return sorted(set(ids))
+
+
 async def write_generated_files() -> bool:
     """Call the API to trigger writing of all generated files.
 
@@ -55,17 +74,24 @@ async def write_generated_files() -> bool:
     async with httpx.AsyncClient(timeout=30.0) as client:
         try:
             token = await _get_auth_token(client)
-            headers = {"X-Request-ID": cid}
+            base_headers = {"X-Request-ID": cid}
             if token:
-                headers["Authorization"] = f"Bearer {token}"
+                base_headers["Authorization"] = f"Bearer {token}"
 
-            results = await asyncio.gather(
-                *(client.post(f"{settings.api_url}{endpoint}", headers=headers) for endpoint in _WRITE_ENDPOINTS),
-                return_exceptions=True,
-            )
+            calls = []
+            labels = []
+            for user_id in _tenancy_user_ids():
+                headers = dict(base_headers)
+                if user_id > 1:
+                    headers["X-User-Id"] = str(user_id)
+                for endpoint in _WRITE_ENDPOINTS:
+                    calls.append(client.post(f"{settings.api_url}{endpoint}", headers=headers))
+                    labels.append(endpoint if user_id == 1 else f"{endpoint} (user {user_id})")
+
+            results = await asyncio.gather(*calls, return_exceptions=True)
 
             failed = 0
-            for endpoint, result in zip(_WRITE_ENDPOINTS, results, strict=True):
+            for endpoint, result in zip(labels, results, strict=True):
                 if isinstance(result, asyncio.CancelledError):
                     raise result
                 if isinstance(result, BaseException):
@@ -76,7 +102,7 @@ async def write_generated_files() -> bool:
                     logger.error("[writer] Endpoint %s failed with HTTP %d", endpoint, result.status_code)
 
             if failed:
-                logger.warning("[writer] %d/%d vault write endpoints failed", failed, len(_WRITE_ENDPOINTS))
+                logger.warning("[writer] %d/%d vault write endpoints failed", failed, len(calls))
                 return False
 
             logger.info("[writer] generated vault files updated at %s", datetime.now().astimezone().isoformat())
