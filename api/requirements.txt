@@ -1,4 +1,4 @@
-fastapi==0.168.4
+fastapi==0.169.1
 # fastapi 0.165 telemetry called opentelemetry get_logger() positionally;
 # 1.46.0 made those params keyword-only and broke requests (#1794).
 # fastapi 0.167 handles the 1.46 logs API migration; keep this transitive

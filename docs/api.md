@@ -366,7 +366,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | Method | Path | Auth | Summary | Query | Body | Response |
 |--------|------|------|---------|-------|------|----------|
 | GET | `/integrations/health` | JWT | Last connection-health snapshot per integration. | — | — | — |
-| POST | `/integrations/health/check` | JWT | Run a connection-health sweep now and return the fresh snapshot. | — | — | — |
+| POST | `/integrations/health/check` | JWT | Run a connection-health sweep now and return the snapshot. | — | — | — |
 
 ### integrations/spotify
 

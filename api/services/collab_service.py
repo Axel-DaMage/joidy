@@ -375,9 +375,12 @@ def authorize_collab_connection(
             }
         return {"allowed": False, "reason": "Invalid or expired share token"}
 
-    # 3. Dev-mode loopback bypass when AUTH_PASSWORD is not configured
+    # 3. Dev-mode loopback bypass when AUTH_PASSWORD is not configured. Not
+    # offered under "desktop" (#2315): this path is only reached by the yjs
+    # sidecar, which the bundled runtime does not ship — failing closed is
+    # strictly better than a fallback nothing legitimate can use.
     auth_configured = bool(_effective_auth_password())
-    if not auth_configured and settings.app_env != "production" and _is_loopback(peer_host):
+    if not auth_configured and settings.app_env not in ("production", "desktop") and _is_loopback(peer_host):
         dev_name = (display_name or "").strip() or "dev"
         dev_id = f"dev-{dev_name}"
         return {
