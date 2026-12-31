@@ -7,7 +7,10 @@ them with the database.
 
 Authentication:
     If ``VAULT_WEBHOOK_SECRET`` is configured, requests must carry a
-    matching ``X-Webhook-Secret`` header. When no secret is configured,
+    matching ``X-Webhook-Secret`` header. A secret-authenticated request
+    may also carry ``X-User-Id: <id>`` to address a non-bootstrap vault
+    (#2595) — the shared secret already implies deployment trust; a
+    malformed header fails closed. When no secret is configured,
     the endpoint falls back to JWT auth so it is never left wide open.
     ``OBSIDIAN_WEBHOOK_SECRET`` is honored as a deprecated fallback name
     for one release (#2492).
@@ -37,6 +40,7 @@ from database import get_db
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, StrictInt, field_validator
 from services.auth_service import (
+    INTERNAL_USER_ID_HEADER,
     _connection_host,
     _effective_auth_password,
     _enforce_active_user,
@@ -88,6 +92,31 @@ class VaultWebhookOut(BaseModel):
     conflict: bool
 
 
+def _trusted_user_id(request: Request) -> int:
+    """Resolve the optional ``X-User-Id`` tenancy header on a trusted path.
+
+    Only callers already authenticated by a *configured*
+    ``VAULT_WEBHOOK_SECRET`` reach here — the shared secret implies
+    deployment trust, the same level ``INTERNAL_API_TOKEN`` grants when it
+    honors ``X-User-Id`` (#2595) — so the header lets trusted webhook
+    ingestion address a non-bootstrap vault.
+
+    Absent header → ``1`` (the bootstrap owner, unchanged behavior). A
+    malformed or non-positive value fails closed with 401: a sender bug
+    must never silently collapse a user's events onto the bootstrap vault.
+    """
+    requested = request.headers.get(INTERNAL_USER_ID_HEADER)
+    if requested is None:
+        return 1
+    try:
+        user_id = int(requested.strip())
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=401, detail="Invalid X-User-Id header") from None
+    if user_id < 1:
+        raise HTTPException(status_code=401, detail="Invalid X-User-Id header")
+    return user_id
+
+
 def _verify_access(request: Request, db: Session) -> tuple[str, int]:
     """Verify webhook access via shared secret header or JWT fallback.
 
@@ -102,14 +131,15 @@ def _verify_access(request: Request, db: Session) -> tuple[str, int]:
     Returns ``(presented_secret, user_id)``: the secret so callers can gate
     privileged writes on it (#1314), and the resolved note owner — the JWT
     subject when a Bearer token authenticated the request, else ``1`` (the
-    bootstrap owner whose vault the shared secret writes into, #2591).
+    bootstrap owner whose vault the shared secret writes into, #2591) or a
+    validated ``X-User-Id`` on the shared-secret path (#2595).
     """
     provided = request.headers.get("X-Webhook-Secret", "")
 
     if settings.vault_webhook_secret:
         if not hmac.compare_digest(provided, settings.vault_webhook_secret):
             raise HTTPException(status_code=401, detail="Invalid webhook secret")
-        return provided, 1
+        return provided, _trusted_user_id(request)
 
     # No webhook secret configured — fall back to JWT auth. In development
     # without AUTH_PASSWORD the bypass applies to loopback clients only.

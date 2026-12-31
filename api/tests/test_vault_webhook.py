@@ -2,6 +2,8 @@
 
 from unittest.mock import patch
 
+import pytest
+
 
 @patch("config.settings.vault_webhook_secret", "super-secret")
 def test_vault_webhook_requires_secret(client):
@@ -423,3 +425,68 @@ def test_settings_canonical_env_names_win(monkeypatch):
     s = config.Settings()
     assert s.vault_path == "/tmp/canonical-vault"
     assert s.vault_webhook_secret == "new-secret"
+
+
+# ── X-User-Id tenancy on the shared-secret path (#2595) ─────────────────────
+
+
+@patch("config.settings.vault_webhook_secret", "test-secret")
+def test_webhook_secret_user_id_targets_nonbootstrap_vault(client, db_session):
+    """A secret-authenticated webhook may address a non-bootstrap vault via
+    ``X-User-Id`` — the shared secret already implies deployment trust, the
+    same level INTERNAL_API_TOKEN grants (#2595). Without it, trusted
+    ingestion can never reach ``{mount}/.users/{id}`` roots."""
+    resp = client.post(
+        "/webhook/vault",
+        json={
+            "event": "create",
+            "path": "/vault/.users/2/notes/hooked.md",
+            "content": "tenant note",
+        },
+        headers={"X-Webhook-Secret": "test-secret", "X-User-Id": "2"},
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["action"] == "created"
+
+    from models.note import Note
+
+    note = db_session.query(Note).filter_by(source_path="/vault/.users/2/notes/hooked.md").first()
+    assert note is not None
+    assert note.user_id == 2
+
+
+@patch("config.settings.vault_webhook_secret", "test-secret")
+def test_webhook_secret_without_user_id_stays_bootstrap(client, db_session):
+    """Absent ``X-User-Id`` keeps the pre-#2595 behavior: the shared secret
+    writes into the bootstrap owner's vault (user 1)."""
+    resp = client.post(
+        "/webhook/vault",
+        json={"event": "create", "path": "/vault/bootstrap-hook.md", "content": "x"},
+        headers={"X-Webhook-Secret": "test-secret"},
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["action"] == "created"
+
+    from models.note import Note
+
+    note = db_session.query(Note).filter_by(source_path="/vault/bootstrap-hook.md").first()
+    assert note is not None
+    assert note.user_id == 1
+
+
+@pytest.mark.parametrize("bad", ["0", "-1", "abc", "1.5", "", "  "])
+@patch("config.settings.vault_webhook_secret", "test-secret")
+def test_webhook_secret_malformed_user_id_fails_closed(client, db_session, bad):
+    """A malformed ``X-User-Id`` must never silently collapse onto the
+    bootstrap vault — the request is rejected outright (401), matching the
+    fail-closed INTERNAL_API_TOKEN semantics of the same header (#2595)."""
+    resp = client.post(
+        "/webhook/vault",
+        json={"event": "create", "path": "/vault/malformed-uid.md", "content": "x"},
+        headers={"X-Webhook-Secret": "test-secret", "X-User-Id": bad},
+    )
+    assert resp.status_code == 401, bad
+
+    from models.note import Note
+
+    assert db_session.query(Note).filter_by(source_path="/vault/malformed-uid.md").first() is None
