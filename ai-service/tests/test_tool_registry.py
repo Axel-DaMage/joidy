@@ -65,6 +65,18 @@ class TestExecuteTool(unittest.IsolatedAsyncioTestCase):
         body = client.post.call_args.kwargs["json"]
         self.assertEqual(body, {"arguments": {"query": "x"}, "user_id": 1})
 
+    async def test_forwards_caller_user_id(self):
+        """The requesting user's id rides the tool callback body so the api
+        scopes staged actions per owner (#2552)."""
+        client = self._client(_FakeResponse(200, {"result": {"notes": []}}))
+        with (
+            patch.object(tool_registry, "_tool_client", client),
+            patch.object(settings, "api_base_url", "http://api:8000"),
+        ):
+            await tool_registry.execute_tool("search_notes", {"query": "x"}, user_id=7)
+        body = client.post.call_args.kwargs["json"]
+        self.assertEqual(body, {"arguments": {"query": "x"}, "user_id": 7})
+
     async def test_no_secret_header_when_unset(self):
         client = self._client(_FakeResponse(200, {"result": {}}))
         with (

@@ -2,6 +2,7 @@ import { writable, get } from 'svelte/store';
 import { t } from 'svelte-i18n';
 import { browser } from '$app/env';
 import { api } from '$lib/api';
+import type { AgentActionView, AgentToolCallAudit } from '$lib/api';
 import { showNotification } from './notifications';
 import { SESSION_RESET_EVENT } from './session';
 import { logger } from '$lib/utils/logger';
@@ -12,6 +13,9 @@ export interface ChatMessage {
   timestamp: number;
   /** Titles of the notes the answer was grounded in (RAG, #1131). */
   sources?: string[];
+  /** Agent runs (#2552): per-call audit trail + writes awaiting approval. */
+  toolCalls?: AgentToolCallAudit[];
+  pendingActions?: AgentActionView[];
 }
 
 const STORAGE_KEY = 'joidy_chat_messages';
@@ -50,6 +54,33 @@ export const suggestions = writable<string[]>([]);
 /** Text of the last user message that failed to send — drives the retry button (#1131). */
 export const chatError = writable<string | null>(null);
 export const sessionId = writable<number | null>(null);
+
+const AGENT_MODE_KEY = 'joidy_chat_agent_mode';
+
+function loadAgentMode(): boolean {
+  if (!browser) return true;
+  try {
+    // Agent mode is the default (#2552); the toggle only records an opt-out.
+    return sessionStorage.getItem(AGENT_MODE_KEY) !== 'off';
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Agent mode (#2552): sends through POST /agent-tools/chat (bounded tool
+ * loop, confirmation-gated writes) instead of the plain streaming chat.
+ * Falls back to the stream path when the agent endpoint is unreachable.
+ */
+export const agentMode = writable<boolean>(loadAgentMode());
+agentMode.subscribe((v) => {
+  if (!browser) return;
+  try {
+    sessionStorage.setItem(AGENT_MODE_KEY, v ? 'on' : 'off');
+  } catch {
+    /* ignore */
+  }
+});
 
 // Module-level AbortController for the in-flight chat stream (#2149): a new
 // send, clearChat(), session reset or component unmount must be able to kill
@@ -204,6 +235,34 @@ export async function sendMessage(text: string, opts?: { reuseLast?: boolean }):
   };
 
   try {
+    // Agent mode (#2552): the tool-calling endpoint is non-streaming — one
+    // JSON result carries the reply, the tool-call audit and any write
+    // actions awaiting confirmation. An unreachable agent endpoint falls
+    // back to the regular stream so the chat never dead-ends.
+    if (get(agentMode)) {
+      try {
+        const result = await api.ai.agentChat(history, get(sessionId));
+        if (result.session_id != null) sessionId.set(result.session_id);
+        const answer = result.response ?? get(t)('chat.contactError');
+        messages.update((m) => [
+          ...m,
+          {
+            role: 'assistant',
+            content: answer,
+            timestamp: Date.now(),
+            toolCalls: result.tool_calls?.length ? result.tool_calls : undefined,
+            pendingActions: result.pending_actions?.length ? result.pending_actions : undefined,
+          },
+        ]);
+        if (result.suggestions?.length) suggestions.set(result.suggestions);
+        if (result.status !== 'success') chatError.set(content);
+        return;
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        logger.warn('Agent chat failed, falling back to stream:', err);
+      }
+    }
+
     const result = await api.ai.chatStream(history, get(sessionId), {
       onSession: (id) => sessionId.set(id),
       onMeta: (meta) => {

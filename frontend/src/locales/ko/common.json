@@ -2042,7 +2042,22 @@
     "emptyHint": "노트, 목표, 진행 상황에 대해 물어보세요. Joidy가 개인 컨텍스트로 답해줘요.",
     "contactError": "죄송해요, 어시스턴트에 연결하는 중 문제가 생겼어요.",
     "responseError": "어시스턴트의 응답을 받지 못했어요.",
-    "responseReady": "어시스턴트 응답 준비됨"
+    "responseReady": "어시스턴트 응답 준비됨",
+    "agentMode": "에이전트 모드(어시스턴트가 도구를 사용하고 작업을 제안할 수 있어요)",
+    "agent": {
+      "approve": "승인",
+      "approveAll": "모든 작업 승인",
+      "reject": "거부",
+      "actionDone": "작업을 실행했어요.",
+      "actionFailed": "작업을 실행하지 못했어요.",
+      "status": {
+        "pending": "승인 대기 중",
+        "executed": "실행됨",
+        "rejected": "거부됨",
+        "failed": "실패",
+        "expired": "만료됨"
+      }
+    }
   },
   "conflict": {
     "title": "동기화 충돌",
@@ -3572,6 +3587,14 @@
     "missingToken": "공유 토큰 없음",
     "loadError": "공유 노트를 불러오지 못했어요",
     "canEdit": "편집 가능",
-    "viewOnly": "보기 전용"
+    "viewOnly": "보기 전용",
+    "namePromptTitle": "표시 이름 선택",
+    "namePromptBody": "이 노트에서 작업하는 동안 다른 협업자에게 이 이름이 표시됩니다.",
+    "nameLabel": "표시 이름",
+    "namePlaceholder": "예: Alex",
+    "nameContinue": "계속",
+    "continueAnonymously": "익명으로 계속",
+    "changeName": "표시 이름 변경",
+    "setName": "이름 설정"
   }
 }

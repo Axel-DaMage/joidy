@@ -6,8 +6,8 @@
       "kind": "root",
       "path": "AGENTS.md",
       "source": "AGENTS.md",
-      "sha256": "c7aac08243b110e68c28352efc3fb4dc68c91c90aab0f07c130a2fa2c9a51437",
-      "bytes": 32691
+      "sha256": "ab4e3df5fdc07a9a3336cbf113dab69436bf574322c73f2c002f4f67b415659d",
+      "bytes": 32709
     },
     {
       "id": "adr/0001-sveltekit-for-frontend",
@@ -150,16 +150,16 @@
       "kind": "doc",
       "path": "docs/api.md",
       "source": "docs/api.md",
-      "sha256": "031e8a050c7dc326a79215666a9e319cedfc8516a73de63233e4e7cd7da3e17f",
-      "bytes": 51905
+      "sha256": "f740e05692497906db70ff4c930bb8d3488744e85d4b526bbd0f02da5f6180c5",
+      "bytes": 52855
     },
     {
       "id": "docs/architecture",
       "kind": "doc",
       "path": "docs/architecture.md",
       "source": "docs/architecture.md",
-      "sha256": "0eaae67c81e63342b83c18ad651eaf35b44f01ffd795adcf72b92901a9432b9f",
-      "bytes": 47321
+      "sha256": "55f9788b734f0da70f75e4d81a5bef24edcfdaf38132974c09019b3c24168d9f",
+      "bytes": 47534
     },
     {
       "id": "docs/ci-pipeline",
@@ -182,8 +182,8 @@
       "kind": "doc",
       "path": "docs/database.md",
       "source": "docs/database.md",
-      "sha256": "7288104a158b4109d9b7968ff1bc9ed45ce2d62b06b8d2d51f76bd3dac3703a1",
-      "bytes": 89146
+      "sha256": "d4c80055385bf650ca9eb3b49c708750631448eacd469a3d8ed8bab620c7c351",
+      "bytes": 91044
     },
     {
       "id": "docs/desktop",
