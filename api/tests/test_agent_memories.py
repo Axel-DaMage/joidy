@@ -272,7 +272,9 @@ class TestSettings:
         assert merged["enabled"] is True
         assert db_session.query(SystemConfig).filter(SystemConfig.key == svc.memory_settings_key(1)).first() is not None
         # The legacy row is untouched and no longer read for this user.
-        assert json.loads(ConfigRepository(db_session).get(svc.LEGACY_MEMORY_SETTINGS_KEY))["enabled"] is False
+        legacy_raw = ConfigRepository(db_session).get(svc.LEGACY_MEMORY_SETTINGS_KEY)
+        assert legacy_raw is not None
+        assert json.loads(legacy_raw)["enabled"] is False
         assert svc.get_memory_settings(db_session, 1)["enabled"] is True
 
     def test_other_user_disable_does_not_gate_storage(self, db_session):
