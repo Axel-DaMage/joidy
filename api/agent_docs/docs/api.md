@@ -73,7 +73,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 <!-- BEGIN GENERATED ENDPOINTS (api/scripts/gen_api_reference.py) -->
 <!-- Do not edit by hand: run `make api-docs` to regenerate. -->
 
-320 operations in 41 groups (grouped by OpenAPI tag; integrations by provider).
+321 operations in 41 groups (grouped by OpenAPI tag; integrations by provider).
 
 ### core
 
@@ -585,8 +585,8 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | POST | `/vault/git/link` | JWT | Link a GitHub repo as the vault's git remote (#768). | — | `VaultGitLinkRequest` | (201) |
 | DELETE | `/vault/git/link` | JWT | Remove the vault's git link; the worker stops syncing on next check. | `vault_id` | — | — |
 | GET | `/vault/git/status` | JWT | Stored git-sync state (branch, ahead/behind, dirty, conflict). | `vault_id` | — | — |
-| POST | `/vault/git/pull` | JWT | Manual pull trigger — proxied to the worker (#768). | — | — | — |
-| POST | `/vault/git/push` | JWT | Manual push trigger — proxied to the worker (#768). | — | — | — |
+| POST | `/vault/git/pull` | JWT | Manual pull trigger — proxied to the worker (#768). | `vault_id` | — | — |
+| POST | `/vault/git/push` | JWT | Manual push trigger — proxied to the worker (#768). | `vault_id` | — | — |
 | POST | `/vault/git/commit` | JWT | Manual commit trigger — proxied to the worker (#768). | — | `VaultGitCommitRequest \| None` | — |
 | GET | `/vault/git/conditions` | JWT | Return per-vault git-sync trigger conditions; always 200 (#772). | `vault_id` | — | `GitSyncConditions` |
 | PUT | `/vault/git/conditions` | JWT | Update per-vault git-sync trigger conditions; always 200 (#772). | `vault_id` | `GitSyncConditions` | `GitSyncConditions` |
@@ -594,6 +594,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | GET | `/vault/git/gitignore` | JWT | Read the vault-root `.gitignore` for the Git Sync settings editor. | — | — | — |
 | PUT | `/vault/git/gitignore` | JWT | Write the vault-root `.gitignore` from the Git Sync settings editor. | — | `VaultGitignorePayload` | — |
 | GET | `/vault/git/internal/link` | JWT | Worker-facing link lookup: repo coordinates, resolved auth token, and conditions. | `vault_id` | — | — |
+| GET | `/vault/git/internal/links` | JWT | Worker-facing discovery of every linked vault (#2595). | — | — | — |
 | POST | `/vault/git/internal/state` | JWT | Worker-facing sync-state report: persisted + broadcast as `vault.git.status` (and `notify_git_conflict` on conflicts) over WebSocket (#768, #772). | — | `VaultGitStateReport` | — |
 | POST | `/vault/import/notion` | JWT | Import a Notion export directory into the vault. | — | `NotionImportRequest` | — |
 | POST | `/vault/import/notion/upload` | JWT | Import a zipped Notion "Markdown & CSV" export uploaded from the UI (#2527). | — | form | — |

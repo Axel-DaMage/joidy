@@ -78,7 +78,7 @@ def vault_id_for_user(user_id: int | None) -> str:
     """Stable ``vault_id`` key for a user's vault: ``default`` for the
     bootstrap owner, ``user:{id}`` for everyone else (#2595)."""
     subdir = user_vault_subdir(user_id)
-    if subdir is None:
+    if subdir is None or user_id is None:
         return DEFAULT_VAULT_ID
     return f"user:{int(user_id)}"
 

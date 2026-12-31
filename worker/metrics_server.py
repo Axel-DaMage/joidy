@@ -58,7 +58,7 @@ MAX_BODY_BYTES = 64 * 1024
 _VAULT_ID_RE = re.compile(r"^(default|user:[1-9][0-9]{0,9})$")
 
 
-def _valid_vault_id(value) -> bool:
+def _valid_vault_id(value: Any) -> bool:
     return isinstance(value, str) and bool(_VAULT_ID_RE.fullmatch(value))
 
 

@@ -449,11 +449,13 @@ def _process_goal_failure(db: Session, goal: Goal, now: datetime, progress: floa
     try:
         from services.joidy_vault_writer import get_objectives_dir, write_goal_file
 
-        obj_dir = get_objectives_dir()
+        # The evaluator sweeps every tenant's goals — the vault write must
+        # land in the goal owner's root, not the bootstrap vault (#2595).
+        obj_dir = get_objectives_dir(goal.user_id)
         if obj_dir:
-            write_goal_file(db, goal, obj_dir)
+            write_goal_file(db, goal, obj_dir, user_id=goal.user_id)
             if new_goal:
-                write_goal_file(db, new_goal, obj_dir)
+                write_goal_file(db, new_goal, obj_dir, user_id=goal.user_id)
     except Exception:
         logger.exception("Failed to write updated goal file")
 

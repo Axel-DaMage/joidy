@@ -39,6 +39,7 @@ import time
 import types
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import auth as shared_auth
 import httpx
@@ -887,13 +888,13 @@ class _RuntimeModule(types.ModuleType):
         "_op_lock": "op_lock",
     }
 
-    def __getattr__(self, name: str):
+    def __getattr__(self, name: str) -> Any:
         field = self._PROXIED_FIELDS.get(name)
         if field is None:
             raise AttributeError(f"module {self.__name__!r} has no attribute {name!r}")
         return getattr(_runtime(), field)
 
-    def __setattr__(self, name: str, value) -> None:
+    def __setattr__(self, name: str, value: Any) -> None:
         field = self._PROXIED_FIELDS.get(name)
         if field is not None:
             setattr(_runtime(), field, value)

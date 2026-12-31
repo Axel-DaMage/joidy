@@ -213,7 +213,8 @@ class TestEndToEndTenancy:
             note = self._create_at(other, "/vault/.users/2/notes/theirs.md")
 
         assert note["source_path"] == "/vault/.users/2/notes/theirs.md"
-        assert db_session.get(Note, note["id"]).user_id == 2
+        note_row = db_session.get(Note, note["id"])
+        assert note_row is not None and note_row.user_id == 2
         written = Path(vp.get_effective_vault_path(2)) / "notes" / "theirs.md"
         assert written.read_text(encoding="utf-8") == "body"
 
@@ -272,7 +273,8 @@ class TestEndToEndTenancy:
         assert res.status_code == 201, res.text
         from models.note import Note
 
-        assert db_session.get(Note, res.json()["id"]).user_id == 2
+        note_row = db_session.get(Note, res.json()["id"])
+        assert note_row is not None and note_row.user_id == 2
 
     def test_worker_bad_user_id_fails_closed(self, db_session: Session, worker_headers):
         with internal_client(db_session) as c:
