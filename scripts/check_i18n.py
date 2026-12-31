@@ -28,10 +28,10 @@ Two defect classes recur in the frontend's locale catalogs:
    frontend-check) — deliberately not duplicated here so the two gates
    cannot drift.
 
-3. **Literal attribute prose** (#2459) — ``aria-label`` / ``title`` /
-   ``placeholder`` values hardcoded in ``.svelte`` templates (the class
-   migrated to locale keys in #2290). The gate flags values that look like
-   prose: they start with a letter, contain whitespace (multi-word), and
+3. **Literal attribute prose** (#2459, #2448) — ``aria-label`` / ``title`` /
+   ``placeholder`` / ``alt`` values hardcoded in ``.svelte`` templates (the
+   class migrated to locale keys in #2290). The gate flags values that look
+   like prose: they start with a letter, contain whitespace (multi-word), and
    have at least one lowercase letter. That heuristic deliberately passes
    the technical literals found across the settings panels — single-word
    format examples (``ghp_...``, ``AIzaSy...``, ``#RRGGBB``, URLs,
@@ -94,12 +94,12 @@ TPL_PREFIX_RE = re.compile(r"""[`'"]([A-Za-z_][\w-]*(?:\.[\w-]*)+)\$\{""")
 # Concatenated prefix: 'items.' + kind / 'a.range' + n → same capture rule.
 CONCAT_PREFIX_RE = re.compile(r"""[`'"]([A-Za-z_][\w-]*(?:\.[\w-]*)+)[`'"]\s*\+""")
 
-# aria-label/title/placeholder="…" in .svelte markup — double or single
+# aria-label/title/placeholder/alt="…" in .svelte markup — double or single
 # quoted. The (?<![\w-]) guard keeps suffix names (`subtitle=`,
 # `data-title=`) out; `="…{x}…"` interpolated values are filtered later.
 ATTR_VALUE_RE = re.compile(
-    r"""(?<![\w-])(aria-label|title|placeholder)\s*=\s*"([^"]*)"|"""
-    r"""(?<![\w-])(aria-label|title|placeholder)\s*=\s*'([^']*)'""",
+    r"""(?<![\w-])(aria-label|title|placeholder|alt)\s*=\s*"([^"]*)"|"""
+    r"""(?<![\w-])(aria-label|title|placeholder|alt)\s*=\s*'([^']*)'""",
     re.DOTALL,
 )
 
@@ -315,7 +315,7 @@ def run_checks(
     if not grown and not shrunk:
         print(f"PASS  orphan keys: 0 new, {len(baseline)} baselined in scripts/i18n_baseline.txt")
 
-    # Check 3: literal prose in aria-label/title/placeholder attributes,
+    # Check 3: literal prose in aria-label/title/placeholder/alt attributes,
     # minus the allowlisted technical literals.
     attr_live = find_literal_attr_prose(repo_root / "frontend" / "src")
     live_keys = {(rel, attr, value) for rel, _line, attr, value in attr_live}
@@ -340,7 +340,7 @@ def run_checks(
         )
     if not flagged and not stale_attrs:
         print(
-            f"PASS  attribute literals: no literal aria-label/title/placeholder "
+            f"PASS  attribute literals: no literal aria-label/title/placeholder/alt "
             f"prose ({len(attr_allowlist)} technical literal(s) allowlisted)"
         )
 
