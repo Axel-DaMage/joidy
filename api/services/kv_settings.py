@@ -19,6 +19,7 @@ tenancy to #2593).
 """
 
 from repositories import ConfigRepository
+from sqlalchemy.orm import Session
 
 USER_SETTINGS_PREFIX = "user_settings:"
 
@@ -28,7 +29,7 @@ def storage_key(user_id: int, key: str) -> str:
     return f"{USER_SETTINGS_PREFIX}{user_id}:{key}"
 
 
-def get(db, user_id: int, key: str) -> str | None:
+def get(db: Session, user_id: int, key: str) -> str | None:
     """Read a per-user blob.
 
     Looks up the namespaced key first; for the bootstrap user it falls back
@@ -43,7 +44,7 @@ def get(db, user_id: int, key: str) -> str | None:
     return raw
 
 
-def set(db, user_id: int, key: str, value: str) -> None:
+def set(db: Session, user_id: int, key: str, value: str) -> None:
     """Persist a per-user blob under the namespaced key."""
     ConfigRepository(db).set(storage_key(user_id, key), value)
 

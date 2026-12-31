@@ -219,13 +219,13 @@ async def _persist_tokens(db: Session, tokens: dict[str, Any], user_id: int) -> 
 @router.get("/status", response_model=SpotifyStatus)
 async def spotify_status(
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """Connection status: configured flag, stored tokens, profile summary."""
-    connected = await asyncio.to_thread(its.is_connected, db, PROVIDER, user)
+    connected = await asyncio.to_thread(its.is_connected, db, PROVIDER, user_id)
     account_summary: dict[str, Any] | None = None
     if connected:
-        token = await its.get_valid_access_token(db, PROVIDER, ss.refresh_tokens, user)
+        token = await its.get_valid_access_token(db, PROVIDER, ss.refresh_tokens, user_id)
         if token:
             try:
                 profile = await ss.get_profile(token)
@@ -242,7 +242,7 @@ async def spotify_status(
 @router.post("/disconnect", response_model=SpotifyDisconnectResponse)
 def spotify_disconnect(
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """Disconnect Spotify — deletes the stored tokens.
 
@@ -251,7 +251,7 @@ def spotify_disconnect(
     valid self-expires within ~1h. Users can fully revoke the app at
     https://www.spotify.com/account/apps/ (``SPOTIFY_MANAGE_APPS_URL``).
     """
-    its.clear_tokens(db, PROVIDER, user)
+    its.clear_tokens(db, PROVIDER, user_id)
     return {"status": "disconnected", "manage_apps_url": ss.SPOTIFY_MANAGE_APPS_URL}
 
 
@@ -264,14 +264,14 @@ def spotify_disconnect(
 async def get_spotify_currently_playing(
     spotify_token: str | None = Header(default=None, alias="X-Spotify-Token"),
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """Current playback state — track, progress, device, shuffle/repeat.
 
     Returns ``{"is_playing": false, ...}`` (200) when nothing is playing;
     Spotify's upstream 204 is normalized, never propagated.
     """
-    token = await _spotify_token(db, spotify_token, user)
+    token = await _spotify_token(db, spotify_token, user_id)
     return await _run(ss.get_playback_state(token))
 
 
@@ -280,10 +280,10 @@ async def get_spotify_recently_played(
     limit: int = Query(default=20, ge=1, le=ss.MAX_PAGE_LIMIT),
     spotify_token: str | None = Header(default=None, alias="X-Spotify-Token"),
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """Recently played tracks (``limit`` ≤ 50)."""
-    token = await _spotify_token(db, spotify_token, user)
+    token = await _spotify_token(db, spotify_token, user_id)
     return await _run(ss.get_recently_played(token, limit=limit))
 
 
@@ -293,10 +293,10 @@ async def get_spotify_top_artists(
     limit: int = Query(default=20, ge=1, le=ss.MAX_PAGE_LIMIT),
     spotify_token: str | None = Header(default=None, alias="X-Spotify-Token"),
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """Top artists for ``time_range`` (Spotify: last 4 weeks / 6 months / all time)."""
-    token = await _spotify_token(db, spotify_token, user)
+    token = await _spotify_token(db, spotify_token, user_id)
     return await _run(ss.get_top_artists(token, time_range=time_range, limit=limit))
 
 
@@ -306,11 +306,11 @@ async def get_spotify_top_tracks(
     limit: int = Query(default=20, ge=1, le=ss.MAX_PAGE_LIMIT),
     spotify_token: str | None = Header(default=None, alias="X-Spotify-Token"),
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """Top tracks for ``time_range`` (backward-compatible with the scaffold:
     ``limit`` only still works, ``time_range`` defaults to ``medium_term``)."""
-    token = await _spotify_token(db, spotify_token, user)
+    token = await _spotify_token(db, spotify_token, user_id)
     return await _run(ss.get_top_tracks(token, time_range=time_range, limit=limit))
 
 
@@ -320,10 +320,10 @@ async def get_spotify_playlists(
     offset: int = Query(default=0, ge=0),
     spotify_token: str | None = Header(default=None, alias="X-Spotify-Token"),
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """The user's playlists (``limit`` ≤ 50, ``offset`` for paging)."""
-    token = await _spotify_token(db, spotify_token, user)
+    token = await _spotify_token(db, spotify_token, user_id)
     return await _run(ss.get_playlists(token, limit=limit, offset=offset))
 
 
@@ -332,10 +332,10 @@ async def get_spotify_playlist(
     playlist_id: str,
     spotify_token: str | None = Header(default=None, alias="X-Spotify-Token"),
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """Single playlist detail + its first page of tracks."""
-    token = await _spotify_token(db, spotify_token, user)
+    token = await _spotify_token(db, spotify_token, user_id)
     return await _run(ss.get_playlist(token, playlist_id))
 
 
@@ -349,10 +349,10 @@ async def spotify_play(
     body: SpotifyPlayRequest | None = None,
     spotify_token: str | None = Header(default=None, alias="X-Spotify-Token"),
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """Resume/start playback — empty body plays on the active device."""
-    token = await _spotify_token(db, spotify_token, user)
+    token = await _spotify_token(db, spotify_token, user_id)
     play_body = body or SpotifyPlayRequest()
     await _run(
         ss.play(
@@ -373,10 +373,10 @@ async def spotify_pause(
     device_id: str | None = Query(default=None),
     spotify_token: str | None = Header(default=None, alias="X-Spotify-Token"),
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """Pause playback on ``device_id`` (or the active device)."""
-    token = await _spotify_token(db, spotify_token, user)
+    token = await _spotify_token(db, spotify_token, user_id)
     await _run(ss.pause(token, device_id=device_id))
     return {"status": "ok"}
 
@@ -386,10 +386,10 @@ async def spotify_next(
     device_id: str | None = Query(default=None),
     spotify_token: str | None = Header(default=None, alias="X-Spotify-Token"),
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """Skip to the next track."""
-    token = await _spotify_token(db, spotify_token, user)
+    token = await _spotify_token(db, spotify_token, user_id)
     await _run(ss.next_track(token, device_id=device_id))
     return {"status": "ok"}
 
@@ -399,9 +399,9 @@ async def spotify_previous(
     device_id: str | None = Query(default=None),
     spotify_token: str | None = Header(default=None, alias="X-Spotify-Token"),
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """Go back to the previous track."""
-    token = await _spotify_token(db, spotify_token, user)
+    token = await _spotify_token(db, spotify_token, user_id)
     await _run(ss.previous_track(token, device_id=device_id))
     return {"status": "ok"}

@@ -140,21 +140,21 @@ async def google_status(db: Session = Depends(get_db), user_id: int = Depends(ge
 @router.post("/disconnect")
 def google_disconnect(
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """Disconnect Google integration — removes the caller's stored tokens."""
-    gts.clear_tokens(db, user)
+    gts.clear_tokens(db, user_id)
     return {"status": "disconnected"}
 
 
 @router.get("/calendars")
 async def get_google_calendars(
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """List Google Calendars. Uses the stored token."""
     try:
-        return await gs.list_calendars(await _access_token(db, user))
+        return await gs.list_calendars(await _access_token(db, user_id))
     except httpx.HTTPStatusError as exc:
         raise HTTPException(status_code=exc.response.status_code, detail="Google API error")
 
@@ -163,11 +163,11 @@ async def get_google_calendars(
 async def get_google_calendar_events(
     calendar_id: str,
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """List events from a Google Calendar. Uses the stored token."""
     try:
-        return await gs.list_events(await _access_token(db, user), calendar_id)
+        return await gs.list_events(await _access_token(db, user_id), calendar_id)
     except httpx.HTTPStatusError as exc:
         raise HTTPException(status_code=exc.response.status_code, detail="Google API error")
 
@@ -175,11 +175,11 @@ async def get_google_calendar_events(
 @router.get("/tasks")
 async def get_google_task_lists(
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """List Google Tasks lists. Uses the stored token."""
     try:
-        return await gs.list_task_lists(await _access_token(db, user))
+        return await gs.list_task_lists(await _access_token(db, user_id))
     except httpx.HTTPStatusError as exc:
         raise HTTPException(status_code=exc.response.status_code, detail="Google API error")
 
@@ -188,12 +188,12 @@ async def get_google_task_lists(
 async def get_google_gmail_messages(
     max_results: int = Query(default=10, ge=1, le=500),
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """List recent Gmail message summaries. Bare id/threadId stubs are
     hydrated with real metadata fields — same fix as the dedicated gmail
     router (#1458)."""
-    access_token = await _access_token(db, user)
+    access_token = await _access_token(db, user_id)
     try:
         stubs = await gs.list_gmail_messages(access_token, max_results)
         return await gms.hydrate_message_stubs(access_token, [m for m in stubs if isinstance(m, dict)])
@@ -205,11 +205,11 @@ async def get_google_gmail_messages(
 async def get_google_contacts(
     page_size: int = 50,
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """List Google Contacts. Uses the stored token."""
     try:
-        return await gs.list_contacts(await _access_token(db, user), page_size)
+        return await gs.list_contacts(await _access_token(db, user_id), page_size)
     except httpx.HTTPStatusError as exc:
         raise HTTPException(status_code=exc.response.status_code, detail="Google API error")
 
@@ -243,26 +243,26 @@ class GoogleCalendarSyncResult(BaseModel):
 @router.get("/calendar/status")
 async def google_calendar_status(
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """Sync status: last run, cached calendars and event count."""
-    status = await asyncio.to_thread(gcs.get_sync_status, db, user)
+    status = await asyncio.to_thread(gcs.get_sync_status, db, user_id)
     status["pending_changes"] = await asyncio.to_thread(task_google_sync.pending_count, db)
-    status["connected"] = await gts.has_valid_connection(db, user)
-    status["reauth_required"] = False if status["connected"] else gts.grant_needs_reauth(user)
+    status["connected"] = await gts.has_valid_connection(db, user_id)
+    status["reauth_required"] = False if status["connected"] else gts.grant_needs_reauth(user_id)
     return status
 
 
 @router.post("/calendar/sync", response_model=GoogleCalendarSyncResult)
 async def google_calendar_sync(
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user_or_internal),
+    user_id: int = Depends(get_current_user_or_internal),
 ) -> Any:
     """Send queued task changes to Google, then sync all selected calendars
     into the local cache."""
     try:
         await asyncio.to_thread(task_google_sync.flush_pending, db)
-        return await gcs.sync_all(db, user)
+        return await gcs.sync_all(db, user_id)
     except RuntimeError as exc:
         raise HTTPException(status_code=401, detail=str(exc))
     except httpx.HTTPStatusError as exc:
@@ -275,11 +275,11 @@ def google_calendar_events(
     end: datetime | None = Query(default=None, description="ISO upper bound (inclusive)"),
     calendar_id: str | None = Query(default=None),
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """Read cached calendar events. Served locally — no Google API call."""
-    events: list[GoogleCalendarEvent] = gcs.get_cached_events(db, start, end, calendar_id, user)
-    colors = gcs.effective_colors(db, events, user)
+    events: list[GoogleCalendarEvent] = gcs.get_cached_events(db, start, end, calendar_id, user_id)
+    colors = gcs.effective_colors(db, events, user_id)
     return [
         GoogleCalendarEventOut(
             google_id=e.google_id,
@@ -333,10 +333,10 @@ class GoogleEventPatchIn(BaseModel):
 async def google_calendar_create_event(
     body: GoogleEventWriteIn,
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """Create a Google Calendar event from joidy (write-back, #1233)."""
-    token = await _access_token(db, user)
+    token = await _access_token(db, user_id)
     try:
         created = await gcs.create_google_event(
             db,
@@ -349,7 +349,7 @@ async def google_calendar_create_event(
             location=body.location,
             attendees=body.attendees,
             color_id=body.color_id,
-            user_id=user,
+            user_id=user_id,
         )
     except gcs.GoogleReconsentRequired as exc:
         raise HTTPException(status_code=403, detail=str(exc))
@@ -370,10 +370,10 @@ async def google_calendar_update_event(
     body: GoogleEventPatchIn,
     calendar_id: str = Query(default="primary"),
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """Patch a Google Calendar event from joidy (write-back, #1233)."""
-    token = await _access_token(db, user)
+    token = await _access_token(db, user_id)
     patch = body.model_dump(exclude_unset=True, exclude_none=True)
     # Translate joidy field names to Google's payload keys (#1658).
     if "color_id" in patch:
@@ -381,7 +381,7 @@ async def google_calendar_update_event(
     if "attendees" in patch:
         patch["attendees"] = gcs._google_attendees(patch["attendees"])
     try:
-        updated = await gcs.update_google_event(db, token, calendar_id, google_event_id, patch, user_id=user)
+        updated = await gcs.update_google_event(db, token, calendar_id, google_event_id, patch, user_id=user_id)
     except gcs.GoogleReconsentRequired as exc:
         raise HTTPException(status_code=403, detail=str(exc))
     except httpx.HTTPStatusError as exc:
@@ -400,12 +400,12 @@ async def google_calendar_delete_event(
     google_event_id: str,
     calendar_id: str = Query(default="primary"),
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """Delete a Google Calendar event from joidy (write-back, #1233)."""
-    token = await _access_token(db, user)
+    token = await _access_token(db, user_id)
     try:
-        await gcs.delete_google_event(db, token, calendar_id, google_event_id, user_id=user)
+        await gcs.delete_google_event(db, token, calendar_id, google_event_id, user_id=user_id)
     except gcs.GoogleReconsentRequired as exc:
         raise HTTPException(status_code=403, detail=str(exc))
     except httpx.HTTPStatusError as exc:

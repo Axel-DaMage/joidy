@@ -166,13 +166,13 @@ async def _persist_tokens(db: Session, tokens: dict[str, Any], user_id: int) -> 
 @router.get("/status", response_model=StravaStatus)
 async def strava_status(
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """Connection status: configured flag, stored tokens, athlete summary."""
-    connected = await asyncio.to_thread(its.is_connected, db, PROVIDER, user)
+    connected = await asyncio.to_thread(its.is_connected, db, PROVIDER, user_id)
     athlete_summary: dict[str, Any] | None = None
     if connected:
-        token = await its.get_valid_access_token(db, PROVIDER, ss.refresh_tokens, user)
+        token = await its.get_valid_access_token(db, PROVIDER, ss.refresh_tokens, user_id)
         if token:
             try:
                 athlete = await ss.get_athlete(token)
@@ -191,16 +191,16 @@ async def strava_status(
 @router.post("/disconnect")
 async def strava_disconnect(
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """Disconnect Strava — deauthorizes at Strava (best-effort) and deletes tokens."""
-    row = await asyncio.to_thread(its.get_stored_token, db, PROVIDER, user)
+    row = await asyncio.to_thread(its.get_stored_token, db, PROVIDER, user_id)
     if row and row.access_token:
         try:
             await ss.deauthorize(row.access_token)
         except Exception:  # noqa: BLE001 — local disconnect must succeed even if Strava is down
             logger.warning("[strava] deauthorize failed; clearing local tokens anyway", exc_info=True)
-    await asyncio.to_thread(its.clear_tokens, db, PROVIDER, user)
+    await asyncio.to_thread(its.clear_tokens, db, PROVIDER, user_id)
     return {"status": "disconnected"}
 
 
@@ -217,13 +217,13 @@ async def get_strava_activities(
     after: int | None = Query(default=None),
     sport_type: str | None = Query(default=None, description="Case-insensitive sport filter (e.g. run, ride, swim)"),
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """List recent Strava activities.
 
     Uses the stored token (auto-refreshed server-side).
     """
-    token = await _strava_token(db, user)
+    token = await _strava_token(db, user_id)
     try:
         activities = await ss.list_activities(token, per_page=per_page, page=page, before=before, after=after)
     except httpx.HTTPStatusError as exc:
@@ -237,10 +237,10 @@ async def get_strava_activities(
 async def get_strava_activity(
     activity_id: int,
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """Get a single activity's full detail (map, laps/splits, elevation, …)."""
-    token = await _strava_token(db, user)
+    token = await _strava_token(db, user_id)
     try:
         return await ss.get_activity(token, activity_id)
     except httpx.HTTPStatusError as exc:
@@ -252,11 +252,11 @@ async def get_strava_activity_streams(
     activity_id: int,
     keys: str = Query(default=ss.DEFAULT_STREAM_KEYS, description="Comma-separated stream keys"),
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """Get time-series streams (time, latlng, altitude, heartrate, …) for the
     activity detail view — map route + elevation chart."""
-    token = await _strava_token(db, user)
+    token = await _strava_token(db, user_id)
     try:
         return await ss.get_activity_streams(token, activity_id, keys=keys)
     except httpx.HTTPStatusError as exc:
@@ -266,10 +266,10 @@ async def get_strava_activity_streams(
 @router.get("/athlete")
 async def get_strava_athlete(
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """Get the authenticated Strava athlete profile."""
-    token = await _strava_token(db, user)
+    token = await _strava_token(db, user_id)
     try:
         return await ss.get_athlete(token)
     except httpx.HTTPStatusError as exc:
@@ -279,12 +279,12 @@ async def get_strava_athlete(
 @router.get("/stats")
 async def get_strava_stats(
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """Get athlete stats: recent totals, year-to-date and all-time."""
-    token = await _strava_token(db, user)
+    token = await _strava_token(db, user_id)
     try:
-        stored = await asyncio.to_thread(its.get_stored_token, db, PROVIDER, user)
+        stored = await asyncio.to_thread(its.get_stored_token, db, PROVIDER, user_id)
         return await ss.get_stats(token, athlete_id=stored.account_id if stored else None)
     except httpx.HTTPStatusError as exc:
         raise _map_strava_error(exc) from exc
@@ -295,10 +295,10 @@ async def get_strava_routes(
     per_page: int = Query(default=30, ge=1, le=200),
     page: int = Query(default=1, ge=1),
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """List the athlete's saved routes."""
-    token = await _strava_token(db, user)
+    token = await _strava_token(db, user_id)
     try:
         return await ss.list_routes(token, per_page=per_page, page=page)
     except httpx.HTTPStatusError as exc:
@@ -313,7 +313,7 @@ async def get_strava_routes(
 @router.post("/sync", response_model=StravaSyncResult)
 async def strava_sync(
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """Pull recent activities and award XP idempotently.
 
@@ -321,7 +321,7 @@ async def strava_sync(
     bonus per ISO week present in the window (``strava:week:<year>-W<ww>``).
     Replays/re-syncs can never double-award.
     """
-    token = await _strava_token(db, user)
+    token = await _strava_token(db, user_id)
     try:
         result = await ss.sync_recent_activities(db, token)
     except httpx.HTTPStatusError as exc:

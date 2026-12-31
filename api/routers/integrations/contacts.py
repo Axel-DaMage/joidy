@@ -292,12 +292,12 @@ def _payload(body: ContactWriteIn) -> dict:
 @router.get("/status", response_model=ContactsStatusOut)
 async def contacts_status(
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """Connection state plus contacts read/write scope capability."""
-    can_read, can_write = await asyncio.to_thread(gccs.contacts_capabilities, db, user)
+    can_read, can_write = await asyncio.to_thread(gccs.contacts_capabilities, db, user_id)
     return {
-        "connected": await gts.has_valid_connection(db, user),
+        "connected": await gts.has_valid_connection(db, user_id),
         "contacts_read": can_read,
         "contacts_write": can_write,
     }
@@ -308,10 +308,10 @@ async def list_contact_groups(
     page_size: int = Query(default=100, ge=1, le=1000),
     page_token: str | None = Query(default=None, max_length=2048),
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """List Google contact groups (``contactGroups/{id}`` resource names)."""
-    access_token = await _read_token(db, user)
+    access_token = await _read_token(db, user_id)
     try:
         return await gccs.list_contact_groups(access_token, page_size, page_token)
     except gccs.ContactsReconsentRequired as exc:
@@ -329,10 +329,10 @@ async def list_contacts(
     page_size: int = Query(default=100, ge=1, le=1000),
     page_token: str | None = Query(default=None, max_length=2048),
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """List contacts, optionally filtered by search query or contact group."""
-    access_token = await _read_token(db, user)
+    access_token = await _read_token(db, user_id)
     search = (q or query or "").strip() or None
     try:
         return await gccs.list_contacts(
@@ -355,10 +355,10 @@ async def list_contacts(
 async def create_contact(
     body: ContactWriteIn,
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """Create a Google contact (requires the ``contacts`` write scope)."""
-    access_token = await _write_token(db, user)
+    access_token = await _write_token(db, user_id)
     try:
         return await gccs.create_contact(access_token, _payload(body))
     except gccs.ContactsReconsentRequired as exc:
@@ -373,10 +373,10 @@ async def create_contact(
 async def get_contact(
     resource_name: str,
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """Contact detail. ``resource_name`` is ``people/{id}`` (URL-encoded path)."""
-    access_token = await _read_token(db, user)
+    access_token = await _read_token(db, user_id)
     try:
         return await gccs.get_contact(access_token, resource_name)
     except gccs.ContactsReconsentRequired as exc:
@@ -392,10 +392,10 @@ async def update_contact(
     resource_name: str,
     body: ContactWriteIn,
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """Update a contact — provided sections fully replace stored ones."""
-    access_token = await _write_token(db, user)
+    access_token = await _write_token(db, user_id)
     try:
         return await gccs.update_contact(access_token, resource_name, _payload(body), etag=body.etag)
     except gccs.ContactsReconsentRequired as exc:
@@ -410,10 +410,10 @@ async def update_contact(
 async def delete_contact(
     resource_name: str,
     db: Session = Depends(get_db),
-    user: dict = Depends(get_current_user),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """Delete a contact."""
-    access_token = await _write_token(db, user)
+    access_token = await _write_token(db, user_id)
     try:
         await gccs.delete_contact(access_token, resource_name)
     except gccs.ContactsReconsentRequired as exc:
