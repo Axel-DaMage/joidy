@@ -12,7 +12,7 @@ Covers:
   the whole rotation family; foreign/nonexistent families both 404 (no
   enumeration).
 - ``DELETE /users/{id}/sessions``: admin-only mass revocation; non-admins and
-  JWTs with no users row fail closed with 403.
+  JWTs with no users row fail closed with the canonical 401/403 auth errors.
 """
 
 import sys
@@ -27,12 +27,11 @@ if "sqlite_vec" not in sys.modules:
 
 from config import settings
 from fastapi.testclient import TestClient
-from main import app
 from models.refresh_token import RefreshToken
 from models.user import User, UserRole
 from services.auth_service import (
     TOKEN_TYPE_REFRESH,
-    get_current_user,
+    create_access_token,
     hash_password,
     verify_token,
 )
@@ -267,20 +266,21 @@ def test_admin_revoke_denied_for_non_admin(client: TestClient, db_session):
 
 def test_admin_revoke_denied_without_users_row(client: TestClient):
     """No users row for the caller (e.g. un-seeded dev bypass) → fail closed."""
-    assert client.delete("/users/7/sessions").status_code == 403
+    assert client.delete("/users/7/sessions").status_code == 401
 
 
 def test_admin_revoke_requires_auth(client_no_auth: TestClient):
     assert client_no_auth.delete("/users/7/sessions").status_code == 401
 
 
-def test_admin_revoke_scoped_per_user(client: TestClient, db_session):
-    """A caller authenticated as a non-admin user id cannot pass the admin
-    gate even when their JWT user differs from the target."""
-    db_session.add(User(id=1, username="root", password_hash="x", role=UserRole.ADMIN))
+def test_admin_revoke_scoped_per_user(client: TestClient, db_session, monkeypatch):
+    """A non-admin caller cannot pass the admin gate even when their JWT user
+    differs from the target."""
+    monkeypatch.setattr(settings, "auth_password", hash_password("s3cret"))
+    monkeypatch.setattr(settings, "secret_key", "test-secret-key-for-sessions")
+    db_session.add(User(id=2, username="view", password_hash="x", role=UserRole.VIEWER))
     db_session.commit()
-    app.dependency_overrides[get_current_user] = lambda: 2
+    token = create_access_token(user_id=2, username="view", role=UserRole.VIEWER.value)
 
-    # The override only moves the *user id* the dependency reports; the
-    # caller still maps to no admin row → 403.
-    assert client.delete("/users/7/sessions").status_code == 403
+    response = client.delete("/users/7/sessions", headers={"Authorization": f"Bearer {token}"})
+    assert response.status_code == 403
