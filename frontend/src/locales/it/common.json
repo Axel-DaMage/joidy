@@ -865,7 +865,13 @@
       "shuttingDown": "Arresto…",
       "confirmShutdown": "Conferma arresto",
       "dockerUnavailable": "Docker non è disponibile. Usa la CLI (`joidy down`) per arrestare i servizi.",
-      "hint": "Iberna: arresta AI Service e Worker (l'API e il database restano disponibili). Arresta: ferma tutto tranne l'API e il database — usa `joidy up` per riavviare."
+      "hint": "Iberna: arresta AI Service e Worker (l'API e il database restano disponibili). Arresta: ferma tutto tranne l'API e il database — usa `joidy up` per riavviare.",
+      "tunnelTitle": "Tunnel di condivisione (link pubblici alle note)",
+      "tunnelStatusError": "Impossibile ottenere lo stato del tunnel di condivisione",
+      "tunnelDisabled": "Il tunnel di condivisione è disattivato. Imposta `SHARE_TUNNEL_ENABLED=true` in .env ed esegui `joidy up` per rendere i link di condivisione raggiungibili da Internet.",
+      "tunnelPending": "Il tunnel di condivisione è attivo ma non ha ancora registrato un URL pubblico — apparirà qui quando cloudflared si connette (vedi `joidy logs share-tunnel`).",
+      "tunnelCopy": "Copia URL pubblico",
+      "tunnelHint": "I link di condivisione sono esposti tramite un tunnel `*.trycloudflare.com` effimero che serve solo le pagine delle note condivise — l'URL cambia a ogni riavvio e i link delle sessioni precedenti smettono di funzionare."
     },
     "roles": {
       "admin": "Admin",
@@ -3582,7 +3588,6 @@
     "roleTitle": "{name} ({role})"
   },
   "sharedNote": {
-    "loading": "Caricamento nota condivisa…",
     "notFound": "Nota condivisa non trovata",
     "missingToken": "Token di condivisione mancante",
     "loadError": "Impossibile caricare la nota condivisa",

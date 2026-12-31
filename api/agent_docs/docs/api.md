@@ -73,7 +73,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 <!-- BEGIN GENERATED ENDPOINTS (api/scripts/gen_api_reference.py) -->
 <!-- Do not edit by hand: run `make api-docs` to regenerate. -->
 
-328 operations in 42 groups (grouped by OpenAPI tag; integrations by provider).
+331 operations in 44 groups (grouped by OpenAPI tag; integrations by provider).
 
 ### core
 
@@ -501,6 +501,19 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | POST | `/ritual/startup/skip` | JWT | Skip today — unlocks the app; the Startup can still be completed later the same ritual day. | — | — | — |
 | POST | `/ritual/close` | JWT | Close a ritual day. Today's close is `close_mode=manual`; passing a past `day` resolves that still-open session with `close_mode=auto` (the Startup step-0 path). Idempotent. | — | `ClosePayload \| None` | — |
 | GET | `/ritual/shortlist` | JWT | Ranked shortlist for the current ritual day. | `context` | — | — |
+
+### share-tunnel
+
+| Method | Path | Auth | Summary | Query | Body | Response |
+|--------|------|------|---------|-------|------|----------|
+| GET | `/share-tunnel/status` | JWT | Tunnel status for Settings/CLI: enabled flag, live URL, active state. | — | — | — |
+
+### share-tunnel-internal
+
+| Method | Path | Auth | Summary | Query | Body | Response |
+|--------|------|------|---------|-------|------|----------|
+| POST | `/internal/share-tunnel/register` | No | Register the ephemeral `*.trycloudflare.com` URL assigned to this run. | — | `TunnelRegisterIn` | — |
+| POST | `/internal/share-tunnel/unregister` | No | Tear down tunnel state on shutdown; restores the previous public_url. | — | — | — |
 
 ### skills
 

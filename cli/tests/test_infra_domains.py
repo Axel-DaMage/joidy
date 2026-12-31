@@ -171,3 +171,23 @@ def test_system_power_disabled_endpoint_maps_404(invoke, api):
     api.respond["fn"] = lambda req: httpx.Response(404, json={"detail": "Not Found"})
     result = invoke("system", "power", "sleep", "--json")
     assert result.exit_code == 4
+
+
+# ─── share-tunnel (#2572) ────────────────────────────────────────────────────
+
+
+def test_share_tunnel_status(invoke, api):
+    payload = {
+        "enabled": True,
+        "url": "https://frost-pine-river-42.trycloudflare.com",
+        "registered_at": "2026-12-27T00:00:00+00:00",
+        "public_url": "https://frost-pine-river-42.trycloudflare.com",
+        "active": True,
+    }
+    api.respond["fn"] = lambda req: httpx.Response(200, json=payload)
+    result = invoke("share-tunnel", "status", "--json")
+    assert result.exit_code == 0, combined(result)
+    request = api.records[-1]
+    assert request.method == "GET"
+    assert request.url.path == "/share-tunnel/status"
+    assert output_json(result) == payload
