@@ -3572,6 +3572,14 @@
     "missingToken": "Brak tokena udostępniania",
     "loadError": "Nie udało się załadować udostępnionej notatki",
     "canEdit": "Może edytować",
-    "viewOnly": "Tylko do odczytu"
+    "viewOnly": "Tylko do odczytu",
+    "namePromptTitle": "Wybierz nazwę wyświetlaną",
+    "namePromptBody": "Inni współpracownicy będą widzieć tę nazwę, gdy pracujesz nad tą notatką.",
+    "nameLabel": "Nazwa wyświetlana",
+    "namePlaceholder": "np. Alex",
+    "nameContinue": "Kontynuuj",
+    "continueAnonymously": "Kontynuuj anonimowo",
+    "changeName": "Zmień nazwę wyświetlaną",
+    "setName": "Ustaw nazwę"
   }
 }

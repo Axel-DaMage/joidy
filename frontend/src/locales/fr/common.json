@@ -3572,6 +3572,14 @@
     "missingToken": "Jeton de partage manquant",
     "loadError": "Impossible de charger la note partagée",
     "canEdit": "Peut modifier",
-    "viewOnly": "Lecture seule"
+    "viewOnly": "Lecture seule",
+    "namePromptTitle": "Choisissez un nom d'affichage",
+    "namePromptBody": "Les autres collaborateurs verront ce nom pendant que vous travaillez sur cette note.",
+    "nameLabel": "Nom d'affichage",
+    "namePlaceholder": "ex. Alex",
+    "nameContinue": "Continuer",
+    "continueAnonymously": "Continuer anonymement",
+    "changeName": "Modifier le nom d'affichage",
+    "setName": "Définir le nom"
   }
 }

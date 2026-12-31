@@ -3572,6 +3572,14 @@
     "missingToken": "缺少分享令牌",
     "loadError": "无法加载分享的笔记",
     "canEdit": "可编辑",
-    "viewOnly": "仅查看"
+    "viewOnly": "仅查看",
+    "namePromptTitle": "选择显示名称",
+    "namePromptBody": "在你处理此笔记时，其他协作者将看到此名称。",
+    "nameLabel": "显示名称",
+    "namePlaceholder": "例如 Alex",
+    "nameContinue": "继续",
+    "continueAnonymously": "匿名继续",
+    "changeName": "更改显示名称",
+    "setName": "设置名称"
   }
 }

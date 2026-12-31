@@ -170,6 +170,27 @@ export function storeShareName(shareToken: string, name: string): string {
   return clean;
 }
 
+let shareIdFallbackCounter = 0;
+
+/**
+ * Random per-session collaborator id (#2575). Prefers crypto.randomUUID;
+ * falls back to crypto.getRandomValues (available in insecure contexts
+ * where randomUUID is not) and, as a last resort when WebCrypto is absent
+ * entirely, a timestamp + monotonic counter — the id only needs to
+ * distinguish collaborators within a session, never secrecy.
+ */
+function newShareClientId(): string {
+  if (typeof crypto !== 'undefined') {
+    if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+    if (typeof crypto.getRandomValues === 'function') {
+      const bytes = crypto.getRandomValues(new Uint8Array(16));
+      return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    }
+  }
+  shareIdFallbackCounter += 1;
+  return `${Date.now().toString(36)}-${shareIdFallbackCounter.toString(36)}`;
+}
+
 /**
  * Per-browser collaborator id for a share link, lazily created and kept in
  * sessionStorage (#2575). Two visitors on the same link get distinct ids —
@@ -181,10 +202,7 @@ function getOrCreateShareClientId(shareToken: string): string {
   const key = `${SHARE_ID_KEY_PREFIX}${shareToken}`;
   const existing = store?.getItem(key);
   if (existing) return existing;
-  const id =
-    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-      ? crypto.randomUUID()
-      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+  const id = newShareClientId();
   try {
     store?.setItem(key, id);
   } catch {

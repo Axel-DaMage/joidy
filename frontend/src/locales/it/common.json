@@ -3572,6 +3572,14 @@
     "missingToken": "Token di condivisione mancante",
     "loadError": "Impossibile caricare la nota condivisa",
     "canEdit": "Può modificare",
-    "viewOnly": "Solo visualizzazione"
+    "viewOnly": "Solo visualizzazione",
+    "namePromptTitle": "Scegli un nome visualizzato",
+    "namePromptBody": "Gli altri collaboratori vedranno questo nome mentre lavori su questa nota.",
+    "nameLabel": "Nome visualizzato",
+    "namePlaceholder": "es. Alex",
+    "nameContinue": "Continua",
+    "continueAnonymously": "Continua in modo anonimo",
+    "changeName": "Cambia nome visualizzato",
+    "setName": "Imposta nome"
   }
 }
