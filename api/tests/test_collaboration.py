@@ -15,10 +15,17 @@ import base64
 from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock, patch
 
+import jwt
 from config import settings
 from models.note import Note
 from routers.collaboration import MAX_CRDT_STATE_B64_LENGTH
-from services.auth_service import create_access_token
+from services.auth_service import (
+    ALGORITHM,
+    AUDIENCE,
+    ISSUER,
+    TOKEN_TYPE_ACCESS,
+    create_access_token,
+)
 from services.collab_service import (
     authorize_collab_connection,
     create_share,
@@ -306,6 +313,69 @@ class TestCollabAuthorizationAndPresence:
         auth = authorize_collab_connection(db_session, note.id, peer_host="127.0.0.1")
         assert auth["allowed"] is False
         assert auth["reason"] == "Account disabled"
+
+    def test_authorize_jwt_without_sub_claim_denied(self, db_session):
+        """A verified token with no ``sub`` has no account to enforce —
+        fail closed rather than silently mapping to bootstrap user 1."""
+        note = _make_note(db_session)
+        forged = jwt.encode(
+            {
+                "username": "nosub",
+                "exp": datetime.now(UTC) + timedelta(hours=1),
+                "iat": datetime.now(UTC),
+                "iss": ISSUER,
+                "aud": AUDIENCE,
+                "typ": TOKEN_TYPE_ACCESS,
+            },
+            settings.secret_key,
+            algorithm=ALGORITHM,
+        )
+        auth = authorize_collab_connection(db_session, note.id, jwt_token=forged)
+        assert auth["allowed"] is False
+        assert auth["reason"] == "Missing or invalid authentication token"
+
+    def test_authorize_jwt_malformed_sub_denied(self, db_session):
+        """A verified token whose ``sub`` is not an integer fails closed."""
+        note = _make_note(db_session)
+        forged = jwt.encode(
+            {
+                "sub": "not-a-user-id",
+                "exp": datetime.now(UTC) + timedelta(hours=1),
+                "iat": datetime.now(UTC),
+                "iss": ISSUER,
+                "aud": AUDIENCE,
+                "typ": TOKEN_TYPE_ACCESS,
+            },
+            settings.secret_key,
+            algorithm=ALGORITHM,
+        )
+        auth = authorize_collab_connection(db_session, note.id, jwt_token=forged)
+        assert auth["allowed"] is False
+        assert auth["reason"] == "Missing or invalid authentication token"
+
+    def test_authorize_deactivated_jwt_does_not_fall_through_to_share(self, db_session):
+        """Mixed credentials: a verified-but-deactivated JWT is denied before
+        the share token is considered — the share path must not resurrect the
+        account's collab access."""
+        note = _make_note(db_session)
+        share = create_share(db_session, note.id, role="editor")
+        assert share is not None
+        user = _seed_collab_user(db_session, username="collab-mixed-inactive", is_active=False)
+        token = create_access_token(user_id=user.id, username=user.username, role=user.role.value)
+        auth = authorize_collab_connection(db_session, note.id, jwt_token=token, share_token=share.share_token)
+        assert auth["allowed"] is False
+        assert auth["reason"] == "Account disabled"
+
+    def test_authorize_invalid_jwt_falls_through_to_share(self, db_session):
+        """An unverifiable JWT never reaches the users-row check, so a valid
+        share token still authorizes as a guest (existing precedence)."""
+        note = _make_note(db_session)
+        share = create_share(db_session, note.id, role="editor")
+        assert share is not None
+        auth = authorize_collab_connection(db_session, note.id, jwt_token="not.a.jwt", share_token=share.share_token)
+        assert auth["allowed"] is True
+        assert auth["role"] == "editor"
+        assert auth["share_id"] == share.id
 
     def test_authorize_with_share_token_respects_role(self, db_session):
         note = _make_note(db_session)

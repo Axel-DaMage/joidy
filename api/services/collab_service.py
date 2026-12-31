@@ -365,14 +365,18 @@ def authorize_collab_connection(
     if jwt_token:
         payload = verify_token(jwt_token)
         if payload:
+            # A verified token without a ``sub`` claim — or with one that is
+            # not an integer — has no account to enforce against: fail closed
+            # instead of silently mapping onto the legacy bootstrap user 1.
+            sub = payload.get("sub")
             try:
-                user_pk = int(payload.get("sub", "1"))
+                user_pk = int(sub)
             except (TypeError, ValueError):
                 return {"allowed": False, "reason": "Missing or invalid authentication token"}
             denial = _collab_user_denial(db, user_pk)
             if denial is not None:
                 return denial
-            user_id = str(payload.get("sub", "1"))
+            user_id = str(sub)
             username = (display_name or "").strip() or str(payload.get("username", "user"))
             return {
                 "allowed": True,
