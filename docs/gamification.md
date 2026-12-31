@@ -78,13 +78,15 @@ Los niveles ya no usan una tabla fija: el coste de cada transición
 
 ```python
 MAX_LEVEL = 100
-DEFAULT_CURVE_BASE_XP = 2.5      # XP de la transición nivel 1 → 2
-DEFAULT_CURVE_GROWTH = 2 ** 0.1  # ≈ 1.0718 — ratio entre niveles consecutivos
+DEFAULT_CURVE_BASE_XP = 2.5  # XP de la transición nivel 1 → 2
+DEFAULT_CURVE_GROWTH = 2**0.1  # ≈ 1.0718 — ratio entre niveles consecutivos
 
-def xp_for_level(level):            # coste de level → level+1
+
+def xp_for_level(level):  # coste de level → level+1
     return base * growth ** (level - 1)
 
-def cumulative_xp_for_level(level): # XP total para *alcanzar* level (nivel 1 = 0)
+
+def cumulative_xp_for_level(level):  # XP total para *alcanzar* level (nivel 1 = 0)
     return base * (growth ** (level - 1) - 1) / (growth - 1)
 ```
 
@@ -107,8 +109,8 @@ menos: el n-ésimo award se multiplica por `decay_factor ** (n-1)`, redondeado
 half-up. La primera ocurrencia del día siempre paga precio completo.
 
 ```python
-DEFAULT_DECAY_FACTOR = 0.65       # xp_decay_factor
-DEFAULT_DECAY_FREE_AFTER = 12     # xp_decay_free_after — más allá paga 0
+DEFAULT_DECAY_FACTOR = 0.65  # xp_decay_factor
+DEFAULT_DECAY_FREE_AFTER = 12  # xp_decay_free_after — más allá paga 0
 ```
 
 Ejemplo con `note_created` (10 XP base):
@@ -353,7 +355,7 @@ freezes (`freeze_count`) son por-racha y no comparten el stock global.
 
 ### 6.2 Check-in
 
-```python
+```text
 POST /personal-streaks/{id}/checkin
 ```
 
@@ -367,7 +369,7 @@ POST /personal-streaks/{id}/checkin
 
 ### 6.3 Freeze
 
-```python
+```text
 POST /personal-streaks/{id}/freeze
 ```
 
@@ -428,9 +430,9 @@ CREATE TABLE user_stats (
 **En `api/config.py`:**
 
 ```python
-xp_table_json: str = ""   # Override en bloque de la tabla de XP (JSON dict)
-user_timezone            # Zona horaria del día lógico
-ritual_day_cutoff_hour   # Hora de rollover del día lógico (default 4)
+xp_table_json: str = ""  # Override en bloque de la tabla de XP (JSON dict)
+user_timezone  # Zona horaria del día lógico
+ritual_day_cutoff_hour  # Hora de rollover del día lógico (default 4)
 ```
 
 **Claves `system_config` (leídas por `gamification_engine.py`, cache 30 s):**

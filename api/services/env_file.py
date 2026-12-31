@@ -223,10 +223,19 @@ def _regex_validator(pattern: re.Pattern, description: str) -> Callable[[str, st
 
 
 def _validate_path_value(key: str, value: str) -> str:
-    """Absolute, ~-relative or ./-relative POSIX path; normalized on return."""
+    """Absolute, ~-relative or ./-relative POSIX path; normalized on return.
+
+    A leading ``./`` is preserved through normalization: the .env file feeds
+    docker-compose bind mounts, where a bare ``data/vault`` parses as a named
+    volume instead of a relative host path — persisting the stripped form
+    breaks the project's ``up``/``down`` (observed in the #2615 e2e teardown).
+    """
     if "\\" in value or not _PATH_START_RE.match(value):
         raise ValueError(f"{key}: expected a filesystem path (got {value!r})")
-    return os.path.normpath(value)
+    normalized = os.path.normpath(value)
+    if value.startswith("./") and not normalized.startswith(("/", "~", ".")):
+        normalized = f"./{normalized}"
+    return normalized
 
 
 def _validate_rel_folder_value(key: str, value: str) -> str:

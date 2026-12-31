@@ -80,6 +80,16 @@ def test_validate_env_value_normalizes_paths():
     assert validate_env_value("JOIDY_VAULT_PATH", "~/Documentos/notas") == "~/Documentos/notas"
 
 
+def test_validate_env_value_preserves_dot_slash_prefix():
+    # "./data/vault" must NOT collapse to "data/vault": in .env that value
+    # feeds docker-compose mounts, where a bare relative path parses as a
+    # named volume — the stripped form broke `compose down` in the #2615 e2e
+    # teardown ("service \"worker\" refers to undefined volume data/vault").
+    assert validate_env_value("JOIDY_VAULT_PATH", "./data/vault") == "./data/vault"
+    assert validate_env_value("JOIDY_VAULT_PATH", "./data//vault/") == "./data/vault"
+    assert validate_env_value("JOIDY_VAULT_PATH", "./../outside") == "../outside"
+
+
 def test_validate_env_value_accepts_spaces_in_paths():
     # Paths legitimately contain spaces — they are a blocklist check, not a
     # charset whitelist (unicode names keep working too).

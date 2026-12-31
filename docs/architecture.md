@@ -180,7 +180,7 @@ Migración incremental (#2049): `api/services/goal_service.py` es el módulo de 
 
 **Inventario completo de routers registrados (`api/main.py`):**
 
-La API registra **41 módulos de routers** (34 en `api/routers/` + 7 en `api/routers/integrations/`), lo que equivale a **48 sitios de llamada `app.include_router(...)`** (47 activos en tiempo de ejecución; la bifurcación `system.router` / `system.disabled_router` es mutuamente excluyente según `POWER_MANAGEMENT_ENABLED`, y `vault_webhook` registra además el alias deprecado `deprecated_router` desde #2492).
+La API registra **42 módulos de routers** (35 en `api/routers/` + 7 en `api/routers/integrations/`), lo que equivale a **49 sitios de llamada `app.include_router(...)`** (48 activos en tiempo de ejecución; la bifurcación `system.router` / `system.disabled_router` es mutuamente excluyente según `POWER_MANAGEMENT_ENABLED`, y `vault_webhook` registra además el alias deprecado `deprecated_router` desde #2492).
 
 | Módulo | Prefijo | Autenticación | Propósito |
 |--------|---------|---------------|-----------|
@@ -243,8 +243,8 @@ api/
 │   ├── rate_limit.py
 │   ├── request_id.py
 │   └── security_headers.py
-├── routers/                     # 34 routers + 7 de integraciones
-│   ├── achievements.py, ai.py, analytics.py, auth.py, calendar_tasks.py,
+├── routers/                     # 35 routers + 7 de integraciones
+│   ├── achievements.py, agent_docs.py, ai.py, analytics.py, auth.py, calendar_tasks.py,
 │   ├── collaboration.py, config.py, export.py, focus.py, folders.py,
 │   ├── gamification.py, goals.py, internal_tools.py, diagnostics.py,
 │   ├── inbox.py, metrics.py, mood.py, notes.py, vault_webhook.py,
@@ -290,12 +290,12 @@ volumes:
 ```python
 database_url: str = "postgresql+psycopg2://joidy:joidy@postgres:5432/joidy"
 ai_service_url: str = "http://ai-service:8002"
-ai_service_enabled: bool = True   # En docker-compose.yml (prod) por defecto false
+ai_service_enabled: bool = True  # En docker-compose.yml (prod) por defecto false
 worker_url: str = "http://worker:8001"
-secret_key: str = ""              # Obligatoria en producción (no placeholder)
-internal_secret: str = ""         # API -> ai-service (X-Internal-Secret)
-internal_api_token: str = ""      # Worker -> API (Bearer)
-app_env: str = "development"      # En docker-compose.yml (prod) por defecto production
+secret_key: str = ""  # Obligatoria en producción (no placeholder)
+internal_secret: str = ""  # API -> ai-service (X-Internal-Secret)
+internal_api_token: str = ""  # Worker -> API (Bearer)
+app_env: str = "development"  # En docker-compose.yml (prod) por defecto production
 cors_allowed_origins: str = ""
 trusted_proxies: str = ""
 power_management_enabled: bool = False
@@ -303,9 +303,9 @@ embedding_retry_max_attempts: int = 8
 embedding_retry_base_seconds: int = 60
 upload_dir: str = "data/uploads"
 upload_max_image_bytes: int = 10 * 1024 * 1024  # 10 MB
-upload_max_file_bytes: int = 50 * 1024 * 1024   # 50 MB
+upload_max_file_bytes: int = 50 * 1024 * 1024  # 50 MB
 log_dir: str = "data/logs"
-auth_password: str = ""           # Hash bcrypt; obligatoria en producción
+auth_password: str = ""  # Hash bcrypt; obligatoria en producción
 access_token_expire_minutes: int = 720  # 12h
 refresh_token_expire_days: int = 7
 vault_path: str = "/vault"
