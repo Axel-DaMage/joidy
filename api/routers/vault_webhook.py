@@ -36,7 +36,14 @@ from config import settings
 from database import get_db
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, StrictInt, field_validator
-from services.auth_service import _connection_host, _effective_auth_password, _is_loopback, get_current_user_id
+from services.auth_service import (
+    _connection_host,
+    _effective_auth_password,
+    _enforce_active_user,
+    _is_loopback,
+    get_current_user_id,
+)
+from services.exceptions import AuthenticationError, ForbiddenError
 from services.webhook_sync import process_webhook_event
 from sqlalchemy.orm import Session
 
@@ -114,8 +121,20 @@ def _verify_access(request: Request, db: Session) -> str:
             detail="Webhook secret not configured. Set VAULT_WEBHOOK_SECRET or provide a Bearer token.",
         )
     token = auth_header.removeprefix("Bearer ").strip()
-    if get_current_user_id(token) is None:
+    user_id = get_current_user_id(token)
+    if user_id is None:
         raise HTTPException(status_code=401, detail="Invalid or expired token")
+    try:
+        # The JWT signature alone says nothing about admin actions: a
+        # deactivated or deleted account must not keep webhook write access
+        # until token expiry (#2587).
+        _enforce_active_user(db, user_id)
+    except AuthenticationError:
+        # Missing users row on a seeded table — deleted account. Same 401
+        # the endpoint already returns for any token failure.
+        raise HTTPException(status_code=401, detail="Invalid or expired token") from None
+    except ForbiddenError as e:
+        raise HTTPException(status_code=403, detail=e.detail) from None
     return provided
 
 

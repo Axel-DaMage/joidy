@@ -149,6 +149,27 @@ def revoke_family_by_jti(db: Session, jti: str) -> bool:
     return True
 
 
+def revoke_all_for_user(db: Session, user_id: int) -> int:
+    """Revoke every family of ``user_id`` (deactivation/deletion, #2587).
+
+    Returns the number of rows marked — already-revoked rows are skipped so
+    re-running is idempotent.
+    """
+    result = cast(
+        CursorResult,
+        db.execute(
+            update(RefreshToken)
+            .where(
+                RefreshToken.user_id == user_id,
+                RefreshToken.revoked_at.is_(None),
+            )
+            .values(revoked_at=_now())
+        ),
+    )
+    db.commit()
+    return result.rowcount or 0
+
+
 def purge_expired_tokens(db: Session) -> int:
     """Delete rows past ``expires_at``; called lazily from login/refresh.
 

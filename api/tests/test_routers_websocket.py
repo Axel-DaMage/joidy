@@ -191,6 +191,103 @@ def test_ws_non_loopback_dev_accepts_valid_token(monkeypatch):
         assert websocket.receive_json() == {"type": "pong"}
 
 
+# --- Deactivated / deleted account enforcement (#2674) ------------------------
+#
+# The JWT signature alone says nothing about admin actions: the /ws handshake
+# re-checks the resolved account's users row, exactly like get_current_user.
+# A deactivated account closes with the existing 4001 auth code (reason
+# "Account disabled"); a deleted one (missing row on a seeded table) with the
+# generic auth failure. An empty users table preserves the legacy
+# single-user mode — covered by test_ws_connect_with_valid_token above.
+
+
+def _seed_ws_user(db_session, *, username: str, is_active: bool = True, user_id: int | None = None):
+    """Insert a ``users`` row (id optional) and return it."""
+    from models.user import User, UserRole
+
+    user = User(
+        **({"id": user_id} if user_id is not None else {}),
+        username=username,
+        password_hash="",
+        role=UserRole.EDITOR,
+        is_active=is_active,
+    )
+    db_session.add(user)
+    db_session.commit()
+    return user
+
+
+def test_ws_rejects_deactivated_user(client: TestClient, db_session, monkeypatch):
+    """#2674: a deactivated account's still-valid JWT must not keep /ws access."""
+    monkeypatch.setattr(settings, "auth_password", "test-secret")
+    monkeypatch.setattr(settings, "secret_key", "test-secret-key-32bytes-long-aaaa")
+    monkeypatch.setattr(settings, "app_env", "development")
+
+    user = _seed_ws_user(db_session, username="ws-inactive", is_active=False)
+    token = create_access_token(user_id=user.id, username=user.username, role=user.role.value)
+
+    with pytest.raises(WebSocketDisconnect) as exc_info:
+        with client.websocket_connect("/ws", subprotocols=["bearer", token]):
+            pass
+
+    assert exc_info.value.code == 4001
+    assert exc_info.value.reason == "Account disabled"
+
+
+def test_ws_rejects_deleted_user(client: TestClient, db_session, monkeypatch):
+    """#2674: a token for a deleted account (missing row on a seeded users
+    table) is closed 4001 like any other auth failure."""
+    monkeypatch.setattr(settings, "auth_password", "test-secret")
+    monkeypatch.setattr(settings, "secret_key", "test-secret-key-32bytes-long-aaaa")
+    monkeypatch.setattr(settings, "app_env", "development")
+
+    user = _seed_ws_user(db_session, username="ws-ghost")
+    # A second row keeps the users table non-empty so the missing row is
+    # unambiguously a deletion, not the legacy unseeded mode.
+    _seed_ws_user(db_session, username="ws-survivor")
+    token = create_access_token(user_id=user.id, username=user.username, role=user.role.value)
+
+    db_session.delete(user)
+    db_session.commit()
+
+    with pytest.raises(WebSocketDisconnect) as exc_info:
+        with client.websocket_connect("/ws", subprotocols=["bearer", token]):
+            pass
+
+    assert exc_info.value.code == 4001
+
+
+def test_ws_connects_active_seeded_user(client: TestClient, db_session, monkeypatch):
+    """A seeded, still-active account keeps connecting — the check passes
+    through to the normal handshake."""
+    monkeypatch.setattr(settings, "auth_password", "test-secret")
+    monkeypatch.setattr(settings, "secret_key", "test-secret-key-32bytes-long-aaaa")
+    monkeypatch.setattr(settings, "app_env", "development")
+
+    user = _seed_ws_user(db_session, username="ws-active")
+    token = create_access_token(user_id=user.id, username=user.username, role=user.role.value)
+
+    with client.websocket_connect("/ws", subprotocols=["bearer", token]) as websocket:
+        websocket.send_text(json.dumps({"type": "ping"}))
+        assert websocket.receive_json() == {"type": "pong"}
+
+
+def test_ws_dev_bypass_rejects_deactivated_bootstrap_user(client: TestClient, db_session, monkeypatch):
+    """The loopback dev bypass resolves user 1 — a seeded, deactivated
+    bootstrap row is still rejected, mirroring get_current_user (#2674)."""
+    monkeypatch.setattr(settings, "auth_password", "")
+    monkeypatch.setattr(settings, "app_env", "development")
+
+    _seed_ws_user(db_session, user_id=1, username="bootstrap", is_active=False)
+
+    with pytest.raises(WebSocketDisconnect) as exc_info:
+        with client.websocket_connect("/ws"):
+            pass
+
+    assert exc_info.value.code == 4001
+    assert exc_info.value.reason == "Account disabled"
+
+
 # --- ConnectionManager.broadcast ---------------------------------------------
 
 

@@ -40,7 +40,7 @@ Endpoints without a user JWT (the `Auth` column shows `No`):
 | `GET`/`POST /integrations/strava/webhook` | Strava subscription verify token |
 | `POST /telegram/webhook` | Telegram secret-token header |
 | `POST /webhook/vault` (deprecated alias `POST /webhook/obsidian`) | Shared secret, JWT fallback |
-| `WS /ws` | `Sec-WebSocket-Protocol` subprotocol `["bearer", token]` — the JWT is verified in the WebSocket handshake itself, not by the HTTP auth middleware (WebSocket routes are not in the OpenAPI schema). `?token=` query credentials are rejected (#1285); non-loopback clients need a valid token even in dev (#1282) |
+| `WS /ws` | `Sec-WebSocket-Protocol` subprotocol `["bearer", token]` — the JWT is verified in the WebSocket handshake itself, not by the HTTP auth middleware (WebSocket routes are not in the OpenAPI schema). `?token=` query credentials are rejected (#1285); non-loopback clients need a valid token even in dev (#1282); the resolved account's `users` row is re-checked at handshake so deactivated/deleted accounts lose access (#2674) |
 
 Routes under `/notes` and `/vault` also accept the worker's
 `INTERNAL_API_TOKEN` as the Bearer token in place of a user JWT.
@@ -73,7 +73,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 <!-- BEGIN GENERATED ENDPOINTS (api/scripts/gen_api_reference.py) -->
 <!-- Do not edit by hand: run `make api-docs` to regenerate. -->
 
-307 operations in 40 groups (grouped by OpenAPI tag; integrations by provider).
+314 operations in 41 groups (grouped by OpenAPI tag; integrations by provider).
 
 ### core
 
@@ -552,6 +552,18 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 |--------|------|------|---------|-------|------|----------|
 | GET | `/user-settings/{key}` | JWT | Return the stored JSON value for `key`, or `null` if unset. | — | — | — |
 | PUT | `/user-settings/{key}` | JWT | Store `value` (any JSON) under `key`. Overwrites existing value. | — | `UserSettingPayload` | — |
+
+### users
+
+| Method | Path | Auth | Summary | Query | Body | Response |
+|--------|------|------|---------|-------|------|----------|
+| GET | `/users/me` | JWT | Return the authenticated account's own profile. | — | — | `UserOut` |
+| PATCH | `/users/me` | JWT | Update the own profile (username — the first-entry rename included). | — | `ProfileUpdateRequest` | `UserOut` |
+| POST | `/users/me/password` | JWT | Set or rotate the own password; clears `must_set_password`. | — | `PasswordChangeRequest` | `UserOut` |
+| GET | `/users/` | JWT | List every registered account (admin only). | — | — | `list[UserOut]` |
+| POST | `/users/` | JWT | Create an account in the first-entry state (admin only). | — | `UserCreateRequest` | `UserOut` (201) |
+| PATCH | `/users/{user_id}` | JWT | Change an account's role and/or active flag (admin only). | — | `UserUpdateRequest` | `UserOut` |
+| DELETE | `/users/{user_id}` | JWT | Delete an account (admin only). Refuses to remove the last active admin. | — | — | (204) |
 
 ### vault
 

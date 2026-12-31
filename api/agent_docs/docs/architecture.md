@@ -180,7 +180,7 @@ Migración incremental (#2049): `api/services/goal_service.py` es el módulo de 
 
 **Inventario completo de routers registrados (`api/main.py`):**
 
-La API registra **41 módulos de routers** (34 en `api/routers/` + 7 en `api/routers/integrations/`), lo que equivale a **48 sitios de llamada `app.include_router(...)`** (47 activos en tiempo de ejecución; la bifurcación `system.router` / `system.disabled_router` es mutuamente excluyente según `POWER_MANAGEMENT_ENABLED`, y `vault_webhook` registra además el alias deprecado `deprecated_router` desde #2492).
+La API registra **42 módulos de routers** (35 en `api/routers/` + 7 en `api/routers/integrations/`), lo que equivale a **49 sitios de llamada `app.include_router(...)`** (48 activos en tiempo de ejecución; la bifurcación `system.router` / `system.disabled_router` es mutuamente excluyente según `POWER_MANAGEMENT_ENABLED`, y `vault_webhook` registra además el alias deprecado `deprecated_router` desde #2492).
 
 | Módulo | Prefijo | Autenticación | Propósito |
 |--------|---------|---------------|-----------|
@@ -213,6 +213,7 @@ La API registra **41 módulos de routers** (34 en `api/routers/` + 7 en `api/rou
 | `push` | `/push` | `get_current_user` | Suscripciones y envíos Web Push (VAPID) |
 | `upload` | `/upload` | `get_current_user` | Subida validada de imágenes y archivos |
 | `user_settings` | `/user-settings` | `get_current_user` | Preferencias del usuario |
+| `users` | `/users` | `get_current_user` global; `require_admin` en CRUD administrativo, `require_user` en `/users/me` | CRUD de usuarios solo-admin, perfil self-service y cambio de contraseña (#2587) |
 | `system` | `/system/power` | `get_current_user` | Gestión de energía de contenedores (`router` si `POWER_MANAGEMENT_ENABLED=true`, si no `disabled_router`) |
 | `websocket` | `/ws` | Subprotocolo `Sec-WebSocket-Protocol` (`["bearer", token]`) | Eventos en tiempo real |
 | `vault_webhook` | `/webhook/vault` (alias deprecado `/webhook/obsidian`) | `VAULT_WEBHOOK_SECRET` o JWT | Webhooks de cambios del vault (p. ej. desde Obsidian) |
@@ -242,14 +243,14 @@ api/
 │   ├── rate_limit.py
 │   ├── request_id.py
 │   └── security_headers.py
-├── routers/                     # 34 routers + 7 de integraciones
+├── routers/                     # 35 routers + 7 de integraciones
 │   ├── achievements.py, agent_docs.py, ai.py, analytics.py, auth.py, calendar_tasks.py,
 │   ├── collaboration.py, config.py, export.py, focus.py, folders.py,
 │   ├── gamification.py, goals.py, internal_tools.py,
 │   ├── inbox.py, metrics.py, mood.py, notes.py, vault_webhook.py,
 │   ├── personal_streaks.py, planning.py, push.py, ritual.py, shortlist.py,
 │   ├── skills.py, stats.py, sync.py, system.py, tags.py, telegram.py,
-│   ├── upload.py, user_settings.py, vault.py, websocket.py
+│   ├── upload.py, user_settings.py, users.py, vault.py, websocket.py
 │   └── integrations/
 │       ├── contacts.py
 │       ├── github.py
@@ -645,7 +646,7 @@ VAPID_PUBLIC_KEY=               # + VAPID_PRIVATE_KEY, VAPID_CLAIM_EMAIL
 - **Excepciones públicas y autenticación específica:**
   - `/auth/*`, `/config/setup-status`, `/config/setup`, `/health`, `/health/ready`, `/`
   - `/ws`: autenticado mediante subprotocolo `Sec-WebSocket-Protocol` (`["bearer", token]`); los tokens en query string (`?token=`) son rechazados
-  - `/uploads/*`: servido por `SafeStaticFiles`, requiere JWT (header Bearer o `?token=` para `<img>`/`<a>` en notas), fuerza `X-Content-Type-Options: nosniff` y `Content-Disposition: attachment` para extensiones no-imagen
+  - `/uploads/*`: servido por `SafeStaticFiles`, requiere JWT de una cuenta activa (header Bearer o `?token=` para `<img>`/`<a>` en notas); las cuentas desactivadas/eliminadas son rechazadas como en `get_current_user` (#2674), fuerza `X-Content-Type-Options: nosniff` y `Content-Disposition: attachment` para extensiones no-imagen
   - Webhooks y callbacks OAuth: validados por firma/secreto propio (HMAC `X-Hub-Signature-256` en GitHub, estado HMAC en Gmail/Google/Strava/Spotify, `X-Telegram-Bot-Api-Secret-Token` en Telegram, `VAULT_WEBHOOK_SECRET` en el webhook del vault)
 - **Guardias de arranque (`APP_ENV=production`):** la API rechaza iniciar (`RuntimeError`) si `AUTH_PASSWORD` está vacía o si `SECRET_KEY` es un placeholder. Fuera de producción, si `AUTH_PASSWORD` no está configurada, el bypass de desarrollo solo acepta clientes loopback (`127.0.0.0/8`, `::1`).
 - **Documentación OpenAPI y `/debug`:** `/docs`, `/redoc`, `/openapi.json` y `/debug` se deshabilitan en producción (`APP_ENV=production`).

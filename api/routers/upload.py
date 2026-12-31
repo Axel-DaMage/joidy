@@ -11,7 +11,8 @@ from urllib.parse import quote
 
 import aiofiles
 from config import settings
-from fastapi import APIRouter, File, HTTPException, Request, UploadFile
+from database import get_db
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from services.auth_service import get_current_user
@@ -21,6 +22,7 @@ from services.vault_paths import (
     open_confined_vault_file,
     resolve_confined_source_path,
 )
+from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
 
@@ -349,15 +351,16 @@ async def upload_file(
 # ── Vault file serving (#2495) ────────────────────────────────────────────
 
 
-def _require_vault_file_auth(request: Request) -> None:
+def _require_vault_file_auth(request: Request, db: Session) -> None:
     """Authenticate a vault-file request — SafeStaticFiles parity (#1279).
 
     ``<img src>``/``<a href>`` rendered from markdown cannot carry headers,
     so the JWT is accepted either as ``Authorization: Bearer`` or a
     ``?token=`` query param — the same contract as the /uploads mount. The
     check delegates to ``get_current_user`` so the loopback-only dev bypass
-    (#1282) and the production fail-closed posture stay identical to every
-    other authenticated endpoint.
+    (#1282), the production fail-closed posture and the deactivated/deleted
+    account enforcement (#2587) stay identical to every other authenticated
+    endpoint.
     """
     token = ""
     scheme, _, param = (request.headers.get("authorization") or "").partition(" ")
@@ -366,7 +369,7 @@ def _require_vault_file_auth(request: Request) -> None:
     if not token:
         token = request.query_params.get("token", "")
     credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials=token) if token else None
-    get_current_user(request, credentials)
+    get_current_user(request, credentials, db)
 
 
 def _resolve_servable_vault_file(path: str) -> str | None:
@@ -395,7 +398,7 @@ def _stream_confined_file(f: IO[bytes]) -> Iterator[bytes]:
 
 
 @files_router.get("/vault/files/{path:path}")
-async def serve_vault_file(path: str, request: Request) -> Any:
+async def serve_vault_file(path: str, request: Request, db: Session = Depends(get_db)) -> Any:
     """Stream a vault file (attachment) to an authenticated client (#2495).
 
     Confinement is the same canonical stack every vault read uses:
@@ -406,7 +409,7 @@ async def serve_vault_file(path: str, request: Request) -> Any:
     inline display only for the validated image extensions — everything
     else (incl. anything looking like markup) is forced to download.
     """
-    _require_vault_file_auth(request)
+    _require_vault_file_auth(request, db)
 
     resolved = await asyncio.to_thread(_resolve_servable_vault_file, path)
     if resolved is None:
