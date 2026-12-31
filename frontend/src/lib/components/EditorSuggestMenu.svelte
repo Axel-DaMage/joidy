@@ -1,6 +1,16 @@
 <script module lang="ts">
   // Unique suffixes so multiple editors never collide on listbox/option ids.
   let esmInstanceCount = 0;
+
+  /**
+   * Reserve a fresh id prefix for a suggest menu. Hosts call this once per
+   * owning control (textarea / contenteditable) and pass it back as `uid` so
+   * their aria-controls / aria-activedescendant attributes can point at the
+   * rendered list/option ids (#2557).
+   */
+  export function nextSuggestMenuId(): string {
+    return `esm-${esmInstanceCount++}`;
+  }
 </script>
 
 <script lang="ts">
@@ -22,6 +32,10 @@
     emptyLabel,
     onSelect,
     onHoverIndex,
+    // Hosts pass a prefix reserved via nextSuggestMenuId() so their
+    // aria-controls / aria-activedescendant wiring references real ids; the
+    // default keeps standalone use working.
+    uid = nextSuggestMenuId(),
   }: {
     items: SuggestMenuItem[];
     activeIndex: number;
@@ -34,11 +48,10 @@
     onSelect?: (item: SuggestMenuItem) => void;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
     onHoverIndex?: (index: number) => void;
+    uid?: string;
   } = $props();
 
-  // eslint-disable-next-line no-useless-assignment -- the stored increment is read by the next component instance
-  const uid = `esm-${esmInstanceCount++}`;
-  const listId = `${uid}-list`;
+  const listId = $derived(`${uid}-list`);
 
   let listEl = $state<HTMLElement | undefined>();
 

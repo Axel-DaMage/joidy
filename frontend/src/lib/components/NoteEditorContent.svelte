@@ -14,7 +14,7 @@
   import { t } from 'svelte-i18n';
   import type { Note } from '$lib/api';
   import type { CollabStatus, CollabUser } from '$lib/utils/collab';
-  import EditorSuggestMenu from './EditorSuggestMenu.svelte';
+  import EditorSuggestMenu, { nextSuggestMenuId } from './EditorSuggestMenu.svelte';
   import {
     detectEditorTrigger,
     filterNoteSuggestions,
@@ -371,6 +371,9 @@
   }
   let suggest = $state<RawSuggest | null>(null);
   let suggestIndex = $state(0);
+  // Reserved id prefix passed to the menu — lets the textarea point
+  // aria-controls / aria-activedescendant at the rendered ids.
+  const suggestUid = nextSuggestMenuId();
   let suggestSuppressed = false;
   let notesRequested = false;
 
@@ -665,9 +668,16 @@
         onblur={() => (suggest = null)}
         placeholder={$t('noteEditor.markdownPlaceholder')}
         aria-label={$t('noteEditor.contentLabel')}
+        role="combobox"
+        aria-autocomplete="list"
+        aria-haspopup="listbox"
+        aria-expanded={suggest ? 'true' : 'false'}
+        aria-controls={suggest ? `${suggestUid}-list` : undefined}
+        aria-activedescendant={suggest ? `${suggestUid}-opt-${suggestIndex}` : undefined}
         spellcheck={$editorPrefs.spellcheck}></textarea>
       {#if suggest}
         <EditorSuggestMenu
+          uid={suggestUid}
           items={suggestItems}
           activeIndex={suggestIndex}
           x={suggest.x}

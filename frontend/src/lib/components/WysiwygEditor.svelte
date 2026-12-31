@@ -40,7 +40,7 @@
   import { showNotification } from '$lib/stores/gamification';
   import { t } from 'svelte-i18n';
   import { get } from 'svelte/store';
-  import EditorSuggestMenu from './EditorSuggestMenu.svelte';
+  import EditorSuggestMenu, { nextSuggestMenuId } from './EditorSuggestMenu.svelte';
   import {
     detectEditorTrigger,
     filterNoteSuggestions,
@@ -311,6 +311,9 @@
   }
   let suggest = $state<RichSuggest | null>(null);
   let suggestIndex = $state(0);
+  // Reserved id prefix passed to the menu — lets the contenteditable point
+  // aria-controls / aria-activedescendant at the rendered ids.
+  const suggestUid = nextSuggestMenuId();
   // Escape closes the menu and keeps it closed while the same trigger text
   // sits under the caret; any document change re-arms detection.
   let suggestSuppressed = false;
@@ -400,6 +403,21 @@
     } catch {
       suggest = null;
     }
+  }
+
+  // DOM-level interception for handled suggest keys (#2557): the
+  // editorProps.handleKeyDown path only runs inside ProseMirror's own
+  // keydown listener on view.dom, so whether a consumed key keeps
+  // propagating depends on that listener having fired first. A dedicated
+  // CAPTURE listener on the wrapper is deterministic instead: the menu
+  // consumes its keys before the event reaches ProseMirror, and
+  // stopPropagation guarantees window-level <svelte:window> handlers (e.g.
+  // NoteEditor's Escape → exit zen mode) never observe a handled key.
+  function handleEditorKeydownCapture(event: KeyboardEvent) {
+    // Mirror editHandlers.keydown ordering: sync pending DOM mutations into
+    // the PM doc before the suggest logic reads selection positions.
+    editor?.view.domObserver.forceFlush();
+    handleSuggestKey(event);
   }
 
   function handleSuggestKey(event: KeyboardEvent): boolean {
@@ -762,10 +780,18 @@
         attributes: {
           class: 'tiptap-prose',
           spellcheck: String(get(editorPrefs).spellcheck),
+          // Static half of the combobox wiring; the $effect above flips
+          // aria-expanded and points controls/activedescendant at the menu.
+          'aria-autocomplete': 'list',
+          'aria-haspopup': 'listbox',
+          'aria-expanded': 'false',
         },
         handleKeyDown: (_view, event) => {
           // Popup nav wins over everything else (direct editor props run
           // before plugin props, so this also precedes the vim keymap).
+          // Real DOM keydowns already hit the capture listener on
+          // editorElement first — this prop path covers programmatic
+          // dispatches that bypass normal DOM propagation.
           if (handleSuggestKey(event)) return true;
           if ((event.ctrlKey || event.metaKey) && event.key === 's') {
             event.preventDefault();
@@ -799,6 +825,8 @@
   onMount(() => {
     mounted = true;
     initEditor();
+    // Capture-phase suggest-key interception — see handleEditorKeydownCapture.
+    editorElement?.addEventListener('keydown', handleEditorKeydownCapture, true);
   });
 
   // Re-initialize collaboration provider when switching notes or toggling collab.
@@ -820,6 +848,38 @@
   // live so a Settings toggle applies without recreating the editor.
   $effect(() => {
     editor?.view.dom.setAttribute('spellcheck', String($editorPrefs.spellcheck));
+  });
+
+  // Combobox wiring for the suggest popup (#2557): the contenteditable owns
+  // the listbox — aria-expanded mirrors `suggest`, aria-controls and
+  // aria-activedescendant point at the menu's rendered ids while it is open.
+  $effect(() => {
+    const dom = editor?.view.dom;
+    if (!dom) return;
+    if (suggest) {
+      dom.setAttribute('aria-expanded', 'true');
+      dom.setAttribute('aria-controls', `${suggestUid}-list`);
+      dom.setAttribute('aria-activedescendant', `${suggestUid}-opt-${suggestIndex}`);
+    } else {
+      dom.setAttribute('aria-expanded', 'false');
+      dom.removeAttribute('aria-controls');
+      dom.removeAttribute('aria-activedescendant');
+    }
+  });
+
+  // The popup is viewport-fixed at caret coords — a scroll in any ancestor
+  // (or the page itself) leaves it floating over stale geometry, so close it
+  // like the raw textarea surface does. Scroll events don't bubble; a
+  // capture listener on window is the only way to see every one (#2557).
+  $effect(() => {
+    if (!suggest) return;
+    const onScroll = (e: Event) => {
+      // The menu's own option list is scrollable — don't kill it mid-scroll.
+      if (e.target instanceof Element && e.target.closest('.esm-menu')) return;
+      suggest = null;
+    };
+    window.addEventListener('scroll', onScroll, { capture: true, passive: true });
+    return () => window.removeEventListener('scroll', onScroll, true);
   });
 
   // Sync external content changes (e.g. note switch in non-collab mode).
@@ -856,6 +916,7 @@
 
   onDestroy(() => {
     mounted = false;
+    editorElement?.removeEventListener('keydown', handleEditorKeydownCapture, true);
     teardownEditor();
   });
 
@@ -907,6 +968,7 @@
 <div bind:this={editorElement} class="wysiwyg-editor"></div>
 {#if suggest}
   <EditorSuggestMenu
+    uid={suggestUid}
     items={suggestItems}
     activeIndex={suggestIndex}
     x={suggest.x}
