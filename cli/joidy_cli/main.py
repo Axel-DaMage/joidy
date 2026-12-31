@@ -45,6 +45,7 @@ from .commands.sync import sync_app
 from .commands.system_power import power_app
 from .commands.tags import tags_app
 from .commands.upload import upload_app
+from .commands.users import users_app
 from .commands.vault import vault_app
 
 _PASSTHROUGH = {"allow_extra_args": True, "ignore_unknown_options": True}
@@ -64,6 +65,7 @@ app = typer.Typer(
 )
 
 app.add_typer(auth_app, name="auth")
+app.add_typer(users_app, name="users")
 app.add_typer(notes_app, name="notes")
 app.add_typer(goals_app, name="goals")
 app.add_typer(streaks_app, name="streaks")

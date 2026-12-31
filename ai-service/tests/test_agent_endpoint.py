@@ -85,7 +85,7 @@ class TestAgentEndpoint:
         assert body["iterations"] == 2
         assert body["tool_capability"] == "native"
         # The endpoint binds the request's user_id (default 1) so api-side
-        # actions stay owner-scoped (#2552).
+        # tool callbacks and staged actions stay owner-scoped (#2591, #2552).
         executor.assert_awaited_once_with("search_notes", {"query": "metas"}, user_id=1)
         audit = body["tool_calls"]
         assert len(audit) == 1

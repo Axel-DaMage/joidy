@@ -7,7 +7,10 @@ them with the database.
 
 Authentication:
     If ``VAULT_WEBHOOK_SECRET`` is configured, requests must carry a
-    matching ``X-Webhook-Secret`` header. When no secret is configured,
+    matching ``X-Webhook-Secret`` header. A secret-authenticated request
+    may also carry ``X-User-Id: <id>`` to address a non-bootstrap vault
+    (#2595) — the shared secret already implies deployment trust; a
+    malformed header fails closed. When no secret is configured,
     the endpoint falls back to JWT auth so it is never left wide open.
     ``OBSIDIAN_WEBHOOK_SECRET`` is honored as a deprecated fallback name
     for one release (#2492).
@@ -36,7 +39,15 @@ from config import settings
 from database import get_db
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, StrictInt, field_validator
-from services.auth_service import _connection_host, _effective_auth_password, _is_loopback, get_current_user_id
+from services.auth_service import (
+    INTERNAL_USER_ID_HEADER,
+    _connection_host,
+    _effective_auth_password,
+    _enforce_active_user,
+    _is_loopback,
+    get_current_user_id,
+)
+from services.exceptions import AuthenticationError, ForbiddenError
 from services.webhook_sync import process_webhook_event
 from sqlalchemy.orm import Session
 
@@ -81,7 +92,32 @@ class VaultWebhookOut(BaseModel):
     conflict: bool
 
 
-def _verify_access(request: Request, db: Session) -> str:
+def _trusted_user_id(request: Request) -> int:
+    """Resolve the optional ``X-User-Id`` tenancy header on a trusted path.
+
+    Only callers already authenticated by a *configured*
+    ``VAULT_WEBHOOK_SECRET`` reach here — the shared secret implies
+    deployment trust, the same level ``INTERNAL_API_TOKEN`` grants when it
+    honors ``X-User-Id`` (#2595) — so the header lets trusted webhook
+    ingestion address a non-bootstrap vault.
+
+    Absent header → ``1`` (the bootstrap owner, unchanged behavior). A
+    malformed or non-positive value fails closed with 401: a sender bug
+    must never silently collapse a user's events onto the bootstrap vault.
+    """
+    requested = request.headers.get(INTERNAL_USER_ID_HEADER)
+    if requested is None:
+        return 1
+    try:
+        user_id = int(requested.strip())
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=401, detail="Invalid X-User-Id header") from None
+    if user_id < 1:
+        raise HTTPException(status_code=401, detail="Invalid X-User-Id header")
+    return user_id
+
+
+def _verify_access(request: Request, db: Session) -> tuple[str, int]:
     """Verify webhook access via shared secret header or JWT fallback.
 
     If ``VAULT_WEBHOOK_SECRET`` is configured, the request must carry a
@@ -92,20 +128,23 @@ def _verify_access(request: Request, db: Session) -> str:
     is never left wide open. In development without ``AUTH_PASSWORD`` the
     unauthenticated path applies to loopback clients only (#1282).
 
-    Returns the presented secret (empty string when absent) so callers can
-    gate privileged writes on it (#1314).
+    Returns ``(presented_secret, user_id)``: the secret so callers can gate
+    privileged writes on it (#1314), and the resolved note owner — the JWT
+    subject when a Bearer token authenticated the request, else ``1`` (the
+    bootstrap owner whose vault the shared secret writes into, #2591) or a
+    validated ``X-User-Id`` on the shared-secret path (#2595).
     """
     provided = request.headers.get("X-Webhook-Secret", "")
 
     if settings.vault_webhook_secret:
         if not hmac.compare_digest(provided, settings.vault_webhook_secret):
             raise HTTPException(status_code=401, detail="Invalid webhook secret")
-        return provided
+        return provided, _trusted_user_id(request)
 
     # No webhook secret configured — fall back to JWT auth. In development
     # without AUTH_PASSWORD the bypass applies to loopback clients only.
     if not _effective_auth_password() and _is_loopback(_connection_host(request)):
-        return provided
+        return provided, 1
 
     auth_header = request.headers.get("Authorization", "")
     if not auth_header.startswith("Bearer "):
@@ -114,9 +153,21 @@ def _verify_access(request: Request, db: Session) -> str:
             detail="Webhook secret not configured. Set VAULT_WEBHOOK_SECRET or provide a Bearer token.",
         )
     token = auth_header.removeprefix("Bearer ").strip()
-    if get_current_user_id(token) is None:
+    user_id = get_current_user_id(token)
+    if user_id is None:
         raise HTTPException(status_code=401, detail="Invalid or expired token")
-    return provided
+    try:
+        # The JWT signature alone says nothing about admin actions: a
+        # deactivated or deleted account must not keep webhook write access
+        # until token expiry (#2587).
+        _enforce_active_user(db, user_id)
+    except AuthenticationError:
+        # Missing users row on a seeded table — deleted account. Same 401
+        # the endpoint already returns for any token failure.
+        raise HTTPException(status_code=401, detail="Invalid or expired token") from None
+    except ForbiddenError as e:
+        raise HTTPException(status_code=403, detail=e.detail) from None
+    return provided, user_id
 
 
 def _conflict_writes_allowed(secret: str) -> bool:
@@ -139,7 +190,7 @@ def _process_vault_webhook(
     db: Session,
 ) -> Any:
     """Shared implementation for the canonical and deprecated routes."""
-    provided = _verify_access(request, db)
+    provided, user_id = _verify_access(request, db)
 
     try:
         result = process_webhook_event(
@@ -152,6 +203,7 @@ def _process_vault_webhook(
             # compatibility with existing rows and sync-state queries.
             source="obsidian",
             allow_conflict_flag=_conflict_writes_allowed(provided),
+            user_id=user_id,
         )
         return result
     except ValueError:

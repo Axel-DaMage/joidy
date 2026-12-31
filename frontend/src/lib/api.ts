@@ -1638,17 +1638,48 @@ export interface IntegrationsHealthResponse {
   integrations: Record<string, IntegrationHealthEntry>;
 }
 
+// ── Multi-user auth (#2554 phase 2 — frontend contract, issues #2587/#2588) ──
+export type UserRole = 'admin' | 'editor' | 'commenter' | 'viewer';
+
+/** Profile row as returned by `GET /users/me` and admin `GET /users` (#2587).
+ *  Mirrors the API's `UserOut` — no display_name/email/avatar fields exist
+ *  backend-side. */
+export interface UserProfileDto {
+  id: number;
+  username: string;
+  role: UserRole | string;
+  is_active?: boolean;
+  must_set_password?: boolean;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+/** One refresh-token family as returned by `GET /auth/sessions` (#2588) —
+ *  mirrors the API's `SessionInfo`. */
+export interface AuthSessionDto {
+  family_id: string;
+  first_seen_at: string;
+  last_active_at: string;
+  expires_at: string;
+  current: boolean;
+}
+
 export const api = {
   auth: {
     login: (password: string, username = 'user') =>
-      req<{ access_token: string; refresh_token: string; token_type: string }>(
-        'POST',
-        '/auth/login',
-        {
-          password,
-          username,
-        }
-      ),
+      req<{
+        access_token: string;
+        refresh_token: string;
+        token_type: string;
+        /** Present once #2587 lands — until then the JWT claims carry them. */
+        user_id?: number;
+        username?: string;
+        role?: UserRole | string;
+        must_set_password?: boolean;
+      }>('POST', '/auth/login', {
+        password,
+        username,
+      }),
     refresh: (refreshToken: string) =>
       req<{ access_token: string; refresh_token: string; token_type: string }>(
         'POST',
@@ -1656,6 +1687,34 @@ export const api = {
         { refresh_token: refreshToken }
       ),
     status: () => req<{ enabled: boolean }>('GET', '/auth/status'),
+    /** Own refresh-token families — the "where am I logged in" list (#2588). */
+    sessions: (opts?: RequestOptions) =>
+      req<{ sessions: AuthSessionDto[] }>('GET', '/auth/sessions', undefined, opts),
+    /** Revoke one of the caller's own token families (#2588). */
+    revokeSession: (familyId: string) =>
+      req<void>('DELETE', `/auth/sessions/${encodeURIComponent(familyId)}`),
+  },
+
+  // Self-service profile + admin user CRUD (#2587). Admin routes answer 403
+  // for non-admin roles — the UI gates them via session.role already.
+  users: {
+    me: (opts?: RequestOptions) => req<UserProfileDto>('GET', '/users/me', undefined, opts),
+    /** `ProfileUpdateRequest` accepts `username` only (extra fields are a 422):
+     *  role/is_active are admin-owned and no display-name/email/avatar columns
+     *  exist on the users table (#2587). */
+    updateMe: (data: { username?: string }) => req<UserProfileDto>('PATCH', '/users/me', data),
+    /** Returns the updated `UserOut` (must_set_password cleared). */
+    changeMyPassword: (data: { current_password: string; new_password: string }) =>
+      req<UserProfileDto>('POST', '/users/me/password', data),
+    list: (opts?: RequestOptions) =>
+      req<UserProfileDto[]>('GET', '/users', undefined, opts),
+    create: (data: { username: string; role?: UserRole | string }) =>
+      req<UserProfileDto>('POST', '/users', data),
+    update: (id: number, data: { role?: UserRole | string; is_active?: boolean }) =>
+      req<UserProfileDto>('PATCH', `/users/${id}`, data),
+    remove: (id: number) => req<void>('DELETE', `/users/${id}`),
+    /** Revoke every session of a user (admin) — kills all token families. */
+    revokeSessions: (id: number) => req<void>('DELETE', `/users/${id}/sessions`),
   },
 
   notes: {

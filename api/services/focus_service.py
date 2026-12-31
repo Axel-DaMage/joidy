@@ -301,7 +301,9 @@ async def send_distraction_nag(db: Session, user_id: int, session: FocusSession)
     try:
         from services import telegram_service
 
-        chat_id = telegram_service._allowed_user_id()
+        # Per-user Telegram routing (#2594): the nag goes to the user's
+        # claimed link chat; the env allowlist stays the fallback.
+        chat_id = telegram_service.chat_id_for_user(db, user_id)
         if telegram_service.is_configured() and chat_id is not None:
             try:
                 sent = await telegram_service.send_message(chat_id, f"⚠️ {body}") or sent
@@ -368,6 +370,7 @@ def finish_session(
             "focus_clean_session",
             {"session_id": session.id, "elapsed_seconds": session.elapsed_seconds},
             dedup_key=_focus_dedup_key(session.id),
+            user_id=session.user_id,
         )
     db.refresh(session)
     return session, gami

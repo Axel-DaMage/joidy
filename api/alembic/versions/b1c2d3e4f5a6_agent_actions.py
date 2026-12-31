@@ -4,7 +4,7 @@
 """add agent_actions table (#2552)
 
 Revision ID: b1c2d3e4f5a6
-Revises: y8z9a0b1c2d3
+Revises: b2c3d4e5f6a7
 Create Date: 2026-12-30 00:00:00.000000
 
 Agent write actions: every write tool invoked by the ai-service agent loop
@@ -20,7 +20,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "b1c2d3e4f5a6"
-down_revision: str | None = "y8z9a0b1c2d3"
+down_revision: str | None = "b2c3d4e5f6a7"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

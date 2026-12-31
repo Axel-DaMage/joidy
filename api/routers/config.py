@@ -27,6 +27,7 @@ from services.joidy_vault_writer import (
     validate_managed_folder,
 )
 from services.template_service import TemplatesValidationError
+from services.vault_paths import user_vault_subdir
 from services.vault_provision import provision_vault
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -144,6 +145,30 @@ PUBLIC_KEYS = {
 }
 
 
+# DB-backed keys any authenticated user may write (#2595): they scope to the
+# caller's own tenancy root via ``scoped_config_key``. Everything else —
+# ``.env`` keys (vault path, managed folder names, git sync, secrets) and the
+# deployment-wide ``public_url`` — is global and admin-only for non-bootstrap
+# users.
+_PER_USER_CONFIG_KEYS = {"vault_inbox_folder", "vault_templates_folder"}
+
+
+def _require_global_config_rights(db: Session, user_id: int | None, keys: list[str]) -> None:
+    """Fail a global config write for a non-admin non-bootstrap user (#2595).
+
+    Per-user vault preferences are always allowed; env-backed and
+    deployment-wide keys need an ``admin`` role. The bootstrap owner
+    (``user_id == 1``) is the deployment owner — never gated.
+    """
+    if not user_id or int(user_id) <= 1:
+        return
+    if set(keys) <= _PER_USER_CONFIG_KEYS:
+        return
+    user = db.get(User, user_id)
+    if user is None or user.role != UserRole.ADMIN:
+        raise HTTPException(status_code=403, detail="Requires an admin account")
+
+
 def _configured(value: str | None) -> bool:
     """True when a value is present and not a shipped placeholder.
 
@@ -227,7 +252,7 @@ class ConfigUpdate(BaseModel):
 
 
 @router.get("", response_model=ConfigResponse, dependencies=[Depends(get_current_user)])
-def get_config(db: Session = Depends(get_db)) -> Any:
+def get_config(db: Session = Depends(get_db), user_id: int = Depends(get_current_user)) -> Any:
     env_vars = read_env()
     configured = []
     response_data = {}
@@ -250,21 +275,29 @@ def get_config(db: Session = Depends(get_db)) -> Any:
         else:
             response_data[short_key] = None
 
+    # Per-user vault root (#2595): non-bootstrap users see their own tenancy
+    # root — ``{host_vault}/.users/{id}`` — so client-side source_path
+    # construction lands inside their subtree and ``normalize_source_path``
+    # maps it back under the right confinement boundary.
+    subdir = user_vault_subdir(user_id)
+    if subdir and response_data.get("vault_path"):
+        response_data["vault_path"] = f"{str(response_data['vault_path']).rstrip('/')}/{subdir}"
+
     # Managed vault inbox folder (#1811): DB-backed setting — the effective
     # value is always present (default "0 - Inbox"); it only counts as
     # "configured" when the user stored a custom name.
     from repositories import ConfigRepository
 
-    stored_inbox = ConfigRepository(db).get(inbox_service.INBOX_FOLDER_CONFIG_KEY)
-    response_data["vault_inbox_folder"] = inbox_service.get_inbox_folder(db)
+    stored_inbox = ConfigRepository(db).get(inbox_service._inbox_config_key(user_id))
+    response_data["vault_inbox_folder"] = inbox_service.get_inbox_folder(db, user_id)
     if stored_inbox is not None and stored_inbox.strip():
         configured.append("vault_inbox_folder")
 
     # Templates folder (#2530): DB-backed like the inbox folder — effective
     # value always present (default "Templates"); "configured" only when the
     # user stored a custom name.
-    stored_templates = ConfigRepository(db).get(template_service.TEMPLATES_FOLDER_CONFIG_KEY)
-    response_data["vault_templates_folder"] = template_service.get_templates_folder(db)
+    stored_templates = ConfigRepository(db).get(template_service._templates_config_key(user_id))
+    response_data["vault_templates_folder"] = template_service.get_templates_folder(db, user_id)
     if stored_templates is not None and stored_templates.strip():
         configured.append("vault_templates_folder")
 
@@ -286,7 +319,7 @@ def get_config(db: Session = Depends(get_db)) -> Any:
 
 
 @router.post("", dependencies=[Depends(get_current_user)])
-def update_config(update: ConfigUpdate, db: Session = Depends(get_db)) -> Any:
+def update_config(update: ConfigUpdate, db: Session = Depends(get_db), user_id: int = Depends(get_current_user)) -> Any:
     env_vars = read_env()
 
     update_data = update.model_dump(exclude_none=True)
@@ -296,6 +329,11 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)) -> Any:
     # setting (pydantic reads "" as set). Only CLEARABLE_KEYS accept "" as a
     # deliberate clear (#1304).
     update_data = {k: v for k, v in update_data.items() if k in CLEARABLE_KEYS or (v or "").strip()}
+
+    # Tenancy boundary (#2595): non-admin users may only write the per-user
+    # system_config keys — the .env vault path / managed folder names / git
+    # sync / secrets and ``public_url`` are deployment-global.
+    _require_global_config_rights(db, user_id, list(update_data.keys()))
 
     # Deprecated config keys fold onto their canonical key (#2492): the
     # canonical key wins when both are provided; the write below persists
@@ -358,7 +396,7 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)) -> Any:
     if "vault_inbox_folder" in update_data:
         raw_inbox = update_data.pop("vault_inbox_folder")
         try:
-            inbox_folder_result = inbox_service.set_inbox_folder(db, raw_inbox)
+            inbox_folder_result = inbox_service.set_inbox_folder(db, raw_inbox, user_id)
         except InboxValidationError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except InboxConflictError as exc:
@@ -370,7 +408,7 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)) -> Any:
     if "vault_templates_folder" in update_data:
         raw_templates = update_data.pop("vault_templates_folder")
         try:
-            templates_folder_result = template_service.set_templates_folder(db, raw_templates)
+            templates_folder_result = template_service.set_templates_folder(db, raw_templates, user_id)
         except TemplatesValidationError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -442,7 +480,7 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)) -> Any:
     # new vault too (best-effort — a not-yet-mounted path simply no-ops; the
     # startup pass retries once the stack is recreated, #784).
     if vault_changed:
-        inbox_service.ensure_inbox_folder(db)
+        inbox_service.ensure_inbox_folder(db, user_id)
 
     # Eagerly materialize the configured managed folders (#1819): before this
     # they appeared only on first lazy write, so a folder renamed via
@@ -452,9 +490,9 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)) -> Any:
     # reachable. On-disk rename/adopt of a previous folder is deliberately
     # out of scope — only the inbox owns that matrix (#1811).
     if vault_changed or (managed_folder_defaults.keys() & update_data.keys()):
-        get_daily_dir()
-        get_objectives_dir()
-        get_skills_dir()
+        get_daily_dir(user_id)
+        get_objectives_dir(user_id)
+        get_skills_dir(user_id)
 
     result: dict = {"status": "ok", "message": "Configuration updated."}
     if inbox_folder_result is not None:

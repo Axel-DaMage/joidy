@@ -5,6 +5,7 @@ from database import get_db
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from models.personal_streaks import PersonalStreak, StreakCheckIn
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from services.auth_service import get_current_user
 from services.pagination import add_pagination_headers
 from services.personal_streak_service import (
     backfill_streak_history,
@@ -373,7 +374,7 @@ def list_categories() -> Any:
 
 
 @router.get("/stats")
-def global_stats(db: Session = Depends(get_db)) -> Any:
+def global_stats(db: Session = Depends(get_db), user_id: int = Depends(get_current_user)) -> Any:
     """Global streak statistics.
 
     Uses column projections instead of hydrating every ``PersonalStreak`` ORM
@@ -383,21 +384,30 @@ def global_stats(db: Session = Depends(get_db)) -> Any:
     the fields the math actually needs are fetched; streak-run detection stays
     in ``compute_streak`` (identical semantics) fed with ``check_date`` tuples.
     """
-    all_streaks = db.query(
-        PersonalStreak.id,
-        PersonalStreak.name,
-        PersonalStreak.is_archived,
-        PersonalStreak.offset,
-        PersonalStreak.frequency,
-        PersonalStreak.frequency_days,
-        PersonalStreak.start_date,
-        PersonalStreak.created_at,
-    ).all()
+    all_streaks = (
+        db.query(
+            PersonalStreak.id,
+            PersonalStreak.name,
+            PersonalStreak.is_archived,
+            PersonalStreak.offset,
+            PersonalStreak.frequency,
+            PersonalStreak.frequency_days,
+            PersonalStreak.start_date,
+            PersonalStreak.created_at,
+        )
+        .filter(PersonalStreak.user_id == user_id)
+        .all()
+    )
     checkin_dates_by_streak: dict[int, list[date]] = {}
     # Failed rows (#1901) are manual misses, not check-ins — they must not
     # inflate total_checkins/checkin_rate or extend a computed run.
     for streak_id, check_date in (
-        db.query(StreakCheckIn.streak_id, StreakCheckIn.check_date).filter(StreakCheckIn.failed == False).all()  # noqa: E712 -- SQLAlchemy column comparison; `not` would produce wrong SQL
+        db.query(StreakCheckIn.streak_id, StreakCheckIn.check_date)
+        .filter(
+            StreakCheckIn.user_id == user_id,
+            StreakCheckIn.failed == False,  # noqa: E712 -- SQLAlchemy column comparison; `not` would produce wrong SQL
+        )
+        .all()
     ):
         checkin_dates_by_streak.setdefault(streak_id, []).append(check_date)
 
@@ -459,8 +469,9 @@ def list_streaks(
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
-    q = db.query(PersonalStreak)
+    q = db.query(PersonalStreak).filter(PersonalStreak.user_id == user_id)
     if not include_archived:
         q = q.filter(PersonalStreak.is_archived == False)  # noqa: E712 -- SQLAlchemy column comparison; `not` would produce wrong SQL
     if category and category != "all":
@@ -484,6 +495,7 @@ def list_streaks(
         for streak_id, check_date in (
             db.query(StreakCheckIn.streak_id, StreakCheckIn.check_date)
             .filter(
+                StreakCheckIn.user_id == user_id,
                 StreakCheckIn.streak_id.in_(page_ids),
                 StreakCheckIn.failed == False,  # noqa: E712 -- SQLAlchemy column comparison; `not` would produce wrong SQL
             )
@@ -500,6 +512,7 @@ def list_streaks(
                 StreakCheckIn.mood,
             )
             .filter(
+                StreakCheckIn.user_id == user_id,
                 StreakCheckIn.streak_id.in_(page_ids),
                 StreakCheckIn.check_date >= window_start,
             )
@@ -519,8 +532,13 @@ def list_streaks(
 
 
 @router.post("/", status_code=201)
-def create_streak(data: StreakCreate, db: Session = Depends(get_db)) -> Any:
+def create_streak(
+    data: StreakCreate,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user),
+) -> Any:
     streak = PersonalStreak(
+        user_id=user_id,
         name=data.name.strip(),
         emoji=data.emoji,
         icon=data.icon,
@@ -548,8 +566,13 @@ def create_streak(data: StreakCreate, db: Session = Depends(get_db)) -> Any:
 
 
 @router.put("/{streak_id}")
-def update_streak(streak_id: int, data: StreakUpdate, db: Session = Depends(get_db)) -> Any:
-    streak = db.query(PersonalStreak).filter(PersonalStreak.id == streak_id).first()
+def update_streak(
+    streak_id: int,
+    data: StreakUpdate,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user),
+) -> Any:
+    streak = db.query(PersonalStreak).filter(PersonalStreak.id == streak_id, PersonalStreak.user_id == user_id).first()
     if not streak:
         raise HTTPException(status_code=404, detail="Streak not found")
 
@@ -599,8 +622,12 @@ def update_streak(streak_id: int, data: StreakUpdate, db: Session = Depends(get_
 
 
 @router.delete("/{streak_id}", status_code=204)
-def delete_streak(streak_id: int, db: Session = Depends(get_db)) -> None:
-    streak = db.query(PersonalStreak).filter(PersonalStreak.id == streak_id).first()
+def delete_streak(
+    streak_id: int,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user),
+) -> None:
+    streak = db.query(PersonalStreak).filter(PersonalStreak.id == streak_id, PersonalStreak.user_id == user_id).first()
     if not streak:
         raise HTTPException(status_code=404, detail="Streak not found")
     _forbid_system(streak, "deleted")
@@ -609,11 +636,16 @@ def delete_streak(streak_id: int, db: Session = Depends(get_db)) -> None:
 
 
 @router.post("/{streak_id}/checkin")
-def checkin(streak_id: int, data: CheckInData | None = None, db: Session = Depends(get_db)) -> Any:
+def checkin(
+    streak_id: int,
+    data: CheckInData | None = None,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user),
+) -> Any:
     if data is None:
         data = CheckInData()
 
-    streak = db.query(PersonalStreak).filter(PersonalStreak.id == streak_id).first()
+    streak = db.query(PersonalStreak).filter(PersonalStreak.id == streak_id, PersonalStreak.user_id == user_id).first()
     if not streak:
         raise HTTPException(status_code=404, detail="Streak not found")
     # Check-ins for system streaks are written only by the ritual flow via
@@ -648,6 +680,7 @@ def checkin(streak_id: int, data: CheckInData | None = None, db: Session = Depen
     else:
         ci = StreakCheckIn(
             streak_id=streak_id,
+            user_id=user_id,
             check_date=today,
             note=data.note,
             mood=data.mood,
@@ -670,8 +703,12 @@ def checkin(streak_id: int, data: CheckInData | None = None, db: Session = Depen
 
 
 @router.delete("/{streak_id}/checkin", status_code=200)
-def undo_checkin(streak_id: int, db: Session = Depends(get_db)) -> Any:
-    streak = db.query(PersonalStreak).filter(PersonalStreak.id == streak_id).first()
+def undo_checkin(
+    streak_id: int,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user),
+) -> Any:
+    streak = db.query(PersonalStreak).filter(PersonalStreak.id == streak_id, PersonalStreak.user_id == user_id).first()
     if not streak:
         raise HTTPException(status_code=404, detail="Streak not found")
     _forbid_system(streak, "unchecked in")
@@ -698,9 +735,13 @@ def undo_checkin(streak_id: int, db: Session = Depends(get_db)) -> Any:
 
 
 @router.post("/{streak_id}/freeze")
-def use_freeze(streak_id: int, db: Session = Depends(get_db)) -> Any:
+def use_freeze(
+    streak_id: int,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user),
+) -> Any:
     """Use a freeze to protect the streak for today."""
-    streak = db.query(PersonalStreak).filter(PersonalStreak.id == streak_id).first()
+    streak = db.query(PersonalStreak).filter(PersonalStreak.id == streak_id, PersonalStreak.user_id == user_id).first()
     if not streak:
         raise HTTPException(status_code=404, detail="Streak not found")
     # No freezes, no grace day for system streaks (#1815).
@@ -729,6 +770,7 @@ def use_freeze(streak_id: int, db: Session = Depends(get_db)) -> Any:
     # Create a freeze check-in (marked with special note)
     ci = StreakCheckIn(
         streak_id=streak_id,
+        user_id=user_id,
         check_date=today,
         note="❄️ Freeze usado",
         mood=None,
@@ -742,7 +784,12 @@ def use_freeze(streak_id: int, db: Session = Depends(get_db)) -> Any:
 
 
 @router.post("/{streak_id}/fail-day")
-def fail_day(streak_id: int, data: FailDayData | None = None, db: Session = Depends(get_db)) -> Any:
+def fail_day(
+    streak_id: int,
+    data: FailDayData | None = None,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user),
+) -> Any:
     """Mark a day as intentionally missed ("rejected") for a streak (#1901).
 
     The failure is stored in the existing per-day table as a ``failed`` row:
@@ -755,7 +802,7 @@ def fail_day(streak_id: int, data: FailDayData | None = None, db: Session = Depe
     if data is None:
         data = FailDayData()
 
-    streak = db.query(PersonalStreak).filter(PersonalStreak.id == streak_id).first()
+    streak = db.query(PersonalStreak).filter(PersonalStreak.id == streak_id, PersonalStreak.user_id == user_id).first()
     if not streak:
         raise HTTPException(status_code=404, detail="Streak not found")
     # System streaks are driven by the ritual flow — a manual "failed" mark
@@ -780,6 +827,7 @@ def fail_day(streak_id: int, data: FailDayData | None = None, db: Session = Depe
         db.add(
             StreakCheckIn(
                 streak_id=streak_id,
+                user_id=user_id,
                 check_date=day,
                 note="",
                 mood=None,
@@ -797,9 +845,10 @@ def get_history(
     streak_id: int,
     days: int = Query(90, ge=7, le=365),
     db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user),
 ) -> Any:
     """Get detailed check-in history for a streak."""
-    streak = db.query(PersonalStreak).filter(PersonalStreak.id == streak_id).first()
+    streak = db.query(PersonalStreak).filter(PersonalStreak.id == streak_id, PersonalStreak.user_id == user_id).first()
     if not streak:
         raise HTTPException(status_code=404, detail="Streak not found")
 

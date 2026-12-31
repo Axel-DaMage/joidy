@@ -234,3 +234,143 @@ def test_uploads_require_auth(client: TestClient, persisted_env: Path):
         assert ok_header.content == b"secret contents"
     finally:
         target.unlink(missing_ok=True)
+
+
+# --- Active/deleted user enforcement (#2674) ---------------------------------
+#
+# The JWT signature alone says nothing about admin actions: /uploads re-checks
+# the resolved account's users row, exactly like get_current_user — a
+# deactivated account gets the same 403 ``Account disabled`` require_user
+# returns, a deleted one (missing row on a seeded table) 401. An empty users
+# table preserves the legacy single-user mode — covered by
+# test_uploads_require_auth above.
+
+
+def _seed_upload_user(db_session, *, username: str, is_active: bool = True):
+    """Insert a ``users`` row and return it."""
+    from models.user import User, UserRole
+
+    user = User(username=username, password_hash="", role=UserRole.EDITOR, is_active=is_active)
+    db_session.add(user)
+    db_session.commit()
+    return user
+
+
+def test_uploads_reject_deactivated_user(client: TestClient, db_session, persisted_env: Path):
+    """#2674: a deactivated account's still-valid JWT gets 403 on /uploads —
+    via both the ?token= query param and the Authorization header."""
+    persisted_env.write_text("AUTH_PASSWORD=testpass\nSECRET_KEY=test-secret-key-for-upload-tests\n")
+
+    user = _seed_upload_user(db_session, username="deactivated", is_active=False)
+
+    from services.auth_service import create_access_token
+
+    token = create_access_token(user_id=user.id, username=user.username, role=user.role.value)
+
+    target = _upload_dir() / "deactivated-check.txt"
+    target.write_text("secret contents")
+    try:
+        resp = client.get(f"/uploads/deactivated-check.txt?token={token}")
+        assert resp.status_code == 403
+        assert resp.json()["detail"] == "Account disabled"
+
+        resp = client.get(
+            "/uploads/deactivated-check.txt",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert resp.status_code == 403
+        assert resp.json()["detail"] == "Account disabled"
+    finally:
+        target.unlink(missing_ok=True)
+
+
+def test_uploads_reject_deleted_user(client: TestClient, db_session, persisted_env: Path):
+    """#2674: a token for a deleted account (missing row on a seeded users
+    table) fails closed with 401."""
+    persisted_env.write_text("AUTH_PASSWORD=testpass\nSECRET_KEY=test-secret-key-for-upload-tests\n")
+
+    user = _seed_upload_user(db_session, username="ghost")
+    # A second row keeps the users table non-empty so the missing row is
+    # unambiguously a deletion, not the legacy unseeded mode.
+    _seed_upload_user(db_session, username="survivor")
+
+    from services.auth_service import create_access_token
+
+    token = create_access_token(user_id=user.id, username=user.username, role=user.role.value)
+
+    db_session.delete(user)
+    db_session.commit()
+
+    target = _upload_dir() / "deleted-check.txt"
+    target.write_text("secret contents")
+    try:
+        resp = client.get(f"/uploads/deleted-check.txt?token={token}")
+        assert resp.status_code == 401
+        assert resp.json()["detail"] == "Not authenticated"
+    finally:
+        target.unlink(missing_ok=True)
+
+
+def test_uploads_serve_active_seeded_user(client: TestClient, db_session, persisted_env: Path):
+    """A seeded, still-active account keeps reading its uploads — the row
+    check passes through to the normal file response."""
+    persisted_env.write_text("AUTH_PASSWORD=testpass\nSECRET_KEY=test-secret-key-for-upload-tests\n")
+
+    user = _seed_upload_user(db_session, username="active")
+
+    from services.auth_service import create_access_token
+
+    token = create_access_token(user_id=user.id, username=user.username, role=user.role.value)
+
+    target = _upload_dir() / "active-check.txt"
+    target.write_text("secret contents")
+    try:
+        resp = client.get(f"/uploads/active-check.txt?token={token}")
+        assert resp.status_code == 200
+        assert resp.content == b"secret contents"
+        assert resp.headers["x-content-type-options"] == "nosniff"
+    finally:
+        target.unlink(missing_ok=True)
+
+
+def test_uploads_dev_bypass_is_loopback_only(client: TestClient, monkeypatch):
+    """#2674 review follow-up: the /uploads dev bypass now mirrors
+    get_current_user — a non-loopback dev client must present a token like
+    any authenticated deployment instead of reading uploads unauthenticated."""
+    monkeypatch.setattr(settings, "auth_password", "")
+    monkeypatch.setattr(settings, "app_env", "development")
+
+    from main import app
+
+    remote = TestClient(app, client=("203.0.113.9", 4321))
+
+    target = _upload_dir() / "loopback-check.txt"
+    target.write_text("secret contents")
+    try:
+        # Loopback (the shared `client` fixture's peer) still bypasses.
+        assert client.get("/uploads/loopback-check.txt").status_code == 200
+        # The same request from a LAN peer no longer does.
+        assert remote.get("/uploads/loopback-check.txt").status_code == 401
+    finally:
+        target.unlink(missing_ok=True)
+
+
+def test_uploads_dev_bypass_rejects_deactivated_bootstrap_user(client: TestClient, db_session, monkeypatch):
+    """The dev bypass resolves user 1 — a seeded, deactivated bootstrap row
+    is still rejected (403), mirroring get_current_user (#2674)."""
+    monkeypatch.setattr(settings, "auth_password", "")
+    monkeypatch.setattr(settings, "app_env", "development")
+
+    from models.user import User, UserRole
+
+    db_session.add(User(id=1, username="bootstrap", password_hash="", role=UserRole.ADMIN, is_active=False))
+    db_session.commit()
+
+    target = _upload_dir() / "bootstrap-check.txt"
+    target.write_text("secret contents")
+    try:
+        resp = client.get("/uploads/bootstrap-check.txt")
+        assert resp.status_code == 403
+        assert resp.json()["detail"] == "Account disabled"
+    finally:
+        target.unlink(missing_ok=True)

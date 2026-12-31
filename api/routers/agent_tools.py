@@ -183,7 +183,7 @@ async def agent_chat(
     _validate_chat_messages(req)
 
     session = await asyncio.to_thread(_chat_preamble, db, user_id, req)
-    context = await asyncio.to_thread(_gather_chat_context, db)
+    context = await asyncio.to_thread(_gather_chat_context, db, user_id)
     pending_before = {a["id"] for a in agent_tools.pending_actions(db, user_id=user_id)}
 
     async with http_client(timeout=90.0) as client:

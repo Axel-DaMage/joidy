@@ -14,7 +14,14 @@ vi.mock('$lib/utils/indexedDB', () => ({
   clearUserData: clearUserDataMock,
 }));
 
-import { session, getToken, getRefreshToken, SESSION_RESET_EVENT } from './session';
+import {
+  session,
+  isAdmin,
+  decodeJwtClaims,
+  getToken,
+  getRefreshToken,
+  SESSION_RESET_EVENT,
+} from './session';
 
 const USER_SESSION = {
   id: 'u1',
@@ -127,6 +134,65 @@ describe('session.logout() — user data purge (#1325)', () => {
     session.logout();
     expect(localStorage.getItem('joidy-theme-mode')).toBe('light');
     expect(get(session)).toBeNull();
+  });
+});
+
+describe('updateProfile + role gating (#2589)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    session.logout();
+    clearUserDataMock.mockClear();
+  });
+
+  it('persists role, mustSetPassword and username into the stored blob', () => {
+    session.login(USER_SESSION);
+    session.updateProfile({ role: 'admin', mustSetPassword: true, username: 'alice.a' });
+
+    const s = get(session);
+    expect(s?.role).toBe('admin');
+    expect(s?.mustSetPassword).toBe(true);
+    expect(s?.username).toBe('alice.a');
+
+    const stored = JSON.parse(localStorage.getItem('joidy_session') ?? '{}');
+    expect(stored.role).toBe('admin');
+    expect(stored.mustSetPassword).toBe(true);
+    expect(stored.username).toBe('alice.a');
+  });
+
+  it('isAdmin reflects the session role', () => {
+    session.login({ ...USER_SESSION, role: 'viewer' });
+    expect(get(isAdmin)).toBe(false);
+    session.updateProfile({ role: 'admin' });
+    expect(get(isAdmin)).toBe(true);
+    session.logout();
+    expect(get(isAdmin)).toBe(false);
+  });
+});
+
+describe('decodeJwtClaims (#2589)', () => {
+  function fakeJwt(payload: Record<string, unknown>): string {
+    return `eyJhbGciOiJIUzI1NiJ9.${btoa(JSON.stringify(payload))}.sig`;
+  }
+
+  it('extracts sub/username/role from a JWT payload', () => {
+    const claims = decodeJwtClaims(
+      fakeJwt({ sub: '42', username: 'axel', role: 'editor' })
+    );
+    expect(claims?.sub).toBe('42');
+    expect(claims?.username).toBe('axel');
+    expect(claims?.role).toBe('editor');
+  });
+
+  it('handles base64url payloads and returns null for malformed tokens', () => {
+    const payload = btoa(JSON.stringify({ sub: '7', role: 'admin' }))
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '');
+    expect(decodeJwtClaims(`head.${payload}.sig`)?.role).toBe('admin');
+    expect(decodeJwtClaims('not-a-jwt')).toBeNull();
+    expect(decodeJwtClaims(null)).toBeNull();
+    expect(decodeJwtClaims(`head.${btoa('{bad json')}.sig`)).toBeNull();
   });
 });
 
@@ -244,6 +310,7 @@ const NON_STORAGE_LITERALS = new Set([
   'joidy:register-sync',
   'joidy:skip-waiting',
   'joidy:escape',
+  'joidy:editor-upload', // window event — editor command → note-page upload (#2558)
   'joidy:export-notes',
   'joidy:insert-template',
   'joidy:new-goal',

@@ -750,10 +750,10 @@ class TestProcessBatch(unittest.IsolatedAsyncioTestCase):
             async def fake_import(filepath, client, token, **kwargs):
                 return await tracked("import")
 
-            async def fake_delete(path, client, token):
+            async def fake_delete(path, client, token, **kwargs):
                 return await tracked("delete")
 
-            async def fake_rename(old, new, client, token):
+            async def fake_rename(old, new, client, token, **kwargs):
                 return await tracked("rename")
 
             log_path = vault / "events.db"
@@ -852,7 +852,7 @@ class TestAsyncReadsAndRenameSizeGate(unittest.IsolatedAsyncioTestCase):
 
             renames: list = []
 
-            async def fake_rename(old, new, client, token):
+            async def fake_rename(old, new, client, token, **kwargs):
                 renames.append((old, str(new)))
                 return True
 
@@ -898,7 +898,7 @@ class TestAsyncReadsAndRenameSizeGate(unittest.IsolatedAsyncioTestCase):
 
             renames: list = []
 
-            async def fake_rename(old, new, client, token):
+            async def fake_rename(old, new, client, token, **kwargs):
                 renames.append((old, str(new)))
                 return True
 
@@ -1024,7 +1024,7 @@ class TestHiddenDirRejection(unittest.IsolatedAsyncioTestCase):
             imported: list = []
             renamed: list = []
 
-            async def fake_delete(path, client, token):
+            async def fake_delete(path, client, token, **kwargs):
                 deleted.append(path)
                 return True
 
@@ -1032,7 +1032,7 @@ class TestHiddenDirRejection(unittest.IsolatedAsyncioTestCase):
                 imported.append(str(filepath))
                 return True
 
-            async def fake_rename(old, new, client, token):
+            async def fake_rename(old, new, client, token, **kwargs):
                 renamed.append((old, str(new)))
                 return True
 

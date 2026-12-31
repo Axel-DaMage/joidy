@@ -51,10 +51,10 @@ class RitualXpTest(unittest.TestCase):
         ge._plant_stages_cache = None
         ge._db_config_cache = None
 
-    def _seed_daily_activity(self) -> None:
+    def _seed_daily_activity(self, user_id: int = 1) -> None:
         """Pre-seed today's activity so the daily_activity bonus is not
         double-counted on top of the event XP."""
-        stats = ge._get_or_create_stats(self.db)
+        stats = ge._get_or_create_stats(self.db, user_id)
         stats.last_activity_date = ge._today_utc()
         self.db.commit()
 
@@ -199,6 +199,34 @@ class RitualXpTest(unittest.TestCase):
         self.assertEqual(len(keys), 2 * len(ge.RITUAL_EVENT_TYPES))
         for key in keys:
             self.assertTrue(key.startswith("ritual:"), key)
+
+    def test_dedup_key_scopes_to_user_when_given(self) -> None:
+        """#2592: ``user_id`` embeds the tenant in the key; omitting it keeps
+        the legacy global format for callers without user context."""
+        self.assertEqual(
+            ge.ritual_dedup_key("ritual_day_closed", RITUAL_DAY),
+            "ritual:2025-01-15:ritual_day_closed",
+        )
+        self.assertEqual(
+            ge.ritual_dedup_key("ritual_day_closed", RITUAL_DAY, user_id=2),
+            "ritual:2:2025-01-15:ritual_day_closed",
+        )
+
+    def test_award_dedups_per_user_not_globally(self) -> None:
+        """#2592 regression: two tenants completing the same ritual day each
+        earn the award — a global dedup key starved all but the first."""
+        # Each tenant runs an independent economy (#2593): seed user 2's
+        # daily activity too, or their first event pays their own daily
+        # bonus on top of the ritual award.
+        self._seed_daily_activity(user_id=2)
+        first = ge.award_ritual_event(self.db, "ritual_day_closed", RITUAL_DAY, user_id=1)
+        second = ge.award_ritual_event(self.db, "ritual_day_closed", RITUAL_DAY, user_id=2)
+        replay = ge.award_ritual_event(self.db, "ritual_day_closed", RITUAL_DAY, user_id=1)
+
+        self.assertEqual(first.xp_awarded, 10)
+        self.assertEqual(second.xp_awarded, 10)
+        self.assertEqual(replay.xp_awarded, 0)
+        self.assertEqual(len(self._events("ritual_day_closed")), 2)
 
 
 if __name__ == "__main__":

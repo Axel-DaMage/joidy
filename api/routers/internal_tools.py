@@ -35,7 +35,7 @@ class ToolExecuteIn(BaseModel):
     arguments: dict[str, Any] = Field(default_factory=dict, max_length=512)
     # Asserted by the trusted internal caller (ai-service), which resolves it
     # from the requesting user's JWT — never taken from model-produced
-    # arguments (#2552).
+    # arguments (#2591, #2552).
     user_id: int = Field(default=1, ge=1)
 
 

@@ -84,14 +84,14 @@ export function lineEnd(text: string, pos: number): number {
 }
 
 /** First non-blank char of the line bounded by [ls, le). */
-function firstNonBlank(text: string, ls: number, le: number): number {
+export function firstNonBlank(text: string, ls: number, le: number): number {
   let i = ls;
   while (i < le && (text[i] === ' ' || text[i] === '\t')) i++;
   return i;
 }
 
 /** `w`: start of the next word; clamps to the last char at EOF. */
-function wordForward(text: string, pos: number): number {
+export function wordForward(text: string, pos: number): number {
   const n = text.length;
   if (n === 0) return 0;
   let i = Math.min(pos, n - 1);
@@ -104,7 +104,7 @@ function wordForward(text: string, pos: number): number {
 }
 
 /** `b`: start of the previous word. */
-function wordBackward(text: string, pos: number): number {
+export function wordBackward(text: string, pos: number): number {
   let i = pos - 1;
   while (i > 0 && isSpace(text[i])) i--;
   if (i <= 0) return 0;
@@ -114,7 +114,7 @@ function wordBackward(text: string, pos: number): number {
 }
 
 /** `e`: last char of the current/next word. */
-function wordEnd(text: string, pos: number): number {
+export function wordEnd(text: string, pos: number): number {
   const n = text.length;
   if (n === 0) return 0;
   let i = pos + 1;

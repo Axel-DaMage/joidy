@@ -877,7 +877,10 @@ def _tool_search_notes(db: Session, args: SearchNotesArgs, user_id: int = 1) -> 
     notes = (
         db.query(Note)
         .outerjoin(NoteTag, NoteTag.note_id == Note.id)
-        .filter(or_(Note.title.ilike(pattern, escape="\\"), Note.content.ilike(pattern, escape="\\")))
+        .filter(
+            Note.user_id == user_id,
+            or_(Note.title.ilike(pattern, escape="\\"), Note.content.ilike(pattern, escape="\\")),
+        )
         .order_by(Note.updated_at.desc())
         .limit(args.limit)
         .all()
@@ -897,7 +900,7 @@ def _tool_search_notes(db: Session, args: SearchNotesArgs, user_id: int = 1) -> 
 
 
 def _tool_get_note(db: Session, args: GetNoteArgs, user_id: int = 1) -> dict[str, Any]:
-    note = db.query(Note).filter(Note.id == args.note_id).first()
+    note = db.query(Note).filter(Note.id == args.note_id, Note.user_id == user_id).first()
     if note is None:
         return {"error": "note not found", "note_id": args.note_id}
     content = note.content or ""
@@ -927,11 +930,11 @@ async def _tool_semantic_search_notes(db: Session, args: SemanticSearchNotesArgs
         embedding = resp.json().get("embedding")
     if not embedding:
         return {"results": [], "count": 0}
-    return _semantic_search_db(db, embedding, 0.3, args.limit)
+    return _semantic_search_db(db, embedding, 0.3, args.limit, user_id=user_id)
 
 
 def _tool_list_goals(db: Session, args: ListGoalsArgs, user_id: int = 1) -> dict[str, Any]:
-    goals = db.query(Goal).order_by(Goal.created_at.desc()).limit(_MAX_GOALS).all()
+    goals = db.query(Goal).filter(Goal.user_id == user_id).order_by(Goal.created_at.desc()).limit(_MAX_GOALS).all()
     return {
         "goals": [
             {
@@ -951,7 +954,7 @@ def _tool_get_goal_content(db: Session, args: GetGoalContentArgs, user_id: int =
     from routers.goals import get_goal_content
 
     try:
-        return _result(get_goal_content(args.goal_id, db))
+        return _result(get_goal_content(args.goal_id, user_id, db))
     except HTTPException:
         return {"error": "goal not found", "goal_id": args.goal_id}
 
@@ -959,7 +962,13 @@ def _tool_get_goal_content(db: Session, args: GetGoalContentArgs, user_id: int =
 def _tool_list_streaks(db: Session, args: ListStreaksArgs, user_id: int = 1) -> dict[str, Any]:
     from routers.personal_streaks import _streak_to_dict
 
-    streaks = db.query(PersonalStreak).order_by(PersonalStreak.id.asc()).limit(_MAX_LIST_LIMIT).all()
+    streaks = (
+        db.query(PersonalStreak)
+        .filter(PersonalStreak.user_id == user_id)
+        .order_by(PersonalStreak.id.asc())
+        .limit(_MAX_LIST_LIMIT)
+        .all()
+    )
     out = []
     for s in streaks:
         full = _streak_to_dict(s)
@@ -983,7 +992,11 @@ def _tool_list_streaks(db: Session, args: ListStreaksArgs, user_id: int = 1) -> 
 def _tool_list_calendar_tasks(db: Session, args: ListCalendarTasksArgs, user_id: int = 1) -> dict[str, Any]:
     from routers.calendar_tasks import _task_out
 
-    query = db.query(CalendarTask).order_by(CalendarTask.date.asc().nulls_last(), CalendarTask.id.asc())
+    query = (
+        db.query(CalendarTask)
+        .filter(CalendarTask.user_id == user_id)
+        .order_by(CalendarTask.date.asc().nulls_last(), CalendarTask.id.asc())
+    )
     if args.date is not None:
         query = query.filter(CalendarTask.date == args.date)
     if not args.include_done:
@@ -995,20 +1008,24 @@ def _tool_list_calendar_tasks(db: Session, args: ListCalendarTasksArgs, user_id:
 async def _tool_github_list_repos(db: Session, args: GithubListReposArgs, user_id: int = 1) -> dict[str, Any]:
     from routers.integrations.github import list_repos
 
-    return _result(await list_repos(per_page=args.limit))
+    return _result(await list_repos(per_page=args.limit, db=db, user_id=user_id))
 
 
 async def _tool_github_list_issues(db: Session, args: GithubListIssuesArgs, user_id: int = 1) -> dict[str, Any]:
     from routers.integrations.github import get_repo_issues
 
     owner, repo = _repo_parts(args.repo)
-    return _result(await get_repo_issues(owner, repo, state=args.state, per_page=args.limit))
+    return _result(await get_repo_issues(owner, repo, state=args.state, per_page=args.limit, db=db, user_id=user_id))
 
 
 async def _tool_github_activity(db: Session, args: GithubActivityArgs, user_id: int = 1) -> dict[str, Any]:
+    from services import github_service as ghs
     from services.github_activity import fetch_weekly_activity
 
-    data = await fetch_weekly_activity()
+    # Per-user credential (#2594) — stored OAuth grant wins, env token stays
+    # the bootstrap-user fallback inside fetch_weekly_activity.
+    token = await asyncio.to_thread(ghs.resolve_github_token, db, user_id)
+    data = await fetch_weekly_activity(token=token, user_id=user_id)
     if data is None:
         return {"status": "unavailable", "error": "GitHub is not configured or unreachable"}
     # Keep the payload small for the context window.
@@ -1064,7 +1081,7 @@ async def _tool_contacts_list(db: Session, args: ContactsListArgs, user_id: int 
             q=args.query,
             page_size=args.limit,
             db=db,
-            user={"id": user_id},
+            user_id=user_id,
         )
     )
 
@@ -1083,6 +1100,7 @@ def _tool_create_note(db: Session, args: CreateNoteArgs, user_id: int = 1) -> di
         tags=args.tags,
         source="joidy",
         source_path=None,
+        user_id=user_id,
     )
     return {"note_id": note.id, "title": note.title}
 
@@ -1096,6 +1114,7 @@ def _tool_update_note(db: Session, args: UpdateNoteArgs, user_id: int = 1) -> di
         title=args.title,
         content=args.content,
         tags=args.tags,
+        user_id=user_id,
     )
     if note is None:
         return {"status": "error", "error": "note not found", "note_id": args.note_id}
@@ -1112,6 +1131,7 @@ def _tool_create_goal(db: Session, args: CreateGoalArgs, user_id: int = 1) -> di
             target_value=args.target_value,
             temporality=GoalTemporality(args.temporality),
         ),
+        user_id,
         db,
     )
     return {"goal_id": result.get("id"), "title": result.get("title"), "state": result.get("state")}
@@ -1128,6 +1148,7 @@ def _tool_update_goal(db: Session, args: UpdateGoalArgs, user_id: int = 1) -> di
             target_value=args.target_value,
             content=args.content,
         ),
+        user_id,
         db,
     )
     return {"goal_id": result.get("id"), "title": result.get("title"), "updated": True}
@@ -1138,21 +1159,21 @@ def _tool_set_goal_state(db: Session, args: SetGoalStateArgs, user_id: int = 1) 
     from routers.goals import GoalUpdate, complete_goal, pause_goal, resume_goal, update_goal
 
     if args.action == "complete":
-        result = complete_goal(args.goal_id, BackgroundTasks(), db)
+        result = complete_goal(args.goal_id, BackgroundTasks(), user_id, db)
         goal = result.get("goal") or {}
     elif args.action == "pause":
-        goal = pause_goal(args.goal_id, db)
+        goal = pause_goal(args.goal_id, user_id, db)
     elif args.action == "resume":
-        goal = resume_goal(args.goal_id, db)
+        goal = resume_goal(args.goal_id, user_id, db)
     else:  # cancel
-        goal = update_goal(args.goal_id, GoalUpdate(state=GoalState.CANCELLED), db)
+        goal = update_goal(args.goal_id, GoalUpdate(state=GoalState.CANCELLED), user_id, db)
     return {"goal_id": args.goal_id, "state": goal.get("state"), "action": args.action}
 
 
 def _tool_checkin_streak(db: Session, args: CheckinStreakArgs, user_id: int = 1) -> dict[str, Any]:
     from routers.personal_streaks import CheckInData, checkin
 
-    result = checkin(args.streak_id, CheckInData(note=args.note), db)
+    result = checkin(args.streak_id, CheckInData(note=args.note), db, user_id)
     return {
         "streak_id": args.streak_id,
         "current_streak": result.get("current_streak"),
@@ -1163,7 +1184,7 @@ def _tool_checkin_streak(db: Session, args: CheckinStreakArgs, user_id: int = 1)
 def _tool_freeze_streak(db: Session, args: FreezeStreakArgs, user_id: int = 1) -> dict[str, Any]:
     from routers.personal_streaks import use_freeze
 
-    result = use_freeze(args.streak_id, db)
+    result = use_freeze(args.streak_id, db, user_id)
     return {
         "streak_id": args.streak_id,
         "freeze_used": result.get("freeze_used"),
@@ -1184,6 +1205,7 @@ def _tool_create_calendar_task(db: Session, args: CreateCalendarTaskArgs, user_i
             goal_id=args.goal_id,
             description=args.description,
         ),
+        user_id,
         db,
     )
     return _result(result)
@@ -1192,9 +1214,9 @@ def _tool_create_calendar_task(db: Session, args: CreateCalendarTaskArgs, user_i
 def _tool_complete_calendar_task(db: Session, args: CompleteCalendarTaskArgs, user_id: int = 1) -> dict[str, Any]:
     from routers.calendar_tasks import _get_or_404, toggle_done
 
-    task = _get_or_404(db, args.task_id)
+    task = _get_or_404(db, args.task_id, user_id)
     if not task.done:  # already-done → leave it done (idempotent)
-        result = toggle_done(args.task_id, db)
+        result = toggle_done(args.task_id, user_id, db)
     else:
         from routers.calendar_tasks import _task_out
 
@@ -1211,6 +1233,8 @@ async def _tool_github_create_issue(db: Session, args: GithubCreateIssueArgs, us
             owner,
             repo,
             CreateIssueRequest(title=args.title, body=args.body, labels=args.labels),
+            db=db,
+            user_id=user_id,
         )
     )
 
@@ -1219,14 +1243,16 @@ async def _tool_github_comment_issue(db: Session, args: GithubCommentIssueArgs, 
     from routers.integrations.github import CreateCommentRequest, add_comment
 
     owner, repo = _repo_parts(args.repo)
-    return _result(await add_comment(owner, repo, args.issue_number, CreateCommentRequest(body=args.body)))
+    return _result(
+        await add_comment(owner, repo, args.issue_number, CreateCommentRequest(body=args.body), db=db, user_id=user_id)
+    )
 
 
 async def _tool_github_close_issue(db: Session, args: GithubCloseIssueArgs, user_id: int = 1) -> dict[str, Any]:
     from routers.integrations.github import close_issue
 
     owner, repo = _repo_parts(args.repo)
-    return _result(await close_issue(owner, repo, args.issue_number))
+    return _result(await close_issue(owner, repo, args.issue_number, db=db, user_id=user_id))
 
 
 async def _tool_gmail_send(db: Session, args: GmailSendArgs, user_id: int = 1) -> dict[str, Any]:
@@ -1266,7 +1292,7 @@ async def _tool_gcal_create_event(db: Session, args: GcalCreateEventArgs, user_i
                 calendar_id=args.calendar_id,
             ),
             db=db,
-            user={"id": user_id},
+            user_id=user_id,
         )
     )
 
@@ -1291,7 +1317,7 @@ async def _tool_gcal_update_event(db: Session, args: GcalUpdateEventArgs, user_i
             GoogleEventPatchIn(**patch),
             calendar_id=args.calendar_id,
             db=db,
-            user={"id": user_id},
+            user_id=user_id,
         )
     )
 
@@ -1300,9 +1326,7 @@ async def _tool_gcal_delete_event(db: Session, args: GcalDeleteEventArgs, user_i
     from routers.integrations.google import google_calendar_delete_event
 
     return _result(
-        await google_calendar_delete_event(
-            args.google_event_id, calendar_id=args.calendar_id, db=db, user={"id": user_id}
-        )
+        await google_calendar_delete_event(args.google_event_id, calendar_id=args.calendar_id, db=db, user_id=user_id)
     )
 
 
@@ -1325,19 +1349,19 @@ def _contact_write_in(args: ContactWriteArgs) -> Any:
 async def _tool_contacts_create(db: Session, args: ContactsCreateArgs, user_id: int = 1) -> dict[str, Any]:
     from routers.integrations.contacts import create_contact
 
-    return _result(await create_contact(_contact_write_in(args), db=db, user={"id": user_id}))
+    return _result(await create_contact(_contact_write_in(args), db=db, user_id=user_id))
 
 
 async def _tool_contacts_update(db: Session, args: ContactsUpdateArgs, user_id: int = 1) -> dict[str, Any]:
     from routers.integrations.contacts import update_contact
 
-    return _result(await update_contact(args.resource_name, _contact_write_in(args), db=db, user={"id": user_id}))
+    return _result(await update_contact(args.resource_name, _contact_write_in(args), db=db, user_id=user_id))
 
 
 async def _tool_contacts_delete(db: Session, args: ContactsDeleteArgs, user_id: int = 1) -> dict[str, Any]:
     from routers.integrations.contacts import delete_contact
 
-    return _result(await delete_contact(args.resource_name, db=db, user={"id": user_id}))
+    return _result(await delete_contact(args.resource_name, db=db, user_id=user_id))
 
 
 ToolExecutor = Callable[[Session, Any, int], dict[str, Any]]
@@ -1388,12 +1412,12 @@ def _preview_generic(args: BaseModel, summary: str) -> dict[str, Any]:
     return {"summary": summary, "arguments": _jsonable(args)}
 
 
-def _preview_create_note(db: Session, args: CreateNoteArgs) -> dict[str, Any]:
+def _preview_create_note(db: Session, args: CreateNoteArgs, user_id: int = 1) -> dict[str, Any]:
     return _preview_generic(args, f"Create note “{args.title}” ({len(args.content)} chars)")
 
 
-def _preview_update_note(db: Session, args: UpdateNoteArgs) -> dict[str, Any]:
-    note = db.query(Note).filter(Note.id == args.note_id).first()
+def _preview_update_note(db: Session, args: UpdateNoteArgs, user_id: int = 1) -> dict[str, Any]:
+    note = db.query(Note).filter(Note.id == args.note_id, Note.user_id == user_id).first()
     if note is None:
         raise HTTPException(status_code=404, detail="note not found")
     changed = [k for k in ("title", "content", "tags") if getattr(args, k) is not None]
@@ -1405,19 +1429,19 @@ def _preview_update_note(db: Session, args: UpdateNoteArgs) -> dict[str, Any]:
     }
 
 
-def _preview_create_goal(db: Session, args: CreateGoalArgs) -> dict[str, Any]:
+def _preview_create_goal(db: Session, args: CreateGoalArgs, user_id: int = 1) -> dict[str, Any]:
     return _preview_generic(args, f"Create goal “{args.title}” (target {args.target_value:g}, {args.temporality})")
 
 
-def _goal_or_404(db: Session, goal_id: int) -> Goal:
-    goal = db.query(Goal).filter(Goal.id == goal_id).first()
+def _goal_or_404(db: Session, goal_id: int, user_id: int = 1) -> Goal:
+    goal = db.query(Goal).filter(Goal.id == goal_id, Goal.user_id == user_id).first()
     if goal is None:
         raise HTTPException(status_code=404, detail="goal not found")
     return goal
 
 
-def _preview_update_goal(db: Session, args: UpdateGoalArgs) -> dict[str, Any]:
-    goal = _goal_or_404(db, args.goal_id)
+def _preview_update_goal(db: Session, args: UpdateGoalArgs, user_id: int = 1) -> dict[str, Any]:
+    goal = _goal_or_404(db, args.goal_id, user_id)
     changed = [k for k in ("title", "description", "target_value", "content") if getattr(args, k) is not None]
     return {
         "summary": f"Update goal #{goal.id} “{goal.title}” — fields: {', '.join(changed)}",
@@ -1427,8 +1451,8 @@ def _preview_update_goal(db: Session, args: UpdateGoalArgs) -> dict[str, Any]:
     }
 
 
-def _preview_set_goal_state(db: Session, args: SetGoalStateArgs) -> dict[str, Any]:
-    goal = _goal_or_404(db, args.goal_id)
+def _preview_set_goal_state(db: Session, args: SetGoalStateArgs, user_id: int = 1) -> dict[str, Any]:
+    goal = _goal_or_404(db, args.goal_id, user_id)
     return {
         "summary": f"{args.action.capitalize()} goal #{goal.id} “{goal.title}”",
         "goal_id": goal.id,
@@ -1437,15 +1461,15 @@ def _preview_set_goal_state(db: Session, args: SetGoalStateArgs) -> dict[str, An
     }
 
 
-def _streak_or_404(db: Session, streak_id: int) -> PersonalStreak:
-    streak = db.query(PersonalStreak).filter(PersonalStreak.id == streak_id).first()
+def _streak_or_404(db: Session, streak_id: int, user_id: int = 1) -> PersonalStreak:
+    streak = db.query(PersonalStreak).filter(PersonalStreak.id == streak_id, PersonalStreak.user_id == user_id).first()
     if streak is None:
         raise HTTPException(status_code=404, detail="streak not found")
     return streak
 
 
-def _preview_checkin_streak(db: Session, args: CheckinStreakArgs) -> dict[str, Any]:
-    streak = _streak_or_404(db, args.streak_id)
+def _preview_checkin_streak(db: Session, args: CheckinStreakArgs, user_id: int = 1) -> dict[str, Any]:
+    streak = _streak_or_404(db, args.streak_id, user_id)
     return {
         "summary": f"Check in streak #{streak.id} “{streak.name}” for today",
         "streak_id": streak.id,
@@ -1453,8 +1477,8 @@ def _preview_checkin_streak(db: Session, args: CheckinStreakArgs) -> dict[str, A
     }
 
 
-def _preview_freeze_streak(db: Session, args: FreezeStreakArgs) -> dict[str, Any]:
-    streak = _streak_or_404(db, args.streak_id)
+def _preview_freeze_streak(db: Session, args: FreezeStreakArgs, user_id: int = 1) -> dict[str, Any]:
+    streak = _streak_or_404(db, args.streak_id, user_id)
     return {
         "summary": f"Use a freeze on streak #{streak.id} “{streak.name}”",
         "streak_id": streak.id,
@@ -1463,15 +1487,15 @@ def _preview_freeze_streak(db: Session, args: FreezeStreakArgs) -> dict[str, Any
     }
 
 
-def _preview_create_calendar_task(db: Session, args: CreateCalendarTaskArgs) -> dict[str, Any]:
+def _preview_create_calendar_task(db: Session, args: CreateCalendarTaskArgs, user_id: int = 1) -> dict[str, Any]:
     when = args.date.isoformat() if args.date else "unscheduled"
     if args.start_time:
         when += f" {args.start_time.strftime('%H:%M')}"
     return _preview_generic(args, f"Create task “{args.title}” — {when}")
 
 
-def _preview_complete_calendar_task(db: Session, args: CompleteCalendarTaskArgs) -> dict[str, Any]:
-    task = db.query(CalendarTask).filter(CalendarTask.id == args.task_id).first()
+def _preview_complete_calendar_task(db: Session, args: CompleteCalendarTaskArgs, user_id: int = 1) -> dict[str, Any]:
+    task = db.query(CalendarTask).filter(CalendarTask.id == args.task_id, CalendarTask.user_id == user_id).first()
     if task is None:
         raise HTTPException(status_code=404, detail="task not found")
     return {
@@ -1481,52 +1505,52 @@ def _preview_complete_calendar_task(db: Session, args: CompleteCalendarTaskArgs)
     }
 
 
-def _preview_github_create_issue(db: Session, args: GithubCreateIssueArgs) -> dict[str, Any]:
+def _preview_github_create_issue(db: Session, args: GithubCreateIssueArgs, user_id: int = 1) -> dict[str, Any]:
     return _preview_generic(args, f"Create GitHub issue in {args.repo}: “{args.title}”")
 
 
-def _preview_github_comment_issue(db: Session, args: GithubCommentIssueArgs) -> dict[str, Any]:
+def _preview_github_comment_issue(db: Session, args: GithubCommentIssueArgs, user_id: int = 1) -> dict[str, Any]:
     return _preview_generic(args, f"Comment on {args.repo}#{args.issue_number}")
 
 
-def _preview_github_close_issue(db: Session, args: GithubCloseIssueArgs) -> dict[str, Any]:
+def _preview_github_close_issue(db: Session, args: GithubCloseIssueArgs, user_id: int = 1) -> dict[str, Any]:
     return _preview_generic(args, f"Close {args.repo}#{args.issue_number}")
 
 
-def _preview_gmail_send(db: Session, args: GmailSendArgs) -> dict[str, Any]:
+def _preview_gmail_send(db: Session, args: GmailSendArgs, user_id: int = 1) -> dict[str, Any]:
     return _preview_generic(args, f"Send email to {args.to} — “{args.subject}”")
 
 
-def _preview_gmail_archive(db: Session, args: GmailArchiveArgs) -> dict[str, Any]:
+def _preview_gmail_archive(db: Session, args: GmailArchiveArgs, user_id: int = 1) -> dict[str, Any]:
     return _preview_generic(args, f"Archive Gmail message {args.message_id}")
 
 
-def _preview_gcal_create(db: Session, args: GcalCreateEventArgs) -> dict[str, Any]:
+def _preview_gcal_create(db: Session, args: GcalCreateEventArgs, user_id: int = 1) -> dict[str, Any]:
     return _preview_generic(args, f"Create calendar event “{args.summary}” {args.start} → {args.end}")
 
 
-def _preview_gcal_update(db: Session, args: GcalUpdateEventArgs) -> dict[str, Any]:
+def _preview_gcal_update(db: Session, args: GcalUpdateEventArgs, user_id: int = 1) -> dict[str, Any]:
     return _preview_generic(args, f"Update calendar event {args.google_event_id}")
 
 
-def _preview_gcal_delete(db: Session, args: GcalDeleteEventArgs) -> dict[str, Any]:
+def _preview_gcal_delete(db: Session, args: GcalDeleteEventArgs, user_id: int = 1) -> dict[str, Any]:
     return _preview_generic(args, f"Delete calendar event {args.google_event_id}")
 
 
-def _preview_contacts_create(db: Session, args: ContactsCreateArgs) -> dict[str, Any]:
+def _preview_contacts_create(db: Session, args: ContactsCreateArgs, user_id: int = 1) -> dict[str, Any]:
     name = args.unstructured_name or " ".join(p for p in (args.given_name, args.family_name) if p)
     return _preview_generic(args, f"Create contact “{name or args.email or '?'}”")
 
 
-def _preview_contacts_update(db: Session, args: ContactsUpdateArgs) -> dict[str, Any]:
+def _preview_contacts_update(db: Session, args: ContactsUpdateArgs, user_id: int = 1) -> dict[str, Any]:
     return _preview_generic(args, f"Update contact {args.resource_name}")
 
 
-def _preview_contacts_delete(db: Session, args: ContactsDeleteArgs) -> dict[str, Any]:
+def _preview_contacts_delete(db: Session, args: ContactsDeleteArgs, user_id: int = 1) -> dict[str, Any]:
     return _preview_generic(args, f"Delete contact {args.resource_name}")
 
 
-_PREVIEW_BUILDERS: dict[str, Callable[[Session, Any], dict[str, Any]]] = {
+_PREVIEW_BUILDERS: dict[str, Callable[[Session, Any, int], dict[str, Any]]] = {
     "create_note": _preview_create_note,
     "update_note": _preview_update_note,
     "create_goal": _preview_create_goal,
@@ -1849,6 +1873,8 @@ def execute_tool(db: Session, name: str, arguments: dict[str, Any], user_id: int
     Raises ``KeyError`` for an unregistered name (router → 404) and
     ``pydantic.ValidationError`` for bad arguments (router → 422) so the
     ai-service loop gets a clean signal to feed back to the model.
+    ``user_id`` scopes every query to the requesting owner (#2591) — it is
+    asserted by the trusted internal caller, never by the model.
     """
     spec = TOOL_SPECS[name]
     parsed_args = spec["args_model"].model_validate(arguments)
@@ -1887,7 +1913,7 @@ def execute_tool(db: Session, name: str, arguments: dict[str, Any], user_id: int
 
     # Default: dry-run + pending confirmation.
     try:
-        preview = _PREVIEW_BUILDERS[name](db, parsed_args)
+        preview = _PREVIEW_BUILDERS[name](db, parsed_args, user_id)
     except HTTPException as exc:
         return {"status": "error", "error": str(exc.detail), "code": exc.status_code, "tool": name}
     row = _create_pending(db, name, parsed_args, preview, user_id)

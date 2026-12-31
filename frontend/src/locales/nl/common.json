@@ -448,6 +448,7 @@
       "appearance": "Uiterlijk",
       "advanced": "Geavanceerd",
       "editor": "Editor",
+      "shortcuts": "Sneltoetsen",
       "vault": "Kluis",
       "git-sync": "Git Sync",
       "integrations": "Integraties",
@@ -455,6 +456,7 @@
       "app": "App",
       "desktop": "Desktop",
       "session": "Sessie",
+      "users": "Gebruikers",
       "services": "Diensten",
       "developer": "Ontwikkelaar"
     },
@@ -462,6 +464,7 @@
       "appearance": "Thema, tijdnotatie, taal, accentkleuren en pictogrammen.",
       "advanced": "Metadata, verborgen mappen, prullenbak en de tagsregel.",
       "editor": "Bewerkingsmodus, vim, lettertype, spellingscontrole, regelafbreking, typemachine en automatisch opslaan.",
+      "shortcuts": "Wijs app- en editor-sneltoetsen opnieuw toe. Wijzigingen worden gesynchroniseerd met je account.",
       "vault": "Kluislocatie en schrijfmodus.",
       "git-sync": "Koppel de kluis aan GitHub en configureer automatische commit, push en pull.",
       "integrations": "Koppelingen met GitHub, Google, Strava, contacten en Spotify.",
@@ -469,6 +472,7 @@
       "app": "Installeer Joidy als app op je apparaat.",
       "desktop": "Versie en updates van de desktopapp.",
       "session": "Huidige gebruiker en uitloggen.",
+      "users": "Gebruikersaccounts beheren (alleen admin).",
       "services": "Status en beheer van Joidy-diensten.",
       "developer": "Repository en ontwikkelmodus."
     },
@@ -597,7 +601,7 @@
     "editor": {
       "title": "Editor",
       "vimMode": "Vim-modus",
-      "vimModeHint": "Modaal NORMAL/INSERT-bewerken in de markdown-editor (hjkl, dd, yy, p, i, Esc).",
+      "vimModeHint": "Modaal NORMAL/INSERT-bewerken in beide editoroppervlakken — Markdown en Visual (hjkl, dd, yy, p, i, Esc). Visual-modus ondersteunt een vim-subset (geen aantallen of visuele selectie).",
       "vimModeTouchHint": "Niet beschikbaar op apparaten met alleen aanraking.",
       "on": "aan",
       "off": "uit",
@@ -624,12 +628,55 @@
       "autosaveDelay": "Vertraging automatisch opslaan",
       "autosaveDelayHint": "Inactieve tijd voordat bewerkingen automatisch worden opgeslagen."
     },
+    "shortcuts": {
+      "hint": "Klik op + om een nieuwe toewijzing op te nemen. \"Ctrl\" betekent Ctrl op Windows/Linux of ⌘ op macOS. Conflicten zijn waarschuwingen — de eerste overeenkomende opdracht wint.",
+      "vimHint": "De Vim-kolommen NORMAL/INSERT binden opdrachten alleen zolang die modus actief is. Vims eigen bewegingen (hjkl, dd…) zijn vast — toewijzingen zonder modificatietoets werken daar alleen als de focus buiten de editortekst ligt, dus gebruik bij voorkeur combinaties met modificatietoetsen.",
+      "groupGlobal": "Globaal",
+      "groupEditor": "Editor",
+      "colEditor": "Editor",
+      "colVimNormal": "Vim Normal",
+      "colVimInsert": "Vim Insert",
+      "customized": "{count} aangepast",
+      "resetAll": "Alles resetten",
+      "resetDefault": "Standaard herstellen",
+      "addBinding": "Toewijzing toevoegen",
+      "removeBinding": "{chord} verwijderen",
+      "unbound": "Niet toegewezen",
+      "recording": "Druk op toetsen…",
+      "bareChordRejected": "{chord} vereist een modifier (Ctrl/⌘ of Alt) buiten vim-scopes.",
+      "conflict": "{chord} conflicteert met {commands}"
+    },
     "session": {
       "title": "Sessie",
       "logout": "Uitloggen",
       "noUser": "Geen sessie",
       "loggedOut": "Uitgelogd",
-      "hint": "Log uit om terug te gaan naar het inlogscherm."
+      "hint": "Log uit om terug te gaan naar het inlogscherm.",
+      "profileTitle": "Profiel",
+      "username": "Gebruikersnaam",
+      "usernamePh": "Je inlognaam",
+      "saveProfile": "Profiel opslaan",
+      "profileSaved": "Profiel bijgewerkt",
+      "passwordTitle": "Wachtwoord wijzigen",
+      "currentPassword": "Huidig wachtwoord",
+      "newPassword": "Nieuw wachtwoord",
+      "confirmPassword": "Wachtwoord bevestigen",
+      "passwordMismatch": "Wachtwoorden komen niet overeen",
+      "passwordEmpty": "Voer een nieuw wachtwoord in",
+      "changePassword": "Wachtwoord wijzigen",
+      "passwordChanged": "Wachtwoord bijgewerkt",
+      "sessionsTitle": "Actieve sessies",
+      "sessionsLoading": "Sessies laden…",
+      "sessionEntry": "Sessie",
+      "currentDevice": "Dit apparaat",
+      "lastActive": "Laatst actief",
+      "firstSeen": "Eerst gezien",
+      "expires": "Verloopt",
+      "revoke": "Intrekken",
+      "sessionRevoked": "Sessie ingetrokken",
+      "sessionsEmpty": "Geen actieve sessies gevonden.",
+      "apiDown": "Profiel- en wachtwoordbeheer vereist de gebruikers-API, die op deze backend nog niet beschikbaar is.",
+      "sessionsApiDown": "De sessies-API is op deze backend nog niet beschikbaar."
     },
     "status": {
       "connected": "Verbonden",
@@ -819,6 +866,31 @@
       "confirmShutdown": "Afsluiten bevestigen",
       "dockerUnavailable": "Docker is niet beschikbaar. Gebruik de CLI (`joidy down`) om diensten te stoppen.",
       "hint": "Slaapstand: stopt AI Service en Worker (de API en de database blijven beschikbaar). Afsluiten: stopt alles behalve de API en de database — gebruik `joidy up` om opnieuw te starten."
+    },
+    "roles": {
+      "admin": "Admin",
+      "editor": "Editor",
+      "commenter": "Commenter",
+      "viewer": "Viewer"
+    },
+    "users": {
+      "usernamePh": "Nieuwe gebruikersnaam",
+      "role": "Rol",
+      "create": "Gebruiker aanmaken",
+      "createHint": "De nieuwe gebruiker kiest een wachtwoord bij de eerste login.",
+      "created": "Gebruiker \"{name}\" aangemaakt",
+      "you": "jij",
+      "passwordPending": "Wachtwoord in afwachting",
+      "active": "Actief",
+      "inactive": "Inactief",
+      "revokeSessions": "Overal uitloggen",
+      "sessionsRevoked": "Alle sessies van \"{name}\" ingetrokken",
+      "delete": "Gebruiker verwijderen",
+      "deleteConfirm": "\"{name}\" verwijderen? Dit kan niet ongedaan worden gemaakt.",
+      "deleted": "Gebruiker \"{name}\" verwijderd",
+      "empty": "Geen gebruikers gevonden.",
+      "loading": "Gebruikers laden…",
+      "apiDown": "De gebruikers-API is op deze backend nog niet beschikbaar."
     }
   },
   "quickCapture": {
@@ -1536,6 +1608,43 @@
     "saveError": "De notitie kon niet worden opgeslagen. Probeer het opnieuw.",
     "momentaryTitle": "Efeem concept"
   },
+  "commands": {
+    "app": {
+      "commandPalette": "Opdrachtpalet openen/sluiten",
+      "openSettings": "Instellingen openen"
+    },
+    "editor": {
+      "save": "Notitie opslaan",
+      "undo": "Ongedaan maken",
+      "redo": "Opnieuw uitvoeren",
+      "togglePreview": "Voorbeeld in-/uitschakelen",
+      "toggleWysiwyg": "Raw-/visuele editor wisselen",
+      "toggleZen": "Zenmodus in-/uitschakelen",
+      "exitZen": "Zenmodus verlaten",
+      "prevNote": "Vorige notitie",
+      "nextNote": "Volgende notitie",
+      "insertTemplate": "Sjabloon invoegen",
+      "format": {
+        "bold": "Opmaak: vet",
+        "italic": "Opmaak: cursief",
+        "strikethrough": "Opmaak: doorgehaald",
+        "h1": "Opmaak: kop 1",
+        "h2": "Opmaak: kop 2",
+        "h3": "Opmaak: kop 3",
+        "ul": "Opmaak: lijst met opsommingstekens",
+        "ol": "Opmaak: genummerde lijst",
+        "link": "Opmaak: link",
+        "quote": "Opmaak: citaat",
+        "code": "Opmaak: codeblok"
+      },
+      "insertImage": "Afbeelding invoegen",
+      "insertFile": "Bestand bijvoegen",
+      "exportMarkdown": "Notitie exporteren als Markdown",
+      "exportHtml": "Notitie exporteren als HTML",
+      "copyMarkdown": "Notitie kopiëren als Markdown",
+      "delete": "Notitie verwijderen"
+    }
+  },
   "treeContextMenu": {
     "newNoteHere": "Nieuwe notitie hier",
     "rename": "Hernoemen",
@@ -1797,6 +1906,26 @@
     "fileUploaded": "Bestand geüpload",
     "visualPlaceholder": "Schrijf iets… (automatisch opgeslagen)",
     "markdownPlaceholder": "Schrijf in markdown… (automatisch opgeslagen, Ctrl+P voor voorbeeld)",
+    "suggestNotesLabel": "Notitiesuggesties",
+    "suggestCommandsLabel": "Slash-commando's",
+    "suggestNoNotes": "Geen overeenkomende notities",
+    "suggestNoCommands": "Geen overeenkomende commando's",
+    "suggestCreate": "\"{title}\" aanmaken",
+    "suggestCreateFailed": "De notitie kon niet worden aangemaakt",
+    "slash": {
+      "heading1": "Kop 1",
+      "heading2": "Kop 2",
+      "heading3": "Kop 3",
+      "bulletList": "Opsommingslijst",
+      "orderedList": "Genummerde lijst",
+      "taskList": "Takenlijst",
+      "quote": "Citaat",
+      "callout": "Callout",
+      "codeBlock": "Codeblok",
+      "table": "Tabel",
+      "divider": "Scheidingslijn",
+      "dailyNote": "Link naar dagelijkse notitie"
+    },
     "backlinks": "BACKLINKS",
     "relatedNotes": "GERELATEERDE NOTITIES (SEMANTISCH)",
     "customizeIcon": "Pictogram aanpassen",
@@ -2036,7 +2165,14 @@
     "entering": "Inloggen…",
     "enter": "Inloggen",
     "error": "Inloggen mislukt. Controleer je gegevens en probeer het opnieuw.",
-    "success": "Succesvol ingelogd"
+    "success": "Succesvol ingelogd",
+    "setPasswordHint": "Dit account is door een beheerder aangemaakt — stel je wachtwoord in om verder te gaan.",
+    "newPassword": "Nieuw wachtwoord",
+    "confirmPassword": "Wachtwoord bevestigen",
+    "passwordMismatch": "Wachtwoorden komen niet overeen",
+    "passwordEmpty": "Voer een nieuw wachtwoord in",
+    "setPassword": "Wachtwoord instellen",
+    "passwordSet": "Wachtwoord ingesteld — welkom!"
   },
   "focus": {
     "modeLabel": "Focusmodus",
@@ -2137,7 +2273,8 @@
       "navigation": "Navigatie",
       "actions": "Acties",
       "tags": "Tags",
-      "notes": "Notities"
+      "notes": "Notities",
+      "editor": "Editor"
     },
     "items": {
       "goDashboard": "Naar Dashboard",

@@ -175,7 +175,12 @@ def _load_all() -> dict[str, SkillPack]:
         logger.warning("skill packs directory missing: %s", PACKS_DIR)
         return packs
     for path in sorted(PACKS_DIR.glob("*.md")):
-        if any(part.startswith(".") for part in path.parts):
+        # Skip hidden files/dirs *within* the pack root only. Checking the
+        # absolute ``path.parts`` would exclude every pack whenever any
+        # ancestor directory starts with "." (e.g. running inside
+        # ``.devin-worktrees`` or a dotted checkout) — the repo's own
+        # location is not a property of the pack (#2664).
+        if any(part.startswith(".") for part in path.relative_to(PACKS_DIR).parts):
             continue
         pack = parse_pack(path)
         if pack.name in packs:

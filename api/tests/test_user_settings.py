@@ -60,14 +60,16 @@ def test_oversized_value_rejected(client):
 
 
 def test_storage_is_namespaced(client, db_session):
-    """Values must land under the user_settings: prefix in system_config."""
+    """Values must land under the per-user user_settings:{user_id}: prefix
+    in system_config (#2594)."""
     from models.config import SystemConfig
 
     client.put("/user-settings/alarms", json={"value": {"a": 1}})
-    row = db_session.query(SystemConfig).filter(SystemConfig.key == "user_settings:alarms").first()
+    row = db_session.query(SystemConfig).filter(SystemConfig.key == "user_settings:1:alarms").first()
     assert row is not None
-    # No unprefixed key should exist for the same setting.
+    # No unprefixed or legacy single-tenant key should exist for the setting.
     assert db_session.query(SystemConfig).filter(SystemConfig.key == "alarms").first() is None
+    assert db_session.query(SystemConfig).filter(SystemConfig.key == "user_settings:alarms").first() is None
 
 
 def test_requires_auth(client_no_auth):

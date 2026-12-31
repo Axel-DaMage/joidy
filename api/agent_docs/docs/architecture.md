@@ -180,11 +180,12 @@ Migración incremental (#2049): `api/services/goal_service.py` es el módulo de 
 
 **Inventario completo de routers registrados (`api/main.py`):**
 
-La API registra **42 módulos de routers** (35 en `api/routers/` + 7 en `api/routers/integrations/`), lo que equivale a **49 sitios de llamada `app.include_router(...)`** (48 activos en tiempo de ejecución; la bifurcación `system.router` / `system.disabled_router` es mutuamente excluyente según `POWER_MANAGEMENT_ENABLED`, y `vault_webhook` registra además el alias deprecado `deprecated_router` desde #2492).
+La API registra **44 módulos de routers** (37 en `api/routers/` + 7 en `api/routers/integrations/`), lo que equivale a **52 sitios de llamada `app.include_router(...)`** (51 activos en tiempo de ejecución; la bifurcación `system.router` / `system.disabled_router` es mutuamente excluyente según `POWER_MANAGEMENT_ENABLED`, y `vault_webhook` registra además el alias deprecado `deprecated_router` desde #2492).
 
 | Módulo | Prefijo | Autenticación | Propósito |
 |--------|---------|---------------|-----------|
 | `auth` | `/auth` | Pública / JWT según ruta | Login, refresh rotatorio, logout y estado de sesión |
+| `sessions` (`router` + `admin_router`) | `/auth/sessions`, `/users/{user_id}/sessions` | JWT en `router`; `admin_router` con chequeo de rol por endpoint | Listado y revocación de sesiones propias (familias de refresh tokens); revocación admin de todas las sesiones de un usuario (#2588) |
 | `config` | `/config` | JWT en lectura/escritura; `/setup-status` y `/setup` públicas | Configuración del sistema y asistente inicial |
 | `notes` | `/notes` | `get_current_user_or_internal` | CRUD de notas, WikiLinks, tags y embeddings |
 | `collaboration` (`shared_router` + `router` + `internal_router`) | `/notes/shared`, `/notes`, `/internal/collab` | `get_current_user` en `router`; `shared_router` público por token de enlace; `internal_router` por `X-Internal-Secret`/token interno | Edición colaborativa Yjs: shares de notas, autorización WS y persistencia CRDT (#771) |
@@ -214,6 +215,7 @@ La API registra **42 módulos de routers** (35 en `api/routers/` + 7 en `api/rou
 | `push` | `/push` | `get_current_user` | Suscripciones y envíos Web Push (VAPID) |
 | `upload` | `/upload` | `get_current_user` | Subida validada de imágenes y archivos |
 | `user_settings` | `/user-settings` | `get_current_user` | Preferencias del usuario |
+| `users` | `/users` | `get_current_user` global; `require_admin` en CRUD administrativo, `require_user` en `/users/me` | CRUD de usuarios solo-admin, perfil self-service y cambio de contraseña (#2587) |
 | `system` | `/system/power` | `get_current_user` | Gestión de energía de contenedores (`router` si `POWER_MANAGEMENT_ENABLED=true`, si no `disabled_router`) |
 | `websocket` | `/ws` | Subprotocolo `Sec-WebSocket-Protocol` (`["bearer", token]`) | Eventos en tiempo real |
 | `vault_webhook` | `/webhook/vault` (alias deprecado `/webhook/obsidian`) | `VAULT_WEBHOOK_SECRET` o JWT | Webhooks de cambios del vault (p. ej. desde Obsidian) |
@@ -243,15 +245,14 @@ api/
 │   ├── rate_limit.py
 │   ├── request_id.py
 │   └── security_headers.py
-├── routers/                     # 35 routers + 7 de integraciones
+├── routers/                     # 37 routers + 7 de integraciones
 │   ├── achievements.py, agent_docs.py, agent_tools.py, ai.py, analytics.py, auth.py,
-│   ├── calendar_tasks.py,
-│   ├── collaboration.py, config.py, export.py, focus.py, folders.py,
+│   ├── calendar_tasks.py, collaboration.py, config.py, export.py, focus.py, folders.py,
 │   ├── gamification.py, goals.py, internal_tools.py,
 │   ├── inbox.py, metrics.py, mood.py, notes.py, vault_webhook.py,
-│   ├── personal_streaks.py, planning.py, push.py, ritual.py, shortlist.py,
+│   ├── personal_streaks.py, planning.py, push.py, ritual.py, sessions.py, shortlist.py,
 │   ├── skills.py, stats.py, sync.py, system.py, tags.py, telegram.py,
-│   ├── upload.py, user_settings.py, vault.py, websocket.py
+│   ├── upload.py, user_settings.py, users.py, vault.py, websocket.py
 │   └── integrations/
 │       ├── contacts.py
 │       ├── github.py
@@ -260,7 +261,7 @@ api/
 │       ├── health.py
 │       ├── spotify.py
 │       └── strava.py
-├── services/                    # 58 módulos de lógica de negocio + email_providers/
+├── services/                    # 59 módulos de lógica de negocio + email_providers/
 │   ├── agent_tools.py, auth_service.py, gamification_engine.py, xp_curve.py, goal_service.py,
 │   ├── note_service.py, personal_streak_service.py, ritual_service.py,
 │   ├── focus_service.py, tag_graph.py, skill_tree.py, embedding_service.py,
@@ -647,7 +648,7 @@ VAPID_PUBLIC_KEY=               # + VAPID_PRIVATE_KEY, VAPID_CLAIM_EMAIL
 - **Excepciones públicas y autenticación específica:**
   - `/auth/*`, `/config/setup-status`, `/config/setup`, `/health`, `/health/ready`, `/`
   - `/ws`: autenticado mediante subprotocolo `Sec-WebSocket-Protocol` (`["bearer", token]`); los tokens en query string (`?token=`) son rechazados
-  - `/uploads/*`: servido por `SafeStaticFiles`, requiere JWT (header Bearer o `?token=` para `<img>`/`<a>` en notas), fuerza `X-Content-Type-Options: nosniff` y `Content-Disposition: attachment` para extensiones no-imagen
+  - `/uploads/*`: servido por `SafeStaticFiles`, requiere JWT de una cuenta activa (header Bearer o `?token=` para `<img>`/`<a>` en notas); las cuentas desactivadas/eliminadas son rechazadas como en `get_current_user` (#2674), fuerza `X-Content-Type-Options: nosniff` y `Content-Disposition: attachment` para extensiones no-imagen
   - Webhooks y callbacks OAuth: validados por firma/secreto propio (HMAC `X-Hub-Signature-256` en GitHub, estado HMAC en Gmail/Google/Strava/Spotify, `X-Telegram-Bot-Api-Secret-Token` en Telegram, `VAULT_WEBHOOK_SECRET` en el webhook del vault)
 - **Guardias de arranque (`APP_ENV=production`):** la API rechaza iniciar (`RuntimeError`) si `AUTH_PASSWORD` está vacía o si `SECRET_KEY` es un placeholder. Fuera de producción, si `AUTH_PASSWORD` no está configurada, el bypass de desarrollo solo acepta clientes loopback (`127.0.0.0/8`, `::1`).
 - **Documentación OpenAPI y `/debug`:** `/docs`, `/redoc`, `/openapi.json` y `/debug` se deshabilitan en producción (`APP_ENV=production`).

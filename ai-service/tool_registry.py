@@ -600,8 +600,9 @@ async def execute_tool(name: str, arguments: dict[str, Any], user_id: int = 1) -
 
     This is the *only* data path agent tool calls take: no direct DB or vault
     access exists in this service for agent work. ``user_id`` is the
-    requesting user resolved by the api caller — the api scopes pending
-    actions and owner-aware executors by it (#2552).
+    requesting user resolved by the api caller — the api re-scopes every
+    query by it (#2591) and scopes pending actions and owner-aware
+    executors by it (#2552).
     """
     client = _get_tool_client()
     try:

@@ -169,7 +169,7 @@ def test_google_status_reports_reauth_on_invalid_grant(client, db_session, monke
     a silent retry loop."""
     _configure_secret(monkeypatch)
     monkeypatch.setattr("services.google_service.settings.google_client_id", "google-client-id")
-    monkeypatch.setattr(gts, "_grant_revoked", False)
+    monkeypatch.setattr(gts, "_grant_revoked", set())
     gts.store_tokens(
         db_session,
         access_token="EXPIRED_ACCESS",
