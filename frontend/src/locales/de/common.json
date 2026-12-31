@@ -865,7 +865,13 @@
       "shuttingDown": "Herunterfahren…",
       "confirmShutdown": "Herunterfahren bestätigen",
       "dockerUnavailable": "Docker ist nicht verfügbar. Nutze die CLI (`joidy down`), um Dienste zu stoppen.",
-      "hint": "Ruhezustand: stoppt AI-Service und Worker (API und Datenbank bleiben verfügbar). Herunterfahren: stoppt alles außer API und Datenbank — zum Neustarten `joidy up` nutzen."
+      "hint": "Ruhezustand: stoppt AI-Service und Worker (API und Datenbank bleiben verfügbar). Herunterfahren: stoppt alles außer API und Datenbank — zum Neustarten `joidy up` nutzen.",
+      "tunnelTitle": "Share-Tunnel (öffentliche Notiz-Links)",
+      "tunnelStatusError": "Der Status des Share-Tunnels konnte nicht abgerufen werden",
+      "tunnelDisabled": "Der Share-Tunnel ist aus. Setze `SHARE_TUNNEL_ENABLED=true` in .env und führe `joidy up` aus, um Freigabe-Links aus dem Internet erreichbar zu machen.",
+      "tunnelPending": "Der Share-Tunnel ist aktiviert, hat aber noch keine öffentliche URL registriert — sie erscheint hier, sobald cloudflared verbunden ist (siehe `joidy logs share-tunnel`).",
+      "tunnelCopy": "Öffentliche URL kopieren",
+      "tunnelHint": "Freigabe-Links werden über einen ephemeren `*.trycloudflare.com`-Tunnel bereitgestellt, der nur Seiten geteilter Notizen ausliefert — die URL ändert sich bei jedem Neustart und Links aus früheren Sitzungen funktionieren nicht mehr."
     },
     "roles": {
       "admin": "Admin",
@@ -3582,7 +3588,6 @@
     "roleTitle": "{name} ({role})"
   },
   "sharedNote": {
-    "loading": "Geteilte Notiz wird geladen…",
     "notFound": "Geteilte Notiz nicht gefunden",
     "missingToken": "Freigabe-Token fehlt",
     "loadError": "Geteilte Notiz konnte nicht geladen werden",

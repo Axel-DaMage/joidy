@@ -9,7 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- _Nothing yet_
+- **Share tunnel: share-only public ingress** — opt-in
+  (`SHARE_TUNNEL_ENABLED=true` + `joidy up`) ephemeral Cloudflare quick tunnel
+  that publishes ONLY the anonymous shared-note surface (`/shared/<token>`
+  pages, static assets and the `/yjs` collab WebSocket) on an
+  `https://*.trycloudflare.com` URL; everything else is a bare 404 behind the
+  `share-proxy` nginx whitelist. The assigned URL auto-configures `public_url`
+  so new share links work immediately; it changes on every restart and links
+  from previous sessions stop working. Status in Settings → Servicios or
+  `joidy share-tunnel status` (#2572)
 
 ### Changed
 

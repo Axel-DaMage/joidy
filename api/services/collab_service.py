@@ -185,7 +185,9 @@ def derive_collab_ws_url(db: Session) -> str | None:
        collab-domain override, normalized like the frontend resolver.
     2. ``public_url`` setting — ``ws(s)://<public_url host>[:port]/yjs``.
        An explicit port in ``public_url`` is kept; otherwise the published
-       Yjs port (default 8003) is appended.
+       Yjs port (default 8003) is appended. When ``public_url`` is the
+       registered share-tunnel URL (#2572) the WS stays same-origin on 443 —
+       the ingress path-routes ``/yjs`` to the yjs container.
     3. ``None`` — the guest's browser falls back to its own hostname:8003.
     """
     explicit = (os.environ.get("PUBLIC_YJS_URL") or read_env().get("PUBLIC_YJS_URL") or "").strip()
@@ -202,6 +204,14 @@ def derive_collab_ws_url(db: Session) -> str | None:
         return None
     if not parsed.hostname:
         return None
+    # Share tunnel (#2572): when ``public_url`` is the registered ephemeral
+    # tunnel URL, the share-proxy ingress path-routes ``/yjs`` to the yjs
+    # container on the same origin (port 443) — appending the published YJS
+    # port would produce an unreachable ws(s)://<tunnel>:8003 address.
+    from services.share_tunnel import get_share_tunnel_url
+
+    if get_share_tunnel_url(db) == public_url:
+        return f"{'wss' if parsed.scheme == 'https' else 'ws'}://{parsed.netloc}/yjs"
     ws_scheme = "wss" if parsed.scheme == "https" else "ws"
     host = parsed.netloc if explicit_port is not None else f"{parsed.netloc}:{_public_yjs_port()}"
     return f"{ws_scheme}://{host}/yjs"

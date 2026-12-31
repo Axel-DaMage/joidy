@@ -44,6 +44,7 @@ from routers import (
     push,
     ritual,
     sessions,
+    share_tunnel,
     shortlist,
     skills,
     stats,
@@ -570,6 +571,8 @@ app.include_router(notes.router, dependencies=[Depends(get_current_user_or_inter
 app.include_router(collaboration.shared_router)
 app.include_router(collaboration.router, dependencies=[Depends(get_current_user)])
 app.include_router(collaboration.internal_router)
+app.include_router(share_tunnel.router, dependencies=[Depends(get_current_user)])
+app.include_router(share_tunnel.internal_router)
 # Agent tool callbacks for the ai-service agent layer (#2549) — internal
 # X-Internal-Secret auth is enforced per-route like /internal/collab.
 app.include_router(internal_tools.router)
