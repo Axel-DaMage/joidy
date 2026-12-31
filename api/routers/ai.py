@@ -500,6 +500,22 @@ async def _run_memory_extraction(user_id: int, session_id: int, user_text: str, 
         logger.warning("Agent memory extraction failed (non-fatal)", exc_info=True)
 
 
+def _last_user_text(messages: list[ChatMessage]) -> str:
+    """Content of the most recent *user* turn, ``""`` when none exists.
+
+    ``_validate_chat_messages`` already guarantees a trailing user message on
+    the chat endpoints; selecting by role keeps the extraction pair honest
+    even if message ordering ever changes — a non-user turn (assistant,
+    system) must never be sent upstream labeled ``role="user"``. The ``""``
+    fallback trips the word-count gate in ``schedule_memory_extraction``, so
+    no task is spawned.
+    """
+    for msg in reversed(messages):
+        if msg.role == "user":
+            return msg.content
+    return ""
+
+
 def schedule_memory_extraction(user_id: int, session_id: int, user_text: str, assistant_text: str) -> None:
     """Fire-and-forget the extraction task; safe to call from any chat path."""
     if len(user_text.split()) < _MIN_EXTRACTION_USER_WORDS or not assistant_text.strip():
@@ -669,7 +685,7 @@ async def chat(
         await asyncio.to_thread(_record_chat_usage, db, user_id, session.id)
         # Post-turn memory extraction runs detached — never delays the reply
         # (#2551).
-        schedule_memory_extraction(user_id, session.id, req.messages[-1].content, answer)
+        schedule_memory_extraction(user_id, session.id, _last_user_text(req.messages), answer)
     else:
         # Non-success upstream statuses (disabled / circuit_open / provider
         # error surfaced as 200-with-status) get an error-marked assistant
@@ -788,7 +804,7 @@ async def chat_stream(
         if answer:
             await asyncio.to_thread(_persist_stream_reply, db, session_id, user_id, answer)
             # Post-turn memory extraction, detached (#2551).
-            schedule_memory_extraction(user_id, session_id, req.messages[-1].content, answer)
+            schedule_memory_extraction(user_id, session_id, _last_user_text(req.messages), answer)
         elif failed:
             # No assistant tokens were produced — persist an error-marked
             # reply so the user turn doesn't dangle (#1460).

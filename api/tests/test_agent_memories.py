@@ -512,3 +512,35 @@ class TestChatExtractionTask:
             assert len(created) == 1
         finally:
             ai_router._memory_extraction_tasks.clear()
+
+    def test_extraction_keys_off_last_user_turn(self, monkeypatch):
+        """The extraction pair is built from the most recent *user* message,
+        never from ``messages[-1]`` regardless of role — a trailing
+        assistant/system turn would otherwise be sent upstream labeled
+        ``role="user"`` (#2551 review)."""
+        from routers import ai as ai_router
+
+        msgs = [
+            ai_router.ChatMessage(role="user", content="first question here"),
+            ai_router.ChatMessage(role="assistant", content="earlier reply"),
+            ai_router.ChatMessage(role="user", content="vivo en Madrid ahora"),
+            ai_router.ChatMessage(role="assistant", content="trailing non-user turn"),
+        ]
+        assert ai_router._last_user_text(msgs) == "vivo en Madrid ahora"
+
+        # No user turn at all → "" → the word-count gate skips scheduling.
+        no_user = [ai_router.ChatMessage(role="assistant", content="x")]
+        assert ai_router._last_user_text(no_user) == ""
+        created = []
+
+        def fake_create_task(coro):
+            created.append(coro)
+            coro.close()  # never awaited — avoid the RuntimeWarning
+            return MagicMock()
+
+        monkeypatch.setattr(ai_router.asyncio, "create_task", fake_create_task)
+        try:
+            ai_router.schedule_memory_extraction(1, 1, ai_router._last_user_text(no_user), "some answer")
+            assert created == []
+        finally:
+            ai_router._memory_extraction_tasks.clear()

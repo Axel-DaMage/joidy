@@ -148,10 +148,11 @@ def recall_memories(user_id: int, limit: int | None = None) -> list[dict]:
 
 
 # Prompt-fence neutralization (#1330 model): stored content/labels are
-# interpolated verbatim inside <long_term_memory> and <existing_memories>.
-# The api write path strips tag-like sequences before persisting; this is the
-# render-side belt so rows written before that sanitization — or arriving
-# from any future caller — can never close the fence from the inside.
+# interpolated verbatim inside <long_term_memory>, <existing_memories> and
+# the extraction transcript's <turns>/<turn> wrappers. The api write path
+# strips tag-like sequences before persisting; this is the render-side belt
+# so rows written before that sanitization — or arriving from any future
+# caller — can never close the fence from the inside.
 _TAG_LIKE = re.compile(r"</?[a-zA-Z_][a-zA-Z0-9_-]*>")
 
 
@@ -261,8 +262,12 @@ async def extract_memories(
     mode: str,
 ) -> list[dict[str, Any]]:
     """Run one extraction LLM call; returns validated candidate dicts."""
+    # Turn bodies are caller-controlled text interpolated inside the <turns>
+    # fence — neutralize tag-like sequences so a transcript can never inject
+    # a fake </turn>/</turns> boundary, same belt as the hint block below.
     transcript = "\n\n".join(
-        f'<turn role="{"user" if t.get("role") == "user" else "assistant"}">\n{t.get("content", "")}\n</turn>'
+        f'<turn role="{"user" if t.get("role") == "user" else "assistant"}">\n'
+        f"{_neutralize_markup(t.get('content', ''))}\n</turn>"
         for t in turns
     )
     existing_block = "\n".join(f"- {_neutralize_markup(c)}" for c in existing[:_MAX_EXISTING_HINTS]) or "(none)"
