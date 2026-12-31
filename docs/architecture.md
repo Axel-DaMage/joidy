@@ -180,11 +180,12 @@ Migración incremental (#2049): `api/services/goal_service.py` es el módulo de 
 
 **Inventario completo de routers registrados (`api/main.py`):**
 
-La API registra **42 módulos de routers** (35 en `api/routers/` + 7 en `api/routers/integrations/`), lo que equivale a **49 sitios de llamada `app.include_router(...)`** (48 activos en tiempo de ejecución; la bifurcación `system.router` / `system.disabled_router` es mutuamente excluyente según `POWER_MANAGEMENT_ENABLED`, y `vault_webhook` registra además el alias deprecado `deprecated_router` desde #2492).
+La API registra **43 módulos de routers** (36 en `api/routers/` + 7 en `api/routers/integrations/`), lo que equivale a **51 sitios de llamada `app.include_router(...)`** (50 activos en tiempo de ejecución; la bifurcación `system.router` / `system.disabled_router` es mutuamente excluyente según `POWER_MANAGEMENT_ENABLED`, y `vault_webhook` registra además el alias deprecado `deprecated_router` desde #2492).
 
 | Módulo | Prefijo | Autenticación | Propósito |
 |--------|---------|---------------|-----------|
 | `auth` | `/auth` | Pública / JWT según ruta | Login, refresh rotatorio, logout y estado de sesión |
+| `sessions` (`router` + `admin_router`) | `/auth/sessions`, `/users/{user_id}/sessions` | JWT en `router`; `admin_router` con chequeo de rol por endpoint | Listado y revocación de sesiones propias (familias de refresh tokens); revocación admin de todas las sesiones de un usuario (#2588) |
 | `config` | `/config` | JWT en lectura/escritura; `/setup-status` y `/setup` públicas | Configuración del sistema y asistente inicial |
 | `notes` | `/notes` | `get_current_user_or_internal` | CRUD de notas, WikiLinks, tags y embeddings |
 | `collaboration` (`shared_router` + `router` + `internal_router`) | `/notes/shared`, `/notes`, `/internal/collab` | `get_current_user` en `router`; `shared_router` público por token de enlace; `internal_router` por `X-Internal-Secret`/token interno | Edición colaborativa Yjs: shares de notas, autorización WS y persistencia CRDT (#771) |
@@ -243,12 +244,12 @@ api/
 │   ├── rate_limit.py
 │   ├── request_id.py
 │   └── security_headers.py
-├── routers/                     # 35 routers + 7 de integraciones
+├── routers/                     # 36 routers + 7 de integraciones
 │   ├── achievements.py, agent_docs.py, ai.py, analytics.py, auth.py, calendar_tasks.py,
 │   ├── collaboration.py, config.py, export.py, focus.py, folders.py,
 │   ├── gamification.py, goals.py, internal_tools.py,
 │   ├── inbox.py, metrics.py, mood.py, notes.py, vault_webhook.py,
-│   ├── personal_streaks.py, planning.py, push.py, ritual.py, shortlist.py,
+│   ├── personal_streaks.py, planning.py, push.py, ritual.py, sessions.py, shortlist.py,
 │   ├── skills.py, stats.py, sync.py, system.py, tags.py, telegram.py,
 │   ├── upload.py, user_settings.py, users.py, vault.py, websocket.py
 │   └── integrations/
