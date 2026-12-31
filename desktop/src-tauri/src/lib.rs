@@ -263,10 +263,7 @@ pub fn run() {
                     tauri::http::header::CONTENT_TYPE,
                     "text/html; charset=utf-8",
                 )
-                .header(
-                    tauri::http::header::CONTENT_SECURITY_POLICY,
-                    SPLASH_CSP,
-                )
+                .header(tauri::http::header::CONTENT_SECURITY_POLICY, SPLASH_CSP)
                 .body(SPLASH_HTML.as_bytes().to_vec())
                 .expect("the static splash response is valid")
         });

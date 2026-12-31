@@ -174,8 +174,8 @@
       "kind": "doc",
       "path": "docs/configuration.md",
       "source": "docs/configuration.md",
-      "sha256": "a34f433aef6cf3665e5cc25be9ad9759133f4d317bf4e330c22e76cb40c2ad39",
-      "bytes": 40970
+      "sha256": "5726492ac4d0b1866b111f3c3c08879617d515a96f21436e5d3829b033374e91",
+      "bytes": 41285
     },
     {
       "id": "docs/database",
@@ -190,8 +190,8 @@
       "kind": "doc",
       "path": "docs/desktop.md",
       "source": "docs/desktop.md",
-      "sha256": "6a5dfcf00e33b9cfc520fda54fda27ee574992edb892ce385c8ae25c8e87026d",
-      "bytes": 10488
+      "sha256": "4a3a945373c573ae6656148855609007db6f6eccd06abcf4d0dde90af137e132",
+      "bytes": 10694
     },
     {
       "id": "docs/development",
