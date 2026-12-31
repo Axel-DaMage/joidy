@@ -23,9 +23,11 @@ minted for real via ``create_access_token``.
 import pytest
 from config import settings
 from fastapi.testclient import TestClient
+from models.refresh_token import RefreshToken
 from models.user import User, UserRole
 from services.auth_service import create_access_token, hash_password, verify_password, verify_token
 from services.env_file import get_persisted
+from sqlalchemy import select
 
 
 @pytest.fixture(autouse=True)
@@ -194,6 +196,61 @@ def test_deleted_user_token_stops_working(client: TestClient, db_session, admin)
 def test_second_admin_can_be_deleted(client: TestClient, db_session, admin):
     other = _mk_user(db_session, "admin2", role=UserRole.ADMIN)
     assert client.delete(f"/users/{other.id}", headers=_headers(admin)).status_code == 204
+
+
+# ── Session revocation on deactivate/delete (#2587 review) ───────────────────
+
+
+def _refresh_rows(db_session, user_id: int) -> list[RefreshToken]:
+    return db_session.execute(select(RefreshToken).where(RefreshToken.user_id == user_id)).scalars().all()
+
+
+def test_deactivation_revokes_refresh_tokens(client: TestClient, db_session, admin):
+    """PATCH is_active=False kills the account's refresh-token families — a
+    session minted before deactivation cannot rotate into new tokens (#2587)."""
+    target = _mk_user(db_session, "revoke1", password="rev-pw")
+    login = client.post("/auth/login", json={"username": "revoke1", "password": "rev-pw"})
+    assert login.status_code == 200
+    refresh_token = login.json()["refresh_token"]
+
+    response = client.patch(f"/users/{target.id}", json={"is_active": False}, headers=_headers(admin))
+    assert response.status_code == 200
+
+    rows = _refresh_rows(db_session, target.id)
+    assert rows
+    assert all(row.revoked_at is not None for row in rows)
+    assert client.post("/auth/refresh", json={"refresh_token": refresh_token}).status_code == 401
+
+
+def test_delete_revokes_refresh_tokens(client: TestClient, db_session, admin):
+    """DELETE /users/{id} revokes the account's refresh-token families so the
+    deleted user's sessions die with the row instead of surviving (#2587)."""
+    target = _mk_user(db_session, "revoke2", password="rev-pw")
+    login = client.post("/auth/login", json={"username": "revoke2", "password": "rev-pw"})
+    assert login.status_code == 200
+    refresh_token = login.json()["refresh_token"]
+    target_id = target.id
+
+    assert client.delete(f"/users/{target_id}", headers=_headers(admin)).status_code == 204
+
+    rows = _refresh_rows(db_session, target_id)
+    assert rows
+    assert all(row.revoked_at is not None for row in rows)
+    assert client.post("/auth/refresh", json={"refresh_token": refresh_token}).status_code == 401
+
+
+def test_role_change_without_deactivation_keeps_sessions(client: TestClient, db_session, admin):
+    """A role-only patch must NOT revoke sessions — only deactivation does."""
+    target = _mk_user(db_session, "revoke3", password="rev-pw")
+    login = client.post("/auth/login", json={"username": "revoke3", "password": "rev-pw"})
+    assert login.status_code == 200
+
+    response = client.patch(f"/users/{target.id}", json={"role": "editor"}, headers=_headers(admin))
+    assert response.status_code == 200
+
+    rows = _refresh_rows(db_session, target.id)
+    assert rows
+    assert all(row.revoked_at is None for row in rows)
 
 
 # ── Last-admin protection ────────────────────────────────────────────────────

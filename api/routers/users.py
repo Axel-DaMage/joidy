@@ -36,6 +36,7 @@ from services.auth_service import (
     verify_password,
 )
 from services.env_file import write_env
+from services.refresh_token_service import revoke_all_for_user
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -263,6 +264,11 @@ def update_user(
     user.role = new_role
     user.is_active = new_active
     db.commit()
+    if not new_active:
+        # A deactivated account keeps no sessions: revoke every refresh-token
+        # family so credentials issued before deactivation die immediately
+        # instead of rotating into fresh access tokens until expiry (#2587).
+        revoke_all_for_user(db, user.id)
     db.refresh(user)
     return user
 
@@ -279,4 +285,7 @@ def delete_user(
         raise HTTPException(status_code=409, detail="Cannot remove the last active admin")
     db.delete(user)
     db.commit()
+    # The account's sessions die with the row — revoke every refresh-token
+    # family so issued credentials cannot rotate into new access tokens (#2587).
+    revoke_all_for_user(db, user_id)
     return Response(status_code=204)
