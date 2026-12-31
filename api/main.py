@@ -245,7 +245,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             "signed with it are forgeable. Generate one with "
             "'openssl rand -hex 32'."
         )
-        if settings.app_env == "production":
+        if settings.app_env in ("production", "desktop"):
             logger.critical("%s Refusing to start.", _msg)
             raise RuntimeError(_msg)
         logger.warning("%s Fix it before exposing this instance.", _msg)
@@ -437,11 +437,12 @@ app = FastAPI(
         "- **Graph**: Tag co-occurrence knowledge graph\n"
     ),
     lifespan=lifespan,
-    # Disable auto-docs in production for security (reduces attack surface).
-    # Docs are still available in development via /docs and /redoc.
-    docs_url="/docs" if settings.app_env != "production" else None,
-    redoc_url="/redoc" if settings.app_env != "production" else None,
-    openapi_url="/openapi.json" if settings.app_env != "production" else None,
+    # Disable auto-docs in production and the bundled desktop app for
+    # security (reduces attack surface, #2315). Docs are still available in
+    # development via /docs and /redoc.
+    docs_url="/docs" if settings.app_env not in ("production", "desktop") else None,
+    redoc_url="/redoc" if settings.app_env not in ("production", "desktop") else None,
+    openapi_url="/openapi.json" if settings.app_env not in ("production", "desktop") else None,
     openapi_tags=[
         {"name": "notes", "description": "Note CRUD, tags, WikiLinks, and AI embeddings"},
         {"name": "tags", "description": "Tag management and knowledge graph"},
@@ -526,7 +527,7 @@ def _get_cors_origins() -> list[str]:
     """Return allowed CORS origins based on environment."""
     if settings.cors_allowed_origins:
         return [o.strip() for o in settings.cors_allowed_origins.split(",") if o.strip()]
-    if settings.app_env == "production":
+    if settings.app_env in ("production", "desktop"):
         return []
     return ["*"]  # Development fallback: allow all
 
@@ -535,7 +536,7 @@ _cors_origins = _get_cors_origins()
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_cors_origins,
-    allow_credentials=settings.app_env == "production",
+    allow_credentials=settings.app_env in ("production", "desktop"),
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -822,10 +823,11 @@ def health_cache() -> dict[str, Any]:
 def debug_info() -> dict[str, Any]:
     """Debug endpoint with safe diagnostic information.
 
-    Disabled in production — exposes internal counts and cache stats that
-    are useful for development but not for a public-facing deployment.
+    Disabled in production and the bundled desktop app — exposes internal
+    counts and cache stats that are useful for development but not for a
+    public-facing deployment.
     """
-    if settings.app_env == "production":
+    if settings.app_env in ("production", "desktop"):
         raise HTTPException(status_code=404, detail="Not Found")
     import sys
     from datetime import datetime

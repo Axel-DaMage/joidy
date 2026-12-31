@@ -149,8 +149,12 @@ impl DesktopRuntime {
         )?;
         ready += 1;
 
+        // APP_ENV=desktop (#2315): production-hardened posture for the bundled
+        // sidecars — no wildcard CORS, no /docs+/openapi.json, no /debug, and
+        // internal-auth fails closed — while the single-user loopback auth
+        // bypass stays (the bundle has no AUTH_PASSWORD by design).
         let service_env = [
-            ("APP_ENV", "development".to_string()),
+            ("APP_ENV", "desktop".to_string()),
             ("JOIDY_ENV_FILE", env_file.display().to_string()),
             (
                 "DATABASE_URL",
@@ -408,7 +412,10 @@ fn ensure_environment_file(path: &Path, vault_dir: &Path) -> Result<(), String> 
     let original_len = contents.len();
 
     let entries = [
-        ("APP_ENV", "development".to_string()),
+        // Keep in sync with the APP_ENV injected into the spawned sidecars in
+        // DesktopRuntime::start — "desktop" is a constrained api app_env
+        // member (#2270/#2315), not free-form text.
+        ("APP_ENV", "desktop".to_string()),
         ("SECRET_KEY", random_token()),
         ("INTERNAL_SECRET", random_token()),
         ("INTERNAL_API_TOKEN", random_token()),
