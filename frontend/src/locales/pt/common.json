@@ -455,6 +455,7 @@
       "app": "Aplicativo",
       "desktop": "Área de trabalho",
       "session": "Sessão",
+      "users": "Usuários",
       "services": "Serviços",
       "developer": "Desenvolvedor"
     },
@@ -469,6 +470,7 @@
       "app": "Instale o Joidy como aplicativo no seu dispositivo.",
       "desktop": "Versão do app de desktop e atualizações.",
       "session": "Usuário atual e encerramento de sessão.",
+      "users": "Gerenciar contas de usuário (somente admin).",
       "services": "Estado e controle dos serviços do Joidy.",
       "developer": "Repositório e modo de desenvolvimento."
     },
@@ -629,7 +631,32 @@
       "logout": "Encerrar sessão",
       "noUser": "Sem sessão",
       "loggedOut": "Sessão encerrada",
-      "hint": "Encerre a sessão para voltar à tela de login."
+      "hint": "Encerre a sessão para voltar à tela de login.",
+      "profileTitle": "Perfil",
+      "username": "Nome de usuário",
+      "usernamePh": "Seu nome de acesso",
+      "saveProfile": "Salvar perfil",
+      "profileSaved": "Perfil atualizado",
+      "passwordTitle": "Alterar senha",
+      "currentPassword": "Senha atual",
+      "newPassword": "Nova senha",
+      "confirmPassword": "Confirmar senha",
+      "passwordMismatch": "As senhas não coincidem",
+      "passwordEmpty": "Digite uma nova senha",
+      "changePassword": "Alterar senha",
+      "passwordChanged": "Senha atualizada",
+      "sessionsTitle": "Sessões ativas",
+      "sessionsLoading": "Carregando sessões…",
+      "sessionEntry": "Sessão",
+      "currentDevice": "Este dispositivo",
+      "lastActive": "Última atividade",
+      "firstSeen": "Primeira vez",
+      "expires": "Expira",
+      "revoke": "Revogar",
+      "sessionRevoked": "Sessão revogada",
+      "sessionsEmpty": "Nenhuma sessão ativa encontrada.",
+      "apiDown": "O gerenciamento de perfil e senha requer a API de usuários, ainda não disponível neste backend.",
+      "sessionsApiDown": "A API de sessões ainda não está disponível neste backend."
     },
     "status": {
       "connected": "Conectado",
@@ -819,6 +846,31 @@
       "confirmShutdown": "Confirmar desligamento",
       "dockerUnavailable": "O Docker não está disponível. Use a CLI (`joidy down`) para parar os serviços.",
       "hint": "Hibernar: para o AI Service e o Worker (a API e o banco de dados continuam disponíveis). Desligar: para tudo exceto a API e o banco de dados — use `joidy up` para reiniciar."
+    },
+    "roles": {
+      "admin": "Admin",
+      "editor": "Editor",
+      "commenter": "Comentador",
+      "viewer": "Visualizador"
+    },
+    "users": {
+      "usernamePh": "Novo nome de usuário",
+      "role": "Função",
+      "create": "Criar usuário",
+      "createHint": "O novo usuário escolhe a senha no primeiro login.",
+      "created": "Usuário \"{name}\" criado",
+      "you": "você",
+      "passwordPending": "Senha pendente",
+      "active": "Ativo",
+      "inactive": "Inativo",
+      "revokeSessions": "Encerrar todas as sessões",
+      "sessionsRevoked": "Todas as sessões de \"{name}\" revogadas",
+      "delete": "Excluir usuário",
+      "deleteConfirm": "Excluir \"{name}\"? Essa ação não pode ser desfeita.",
+      "deleted": "Usuário \"{name}\" excluído",
+      "empty": "Nenhum usuário encontrado.",
+      "loading": "Carregando usuários…",
+      "apiDown": "A API de usuários ainda não está disponível neste backend."
     }
   },
   "quickCapture": {
@@ -2021,7 +2073,14 @@
     "entering": "Entrando...",
     "enter": "Entrar",
     "error": "Não foi possível entrar. Verifique suas credenciais e tente novamente.",
-    "success": "Login realizado com sucesso"
+    "success": "Login realizado com sucesso",
+    "setPasswordHint": "Esta conta foi criada por um administrador — defina sua senha para continuar.",
+    "newPassword": "Nova senha",
+    "confirmPassword": "Confirmar senha",
+    "passwordMismatch": "As senhas não coincidem",
+    "passwordEmpty": "Digite uma nova senha",
+    "setPassword": "Definir senha",
+    "passwordSet": "Senha definida — bem-vindo!"
   },
   "focus": {
     "modeLabel": "Modo foco",

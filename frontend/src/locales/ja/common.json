@@ -455,6 +455,7 @@
       "app": "アプリ",
       "desktop": "デスクトップ",
       "session": "セッション",
+      "users": "ユーザー",
       "services": "サービス",
       "developer": "開発者"
     },
@@ -469,6 +470,7 @@
       "app": "Joidyをアプリとしてデバイスにインストールします。",
       "desktop": "デスクトップアプリのバージョンと更新。",
       "session": "現在のユーザーとログアウト。",
+      "users": "ユーザーアカウントを管理します(管理者のみ)。",
       "services": "Joidyサービスの状態と操作。",
       "developer": "リポジトリと開発者モード。"
     },
@@ -629,7 +631,32 @@
       "logout": "ログアウト",
       "noUser": "セッションなし",
       "loggedOut": "ログアウトしました",
-      "hint": "ログアウトするとログイン画面に戻ります。"
+      "hint": "ログアウトするとログイン画面に戻ります。",
+      "profileTitle": "プロフィール",
+      "username": "ユーザー名",
+      "usernamePh": "ログイン名",
+      "saveProfile": "プロフィールを保存",
+      "profileSaved": "プロフィールを更新しました",
+      "passwordTitle": "パスワードを変更",
+      "currentPassword": "現在のパスワード",
+      "newPassword": "新しいパスワード",
+      "confirmPassword": "パスワードを確認",
+      "passwordMismatch": "パスワードが一致しません",
+      "passwordEmpty": "新しいパスワードを入力してください",
+      "changePassword": "パスワードを変更",
+      "passwordChanged": "パスワードを更新しました",
+      "sessionsTitle": "アクティブなセッション",
+      "sessionsLoading": "セッションを読み込み中…",
+      "sessionEntry": "セッション",
+      "currentDevice": "このデバイス",
+      "lastActive": "最終アクティブ",
+      "firstSeen": "初回ログイン",
+      "expires": "有効期限",
+      "revoke": "取り消す",
+      "sessionRevoked": "セッションを取り消しました",
+      "sessionsEmpty": "アクティブなセッションが見つかりません。",
+      "apiDown": "プロフィールとパスワードの管理にはユーザー API が必要ですが、このバックエンドではまだ利用できません。",
+      "sessionsApiDown": "セッション API はこのバックエンドではまだ利用できません。"
     },
     "status": {
       "connected": "接続済み",
@@ -819,6 +846,31 @@
       "confirmShutdown": "シャットダウンを確認",
       "dockerUnavailable": "Dockerが利用できません。CLI (`joidy down`) でサービスを停止してください。",
       "hint": "休止: AI ServiceとWorkerを停止します (APIとデータベースは利用可能なまま)。シャットダウン: APIとデータベース以外をすべて停止します — 再起動には `joidy up` を使います。"
+    },
+    "roles": {
+      "admin": "管理者",
+      "editor": "編集者",
+      "commenter": "コメント者",
+      "viewer": "閲覧者"
+    },
+    "users": {
+      "usernamePh": "新しいユーザー名",
+      "role": "ロール",
+      "create": "ユーザーを作成",
+      "createHint": "新しいユーザーは初回ログイン時にパスワードを設定します。",
+      "created": "ユーザー「{name}」を作成しました",
+      "you": "あなた",
+      "passwordPending": "パスワード未設定",
+      "active": "アクティブ",
+      "inactive": "非アクティブ",
+      "revokeSessions": "すべてのデバイスからログアウト",
+      "sessionsRevoked": "「{name}」のすべてのセッションを取り消しました",
+      "delete": "ユーザーを削除",
+      "deleteConfirm": "「{name}」を削除しますか?この操作は取り消せません。",
+      "deleted": "ユーザー「{name}」を削除しました",
+      "empty": "ユーザーが見つかりません。",
+      "loading": "ユーザーを読み込み中…",
+      "apiDown": "ユーザー API はこのバックエンドではまだ利用できません。"
     }
   },
   "quickCapture": {
@@ -2021,7 +2073,14 @@
     "entering": "ログイン中…",
     "enter": "ログイン",
     "error": "ログインできませんでした。認証情報を確認してもう一度お試しください。",
-    "success": "ログインしました"
+    "success": "ログインしました",
+    "setPasswordHint": "このアカウントは管理者によって作成されました。続行するにはパスワードを設定してください。",
+    "newPassword": "新しいパスワード",
+    "confirmPassword": "パスワードを確認",
+    "passwordMismatch": "パスワードが一致しません",
+    "passwordEmpty": "新しいパスワードを入力してください",
+    "setPassword": "パスワードを設定",
+    "passwordSet": "パスワードを設定しました。ようこそ!"
   },
   "focus": {
     "modeLabel": "フォーカスモード",

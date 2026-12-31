@@ -455,6 +455,7 @@
       "app": "App",
       "desktop": "Desktop",
       "session": "Sessie",
+      "users": "Gebruikers",
       "services": "Diensten",
       "developer": "Ontwikkelaar"
     },
@@ -469,6 +470,7 @@
       "app": "Installeer Joidy als app op je apparaat.",
       "desktop": "Versie en updates van de desktopapp.",
       "session": "Huidige gebruiker en uitloggen.",
+      "users": "Gebruikersaccounts beheren (alleen admin).",
       "services": "Status en beheer van Joidy-diensten.",
       "developer": "Repository en ontwikkelmodus."
     },
@@ -629,7 +631,32 @@
       "logout": "Uitloggen",
       "noUser": "Geen sessie",
       "loggedOut": "Uitgelogd",
-      "hint": "Log uit om terug te gaan naar het inlogscherm."
+      "hint": "Log uit om terug te gaan naar het inlogscherm.",
+      "profileTitle": "Profiel",
+      "username": "Gebruikersnaam",
+      "usernamePh": "Je inlognaam",
+      "saveProfile": "Profiel opslaan",
+      "profileSaved": "Profiel bijgewerkt",
+      "passwordTitle": "Wachtwoord wijzigen",
+      "currentPassword": "Huidig wachtwoord",
+      "newPassword": "Nieuw wachtwoord",
+      "confirmPassword": "Wachtwoord bevestigen",
+      "passwordMismatch": "Wachtwoorden komen niet overeen",
+      "passwordEmpty": "Voer een nieuw wachtwoord in",
+      "changePassword": "Wachtwoord wijzigen",
+      "passwordChanged": "Wachtwoord bijgewerkt",
+      "sessionsTitle": "Actieve sessies",
+      "sessionsLoading": "Sessies laden…",
+      "sessionEntry": "Sessie",
+      "currentDevice": "Dit apparaat",
+      "lastActive": "Laatst actief",
+      "firstSeen": "Eerst gezien",
+      "expires": "Verloopt",
+      "revoke": "Intrekken",
+      "sessionRevoked": "Sessie ingetrokken",
+      "sessionsEmpty": "Geen actieve sessies gevonden.",
+      "apiDown": "Profiel- en wachtwoordbeheer vereist de gebruikers-API, die op deze backend nog niet beschikbaar is.",
+      "sessionsApiDown": "De sessies-API is op deze backend nog niet beschikbaar."
     },
     "status": {
       "connected": "Verbonden",
@@ -819,6 +846,31 @@
       "confirmShutdown": "Afsluiten bevestigen",
       "dockerUnavailable": "Docker is niet beschikbaar. Gebruik de CLI (`joidy down`) om diensten te stoppen.",
       "hint": "Slaapstand: stopt AI Service en Worker (de API en de database blijven beschikbaar). Afsluiten: stopt alles behalve de API en de database — gebruik `joidy up` om opnieuw te starten."
+    },
+    "roles": {
+      "admin": "Admin",
+      "editor": "Editor",
+      "commenter": "Commenter",
+      "viewer": "Viewer"
+    },
+    "users": {
+      "usernamePh": "Nieuwe gebruikersnaam",
+      "role": "Rol",
+      "create": "Gebruiker aanmaken",
+      "createHint": "De nieuwe gebruiker kiest een wachtwoord bij de eerste login.",
+      "created": "Gebruiker \"{name}\" aangemaakt",
+      "you": "jij",
+      "passwordPending": "Wachtwoord in afwachting",
+      "active": "Actief",
+      "inactive": "Inactief",
+      "revokeSessions": "Overal uitloggen",
+      "sessionsRevoked": "Alle sessies van \"{name}\" ingetrokken",
+      "delete": "Gebruiker verwijderen",
+      "deleteConfirm": "\"{name}\" verwijderen? Dit kan niet ongedaan worden gemaakt.",
+      "deleted": "Gebruiker \"{name}\" verwijderd",
+      "empty": "Geen gebruikers gevonden.",
+      "loading": "Gebruikers laden…",
+      "apiDown": "De gebruikers-API is op deze backend nog niet beschikbaar."
     }
   },
   "quickCapture": {
@@ -2021,7 +2073,14 @@
     "entering": "Inloggen…",
     "enter": "Inloggen",
     "error": "Inloggen mislukt. Controleer je gegevens en probeer het opnieuw.",
-    "success": "Succesvol ingelogd"
+    "success": "Succesvol ingelogd",
+    "setPasswordHint": "Dit account is door een beheerder aangemaakt — stel je wachtwoord in om verder te gaan.",
+    "newPassword": "Nieuw wachtwoord",
+    "confirmPassword": "Wachtwoord bevestigen",
+    "passwordMismatch": "Wachtwoorden komen niet overeen",
+    "passwordEmpty": "Voer een nieuw wachtwoord in",
+    "setPassword": "Wachtwoord instellen",
+    "passwordSet": "Wachtwoord ingesteld — welkom!"
   },
   "focus": {
     "modeLabel": "Focusmodus",
