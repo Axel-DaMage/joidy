@@ -150,16 +150,16 @@
       "kind": "doc",
       "path": "docs/api.md",
       "source": "docs/api.md",
-      "sha256": "a678348e6cbc513cb6e185967f41041a69a5791a0ceda4afa03c5ce3ac1403c5",
-      "bytes": 50927
+      "sha256": "3ed4a833d58838ef5aaef061adec609b94551b49df117ccb6aa14d2a8d88e061",
+      "bytes": 51042
     },
     {
       "id": "docs/architecture",
       "kind": "doc",
       "path": "docs/architecture.md",
       "source": "docs/architecture.md",
-      "sha256": "c9778c2a8f132b0c9029ac9ab8046da54a4d8d137f2bc941ab4ecbaa6b0fd9c7",
-      "bytes": 46907
+      "sha256": "0e73d0b056afde0e58a6e311f1dcf123b1a4f04edceb96790a38a4a02c4a6330",
+      "bytes": 47015
     },
     {
       "id": "docs/ci-pipeline",
