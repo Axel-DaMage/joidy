@@ -559,7 +559,23 @@ def providers(request: Request) -> dict[str, Any]:
     }
 
 
-def _build_chat_system_prompt(ctx: ChatContext | None, retrieved_notes: list[dict] | None = None) -> str:
+_AGENT_TOOLS_ADDENDUM = """
+You can call tools to read the user's data and propose actions. Write tools
+(create_*, update_*, *_send, *_delete, checkin/freeze, issue/calendar/contact
+mutations) NEVER execute immediately — they dry-run into a pending action and
+the API answers {"status": "pending_confirmation"}. When that happens, tell
+the user briefly what you prepared and that they must approve it; do not
+claim it was done. A tool result {"status": "error"} means it failed —
+explain the failure (e.g. missing OAuth scope → ask to reconnect the
+integration) instead of retrying forever.
+"""
+
+
+def _build_chat_system_prompt(
+    ctx: ChatContext | None,
+    retrieved_notes: list[dict] | None = None,
+    for_agent: bool = False,
+) -> str:
     """Build a system prompt that includes the user's personal context and,
     when RAG retrieval found relevant notes, their excerpts (#1131)."""
     if ctx is None:
@@ -567,6 +583,10 @@ def _build_chat_system_prompt(ctx: ChatContext | None, retrieved_notes: list[dic
     else:
         personal_context = _personal_context_text(ctx)
     prompt = CHAT_SYSTEM_PROMPT.format(personal_context=personal_context)
+    if for_agent:
+        # #2552: the agent loop exposes write tools whose execution is
+        # confirmation-gated — the model must not claim unconfirmed writes.
+        prompt += _AGENT_TOOLS_ADDENDUM
     if retrieved_notes:
         notes_block = "\n\n---\n\n".join(f"Nota: {n['title']}\nContenido: {n['snippet']}" for n in retrieved_notes)
         prompt += (
@@ -1285,7 +1305,8 @@ class AgentRequest(BaseModel):
     # callers can only ever *lower* the bound.
     max_iterations: int | None = Field(default=None, ge=1, le=settings.agent_max_iterations)
     # Resolved by the api caller from the requester's JWT — forwarded to the
-    # api agent-tools endpoints so tool queries stay owner-scoped (#2591).
+    # api agent-tools endpoints so tool queries and staged actions stay
+    # owner-scoped (#2591, #2552).
     user_id: int = Field(default=1, ge=1)
 
 
@@ -1328,12 +1349,13 @@ async def agent(req: AgentRequest) -> dict[str, Any]:
             run_agent_loop,
             client,
             transcript,
-            system_prompt=_build_chat_system_prompt(req.context),
+            system_prompt=_build_chat_system_prompt(req.context, for_agent=True),
             max_iterations=iteration_cap,
             # Bind the caller's user_id so every api tool callback stays
-            # owner-scoped (#2591). Resolved through the module so tests can
-            # monkeypatch tool_registry.execute_tool (same seam agent_loop's
-            # default executor uses).
+            # owner-scoped (#2591) and staged actions execute owner-scoped
+            # (#2552). Resolved through the module so tests can monkeypatch
+            # tool_registry.execute_tool (same seam agent_loop's default
+            # executor uses).
             executor=lambda name, args: tool_registry.execute_tool(name, args, user_id=req.user_id),
         )
         status = "success" if result.terminated_by == "completed" else "degraded"

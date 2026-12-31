@@ -121,6 +121,9 @@ _READ_ONLY_VERBS = {
     "top-tracks",
     "playlists",
     "playlist",
+    # #2552 — agent tools read surface.
+    "tools",
+    "actions",
     "me",
 }
 

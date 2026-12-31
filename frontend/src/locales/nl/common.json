@@ -2048,7 +2048,22 @@
     "emptyHint": "Vraag naar je notities, doelen en voortgang. Joidy gebruikt je persoonlijke context om te antwoorden.",
     "contactError": "Sorry, er ging iets mis bij het bereiken van de assistent.",
     "responseError": "Er kon geen antwoord van de assistent worden opgehaald.",
-    "responseReady": "Antwoord van assistent gereed"
+    "responseReady": "Antwoord van assistent gereed",
+    "agentMode": "Agentmodus (de assistent kan tools gebruiken en acties voorstellen)",
+    "agent": {
+      "approve": "Goedkeuren",
+      "approveAll": "Alle acties goedkeuren",
+      "reject": "Afwijzen",
+      "actionDone": "Actie uitgevoerd.",
+      "actionFailed": "De actie kon niet worden uitgevoerd.",
+      "status": {
+        "pending": "Wacht op goedkeuring",
+        "executed": "Uitgevoerd",
+        "rejected": "Afgewezen",
+        "failed": "Mislukt",
+        "expired": "Verlopen"
+      }
+    }
   },
   "conflict": {
     "title": "Syncconflict",
@@ -3577,6 +3592,14 @@
     "missingToken": "Deeltoken ontbreekt",
     "loadError": "Gedeelde notitie kan niet worden geladen",
     "canEdit": "Kan bewerken",
-    "viewOnly": "Alleen bekijken"
+    "viewOnly": "Alleen bekijken",
+    "namePromptTitle": "Kies een weergavenaam",
+    "namePromptBody": "Andere medewerkers zien deze naam terwijl je aan deze notitie werkt.",
+    "nameLabel": "Weergavenaam",
+    "namePlaceholder": "bijv. Alex",
+    "nameContinue": "Doorgaan",
+    "continueAnonymously": "Anoniem doorgaan",
+    "changeName": "Weergavenaam wijzigen",
+    "setName": "Naam instellen"
   }
 }

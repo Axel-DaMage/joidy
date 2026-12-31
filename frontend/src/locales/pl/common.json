@@ -2048,7 +2048,22 @@
     "emptyHint": "Pytaj o swoje notatki, cele i postępy. Joidy odpowiada, korzystając z Twojego osobistego kontekstu.",
     "contactError": "Przepraszam, coś poszło nie tak podczas kontaktu z asystentem.",
     "responseError": "Nie udało się uzyskać odpowiedzi asystenta.",
-    "responseReady": "Odpowiedź asystenta gotowa"
+    "responseReady": "Odpowiedź asystenta gotowa",
+    "agentMode": "Tryb agenta (asystent może używać narzędzi i proponować działania)",
+    "agent": {
+      "approve": "Zatwierdź",
+      "approveAll": "Zatwierdź wszystkie działania",
+      "reject": "Odrzuć",
+      "actionDone": "Działanie wykonane.",
+      "actionFailed": "Nie udało się wykonać działania.",
+      "status": {
+        "pending": "Oczekuje na zatwierdzenie",
+        "executed": "Wykonane",
+        "rejected": "Odrzucone",
+        "failed": "Nieudane",
+        "expired": "Wygasłe"
+      }
+    }
   },
   "conflict": {
     "title": "Konflikt synchronizacji",
@@ -3577,6 +3592,14 @@
     "missingToken": "Brak tokena udostępniania",
     "loadError": "Nie udało się załadować udostępnionej notatki",
     "canEdit": "Może edytować",
-    "viewOnly": "Tylko do odczytu"
+    "viewOnly": "Tylko do odczytu",
+    "namePromptTitle": "Wybierz nazwę wyświetlaną",
+    "namePromptBody": "Inni współpracownicy będą widzieć tę nazwę, gdy pracujesz nad tą notatką.",
+    "nameLabel": "Nazwa wyświetlana",
+    "namePlaceholder": "np. Alex",
+    "nameContinue": "Kontynuuj",
+    "continueAnonymously": "Kontynuuj anonimowo",
+    "changeName": "Zmień nazwę wyświetlaną",
+    "setName": "Ustaw nazwę"
   }
 }

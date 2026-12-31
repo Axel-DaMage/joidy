@@ -2048,7 +2048,22 @@
     "emptyHint": "Frag zu deinen Notizen, Zielen und deinem Fortschritt. Joidy nutzt deinen persönlichen Kontext für Antworten.",
     "contactError": "Entschuldigung, beim Kontaktieren des Assistenten ist etwas schiefgelaufen.",
     "responseError": "Es konnte keine Antwort vom Assistenten abgerufen werden.",
-    "responseReady": "Antwort des Assistenten bereit"
+    "responseReady": "Antwort des Assistenten bereit",
+    "agentMode": "Agentenmodus (der Assistent kann Werkzeuge nutzen und Aktionen vorschlagen)",
+    "agent": {
+      "approve": "Genehmigen",
+      "approveAll": "Alle Aktionen genehmigen",
+      "reject": "Ablehnen",
+      "actionDone": "Aktion ausgeführt.",
+      "actionFailed": "Die Aktion konnte nicht ausgeführt werden.",
+      "status": {
+        "pending": "Genehmigung ausstehend",
+        "executed": "Ausgeführt",
+        "rejected": "Abgelehnt",
+        "failed": "Fehlgeschlagen",
+        "expired": "Abgelaufen"
+      }
+    }
   },
   "conflict": {
     "title": "Sync-Konflikt",
@@ -3577,6 +3592,14 @@
     "missingToken": "Freigabe-Token fehlt",
     "loadError": "Geteilte Notiz konnte nicht geladen werden",
     "canEdit": "Kann bearbeiten",
-    "viewOnly": "Nur ansehen"
+    "viewOnly": "Nur ansehen",
+    "namePromptTitle": "Anzeigenamen wählen",
+    "namePromptBody": "Andere Mitarbeiter sehen diesen Namen, während du an dieser Notiz arbeitest.",
+    "nameLabel": "Anzeigename",
+    "namePlaceholder": "z. B. Alex",
+    "nameContinue": "Weiter",
+    "continueAnonymously": "Anonym fortfahren",
+    "changeName": "Anzeigenamen ändern",
+    "setName": "Namen festlegen"
   }
 }
