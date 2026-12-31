@@ -497,40 +497,33 @@ def test_ask_forwards_bootstrap_user_id(db_session, monkeypatch):
     assert client.requests[0]["json"]["user_id"] == 1
 
 
-def test_status_uses_per_user_stats_row_when_column_exists(db_session):
-    """Once #2659 lands ``UserStats.user_id``, ``/status`` must read the
-    caller's row — never the bootstrap row. Simulate the merged column by
-    aliasing ``user_id`` to the PK so the ORM filter compiles on this schema.
-    (``DeclarativeMeta`` refuses ``delattr`` on mapped attrs — the teardown
-    removes the alias through ``type.__delattr__`` directly.)"""
-    stats1 = db_session.query(UserStats).filter(UserStats.id == 1).first() or UserStats(id=1)
+def test_status_uses_per_user_stats_row(db_session):
+    """With gamification tenancy (#2593) ``UserStats.user_id`` is real —
+    ``/status`` must read the caller's row, never another tenant's."""
+    stats1 = db_session.query(UserStats).filter(UserStats.user_id == 1).first() or UserStats(user_id=1)
     stats1.total_xp, stats1.current_streak = 100, 1
     db_session.add(stats1)
-    db_session.add(UserStats(id=2, total_xp=500, current_streak=7))
+    db_session.add(UserStats(user_id=2, total_xp=500, current_streak=7))
     db_session.commit()
 
-    UserStats.user_id = UserStats.id
-    try:
-        reply2 = telegram_service._cmd_status(db_session, 2)
-        assert "XP: 500" in reply2
-        assert "Streak: 7" in reply2
-        reply1 = telegram_service._cmd_status(db_session, 1)
-        assert "XP: 100" in reply1
-    finally:
-        type.__delattr__(UserStats, "user_id")
+    reply2 = telegram_service._cmd_status(db_session, 2)
+    assert "XP: 500" in reply2
+    assert "Streak: 7" in reply2
+    reply1 = telegram_service._cmd_status(db_session, 1)
+    assert "XP: 100" in reply1
 
 
-def test_status_falls_back_to_bootstrap_stats_row_pre_2659(db_session):
-    """Until gamification tenancy lands, the single stats row id=1 serves
-    every user — the documented legacy behavior the probe preserves."""
-    stats = db_session.query(UserStats).filter(UserStats.id == 1).first() or UserStats(id=1)
+def test_status_user_without_stats_row_gets_zeros(db_session):
+    """A tenant with no ``UserStats`` row reads zeros — never another
+    tenant's stats (the pre-#2659 bootstrap-row fallback is gone)."""
+    stats = db_session.query(UserStats).filter(UserStats.user_id == 1).first() or UserStats(user_id=1)
     stats.total_xp, stats.current_streak = 321, 4
     db_session.add(stats)
     db_session.commit()
 
     reply = telegram_service._cmd_status(db_session, 2)
-    assert "XP: 321" in reply
-    assert "Streak: 4" in reply
+    assert "XP: 0" in reply
+    assert "Streak: 0" in reply
 
 
 # ── telegram allowlist link-path bypass (PR #2661 review) ────────────────

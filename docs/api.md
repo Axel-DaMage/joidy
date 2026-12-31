@@ -73,7 +73,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 <!-- BEGIN GENERATED ENDPOINTS (api/scripts/gen_api_reference.py) -->
 <!-- Do not edit by hand: run `make api-docs` to regenerate. -->
 
-317 operations in 41 groups (grouped by OpenAPI tag; integrations by provider).
+320 operations in 41 groups (grouped by OpenAPI tag; integrations by provider).
 
 ### core
 
@@ -281,7 +281,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 |--------|------|------|---------|-------|------|----------|
 | POST | `/integrations/github/webhook` | No | Receive webhook events from GitHub. | — | — | — |
 | GET | `/integrations/github/status` | JWT | Github Status | — | — | — |
-| GET | `/integrations/github/user` | JWT | Get Current User | — | — | — |
+| GET | `/integrations/github/user` | JWT | The GitHub profile behind the caller's credential (#2594). | — | — | — |
 | GET | `/integrations/github/repos` | JWT | List Repos | `page`, `per_page`, `sort`, `type`, `affiliation`, `is_dark` | — | — |
 | GET | `/integrations/github/repos/{owner}/{repo}` | JWT | Get Repo | — | — | — |
 | GET | `/integrations/github/repos/db` | JWT | List Repos In Db | `limit`, `offset` | — | — |
@@ -350,7 +350,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | GET | `/integrations/google/auth` | JWT | Return the Google OAuth consent URL with a signed CSRF `state` (#1280). | — | — | `GoogleAuthUrl` |
 | GET | `/integrations/google/callback` | No | Handle the OAuth callback from Google. | `code`, `error`, `state` | — | — |
 | GET | `/integrations/google/status` | JWT | Check if Google integration can produce a usable access token. | — | — | — |
-| POST | `/integrations/google/disconnect` | JWT | Disconnect Google integration — removes stored tokens. | — | — | — |
+| POST | `/integrations/google/disconnect` | JWT | Disconnect Google integration — removes the caller's stored tokens. | — | — | — |
 | GET | `/integrations/google/calendars` | JWT | List Google Calendars. Uses the stored token. | — | — | — |
 | GET | `/integrations/google/calendars/{calendar_id}/events` | JWT | List events from a Google Calendar. Uses the stored token. | — | — | — |
 | GET | `/integrations/google/tasks` | JWT | List Google Tasks lists. Uses the stored token. | — | — | — |
@@ -539,6 +539,9 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | PUT | `/telegram/webhook` | JWT | Register `url` as the Telegram webhook via `setWebhook`. | — | `WebhookUrl` | — |
 | DELETE | `/telegram/webhook` | JWT | Remove the registered Telegram webhook. | — | — | — |
 | GET | `/telegram/status` | JWT | Report whether the bot is configured (no secrets disclosed). | — | — | — |
+| GET | `/telegram/link` | JWT | Whether the caller has a Telegram account linked. | — | — | — |
+| POST | `/telegram/link` | JWT | Mint a `/link` code for the caller. | — | — | — |
+| DELETE | `/telegram/link` | JWT | Remove the caller's Telegram link. | — | — | — |
 
 ### upload
 
