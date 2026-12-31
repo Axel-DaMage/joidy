@@ -636,7 +636,10 @@ const TASK_FENCE_RE = /^(`{3,}|~{3,})/;
 // script/pre/style/textarea run to their closing tag (marked block rules).
 const HTML_TAG_LINE_RE = /^<(\/?)([A-Za-z][A-Za-z0-9-]*)(?:\s[^<>]*)?>[ \t]*$/;
 const RAW_BLOCK_OPENERS = [/^<!--/, /^<\?/, /^<![A-Z]/, /^<!\[CDATA\[/];
-const RAW_BLOCK_CLOSERS = [/-->/, /\?>/, />/, /\]\]>/];
+// HTML comments terminate on `-->` *or* `--!>` (HTML spec; CodeQL
+// js/bad-tag-filter). Without `--!>` a `<!-- … --!>` block would keep
+// `rawClose` armed past its real end and desync the task scan.
+const RAW_BLOCK_CLOSERS = [/--!?>/, /\?>/, />/, /\]\]>/];
 const RAW_BLOCK_TAGS = new Set(['script', 'pre', 'style', 'textarea']);
 
 /** Indentation width in columns — a tab advances to the next multiple of 4. */

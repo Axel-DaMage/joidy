@@ -829,6 +829,15 @@ describe('toggleTaskAtIndex — checkbox → source write-back (#2619)', () => {
     expect(toggleTaskAtIndex(md, 0)).toBe(md.replace('- [ ] real', '- [x] real'));
   });
 
+  it('bails on --!> comment ends marked does not close', () => {
+    // `--!>` terminates a comment per the HTML spec (and CodeQL
+    // js/bad-tag-filter), but not per CommonMark — marked keeps the block
+    // open, so the scans disagree and the toggle bails rather than flip a
+    // line marked never rendered as a task.
+    const md = '<!--\n- [ ] hidden\n--!>\n- [ ] real';
+    expect(toggleTaskAtIndex(md, 0)).toBeNull();
+  });
+
   it('does not count `- [ ]` without following content', () => {
     const md = '- [ ]\n- [ ] real';
     expect(toggleTaskAtIndex(md, 0)).toBe('- [ ]\n- [x] real');
