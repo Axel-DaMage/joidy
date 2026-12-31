@@ -11,13 +11,24 @@ services:
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      # Named volume for the TSDB (#2327): without it every container
+      # recreate wipes scrape history.
+      - prometheus-data:/prometheus
     ports:
       - "${BIND_ADDR:-127.0.0.1}:9090:9090"
     # Scrape targets in monitoring/prometheus.yml are compose service DNS
-    # names (api:8000, ai-service:8002, worker:8001) that only resolve on the
-    # main stack's project network — joined externally below (#2375).
+    # names (api:8000, ai-service:8002, worker:8001, yjs:8003) that only
+    # resolve on the main stack's project network — joined externally
+    # below (#2375).
     networks:
       - joidy-net
+    healthcheck:
+      # prom/prometheus ships busybox wget; /-/healthy is the built-in probe.
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:9090/-/healthy || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
     logging: *default-logging
     restart: unless-stopped
 
@@ -28,9 +39,9 @@ services:
       - "${BIND_ADDR:-127.0.0.1}:3001:3000"
     environment:
       - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD is required — set it in .env}
-      # Auto-provision the Prometheus datasource and dashboards (#406).
-      - GF_PROVISIONING_DATASOURCES=/etc/grafana/provisioning/datasources
-      - GF_PROVISIONING_DASHBOARDS=/etc/grafana/provisioning/dashboards
+    # Datasource/dashboard provisioning (#406) rides Grafana's default
+    # /etc/grafana/provisioning path via the bind mount below — the old
+    # GF_PROVISIONING_* env vars were never a Grafana setting (dead config).
     volumes:
       - grafana-data:/var/lib/grafana
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
@@ -39,6 +50,34 @@ services:
     # over the same external project network.
     networks:
       - joidy-net
+    healthcheck:
+      # grafana/grafana ships curl; /api/health is the built-in probe.
+      test: ["CMD-SHELL", "curl -f http://localhost:3000/api/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    logging: *default-logging
+    restart: unless-stopped
+
+  # Postgres coverage (#2327): prometheus.yml scrapes this exporter's
+  # /metrics on :9187 — the postgres container itself has no metrics port.
+  postgres-exporter:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.17.1
+    container_name: joidy-postgres-exporter
+    environment:
+      DATA_SOURCE_NAME: postgresql://${POSTGRES_USER:-joidy}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required — set it in .env}@postgres:5432/${POSTGRES_DB:-joidy}?sslmode=disable
+    # No published port — scraped only over the main stack's network.
+    networks:
+      - joidy-net
+    healthcheck:
+      # postgres-exporter ships busybox wget; /metrics answers once the
+      # scrape handler is up (a dead DB surfaces as pg_up=0, not unhealthy).
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:9187/metrics || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
     logging: *default-logging
     restart: unless-stopped
 
@@ -53,3 +92,4 @@ networks:
 
 volumes:
   grafana-data:
+  prometheus-data:
