@@ -437,8 +437,14 @@ def _resolve_git_token(link: VaultGitLink) -> str | None:
 
     Only ``env:GITHUB_TOKEN`` exists today; the column leaves room for
     per-link credential sources later without a schema change.
+
+    ``env:GITHUB_TOKEN`` is the *bootstrap* credential (#2595 review): it
+    resolves only for the ``default`` vault. A ``user:{id}`` link resolves
+    to ``None`` until per-user git credentials exist — otherwise any
+    authenticated member could link a repo and have the worker clone or
+    push it with the owner's PAT (private-repo read, vault exfiltration).
     """
-    if link.auth_ref == "env:GITHUB_TOKEN":
+    if link.auth_ref == "env:GITHUB_TOKEN" and link.vault_id == DEFAULT_VAULT_ID:
         return settings.github_token or None
     return None
 

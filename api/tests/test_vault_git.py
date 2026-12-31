@@ -4,14 +4,43 @@ The worker control surface itself is mocked (``routers.vault._worker_git``);
 the git execution lives in the worker and is covered by worker/tests.
 """
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import routers.vault as vault_router
+from database import get_db
 from fastapi.testclient import TestClient
+from main import app
 from models.vault_git import VaultGitLink, VaultGitSyncState
+from services.auth_service import get_current_user, get_current_user_or_internal
+from sqlalchemy.orm import Session
 
 REPO_URL = "https://github.com/owner/vault.git"
+
+
+@contextmanager
+def as_user(db_session: Session, user_id: int) -> Iterator[TestClient]:
+    """Yield a TestClient authenticated as ``user_id`` (same pattern as
+    test_vault_tenancy.as_user)."""
+
+    def override_db():
+        yield db_session
+
+    def override_user():
+        return user_id
+
+    original = dict(app.dependency_overrides)
+    app.dependency_overrides[get_db] = override_db
+    app.dependency_overrides[get_current_user] = override_user
+    app.dependency_overrides[get_current_user_or_internal] = override_user
+    try:
+        with TestClient(app, client=("127.0.0.1", 50000)) as other:
+            yield other
+    finally:
+        app.dependency_overrides.clear()
+        app.dependency_overrides.update(original)
 
 
 def test_link_creates_row(client: TestClient, db_session):
@@ -354,3 +383,75 @@ def test_gitignore_failed_write_preserves_existing_file(client: TestClient, monk
     assert resp.status_code == 503
     assert (vault / ".gitignore").read_text(encoding="utf-8") == "original-rules\n"
     assert list(vault.glob(".gitignore.tmp.*")) == []
+
+
+# ── env:GITHUB_TOKEN tenancy gate (#2595 review) ─────────────────────────
+#
+# env:GITHUB_TOKEN is the bootstrap credential: it resolves only for the
+# ``default`` vault. A ``user:{id}`` link must never receive the owner's
+# PAT — otherwise any authenticated member could link a repo and have the
+# worker clone/push with it (private-repo read, vault exfiltration).
+
+
+def test_resolve_git_token_default_vault_only(db_session, monkeypatch):
+    """Direct unit check: only the ``default`` link resolves env:GITHUB_TOKEN."""
+    monkeypatch.setattr(vault_router.settings, "github_token", "ghp_boot")
+    default_link = VaultGitLink(vault_id="default", repo_url=REPO_URL, auth_ref="env:GITHUB_TOKEN")
+    user_link = VaultGitLink(vault_id="user:7", repo_url=REPO_URL, auth_ref="env:GITHUB_TOKEN")
+    assert vault_router._resolve_git_token(default_link) == "ghp_boot"
+    assert vault_router._resolve_git_token(user_link) is None
+
+
+def test_internal_link_user_vault_returns_no_token(client, worker_headers, db_session, monkeypatch):
+    """A member-vault link must never hand the bootstrap PAT to the worker."""
+    db_session.add(VaultGitLink(vault_id="user:7", repo_url=REPO_URL, branch="main", auth_ref="env:GITHUB_TOKEN"))
+    db_session.commit()
+    monkeypatch.setattr(vault_router.settings, "github_token", "ghp_boot")
+    resp = client.get("/vault/git/internal/link?vault_id=user:7", headers=worker_headers)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["linked"] is True
+    assert body["token"] is None
+
+
+def test_internal_links_discovery_keeps_default_token_only(client, worker_headers, db_session, monkeypatch):
+    """Worker discovery: ``default`` resolves the PAT, ``user:*`` does not."""
+    db_session.add(VaultGitLink(vault_id="default", repo_url=REPO_URL, auth_ref="env:GITHUB_TOKEN"))
+    db_session.add(VaultGitLink(vault_id="user:7", repo_url=REPO_URL, auth_ref="env:GITHUB_TOKEN"))
+    db_session.commit()
+    monkeypatch.setattr(vault_router.settings, "github_token", "ghp_boot")
+    resp = client.get("/vault/git/internal/links", headers=worker_headers)
+    assert resp.status_code == 200
+    by_vault = {entry["vault_id"]: entry for entry in resp.json()["links"]}
+    assert by_vault["default"]["token"] == "ghp_boot"
+    assert by_vault["user:7"]["token"] is None
+
+
+def test_member_link_scoped_to_own_vault_and_gets_no_token(client, worker_headers, db_session, monkeypatch):
+    """#2595: a member's link lands on ``user:{id}`` and resolves no PAT."""
+    monkeypatch.setattr(vault_router.settings, "github_token", "ghp_boot")
+    with (
+        patch.object(vault_router, "_worker_git", new=AsyncMock(return_value={"ok": True})),
+        as_user(db_session, 7) as member,
+    ):
+        resp = member.post("/vault/git/link", json={"repo_url": REPO_URL, "branch": "main"})
+        assert resp.status_code == 201
+    link = db_session.query(VaultGitLink).filter(VaultGitLink.vault_id == "user:7").first()
+    assert link is not None and link.repo_url == REPO_URL
+    assert db_session.query(VaultGitLink).filter(VaultGitLink.vault_id == "default").first() is None
+    resp = client.get("/vault/git/internal/link?vault_id=user:7", headers=worker_headers)
+    assert resp.status_code == 200
+    assert resp.json()["token"] is None
+
+
+def test_member_requested_default_vault_id_stays_scoped(db_session):
+    """A member explicitly passing ``vault_id=default`` is still pinned to
+    ``user:{id}`` — they can never plant a link onto the bootstrap vault."""
+    with (
+        patch.object(vault_router, "_worker_git", new=AsyncMock(return_value={"ok": True})),
+        as_user(db_session, 7) as member,
+    ):
+        resp = member.post("/vault/git/link", json={"repo_url": REPO_URL, "vault_id": "default"})
+        assert resp.status_code == 201
+    assert db_session.query(VaultGitLink).filter(VaultGitLink.vault_id == "default").first() is None
+    assert db_session.query(VaultGitLink).filter(VaultGitLink.vault_id == "user:7").first() is not None

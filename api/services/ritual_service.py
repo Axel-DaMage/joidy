@@ -109,6 +109,8 @@ def _refresh_daily_note(db: Session, ritual_day: date, user_id: int = 1) -> None
 
     Vault availability must never change ritual semantics, so write failures
     are logged and swallowed here; the worker fallback rewrites the note later.
+    ``user_id`` keeps the refresh inside the acting user's vault (#2595) —
+    without it a member's ritual events wrote into the bootstrap daily note.
     """
     try:
         from services.joidy_vault_writer import write_daily

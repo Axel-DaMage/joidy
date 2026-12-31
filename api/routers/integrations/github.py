@@ -26,7 +26,7 @@ from services import oauth_state
 from services.auth_service import get_current_user
 from services.env_file import validate_env_value, write_env
 from services.http_client import http_client
-from services.vault_paths import vault_id_for_user
+from services.vault_paths import DEFAULT_VAULT_ID, vault_id_for_user
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
@@ -736,11 +736,23 @@ async def init_vault_repo_endpoint(
     # resolves ``vault_id`` to ``{mount}/.users/{id}`` for non-bootstrap
     # users and links the repo under the scoped vault_id below.
     vault_id = vault_id_for_user(user_id)
+    # ``env:GITHUB_TOKEN`` is the bootstrap credential (#2595 review): the
+    # worker only receives it for the ``default`` vault. A member's
+    # ``user:{id}`` init runs unauthenticated until per-user git
+    # credentials exist — handing them the owner's PAT would let any
+    # authenticated member clone/push as the owner (private-repo read,
+    # vault exfiltration), same hole as routers/vault._resolve_git_token.
     init_result = await gh_svc.init_vault_repo(
         clone_url,
         payload.branch,
         commit_message=payload.commit_message,
         auto_push=payload.auto_push,
+        # ``token`` is the caller's resolved credential (#2594): the env
+        # ``GITHUB_TOKEN`` only ever reaches the worker for the bootstrap
+        # user — i.e. the ``default`` vault (#2595). A member's ``user:{id}``
+        # init runs under their own stored grant or unauthenticated, never
+        # the owner's PAT (private-repo read, vault exfiltration — same hole
+        # as routers/vault._resolve_git_token).
         token=token,
         vault_id=vault_id,
     )
