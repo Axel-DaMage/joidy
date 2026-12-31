@@ -188,6 +188,7 @@ fi
 gate "docs-check — references, links, env-var coverage, locale parity"
 if [ -n "$PYTHON" ]; then
     run "$PYTHON" scripts/check_docs.py \
+        && run "$PYTHON" scripts/check_agent_skills.py \
         && echo -e "${GREEN}✓${NC} docs-check passed"
 else
     skip "python3 not found — cannot run docs-check"

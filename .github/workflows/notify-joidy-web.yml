@@ -16,6 +16,13 @@ on:
     workflows: ["Desktop Release"]
     types: [completed]
 
+concurrency:
+  # Serialize (#2327): every completed Desktop Release must deliver its
+  # sync ping — cancel-in-progress stays false so a queued notify is only
+  # replaced by a newer pending run, never dropped mid-flight.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions: {}
 
 jobs:

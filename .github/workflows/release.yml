@@ -16,6 +16,13 @@ on:
         required: false
         default: true
 
+concurrency:
+  # Release-scoped group shared with publish.yml / aur-publish.yml (#2327):
+  # concurrent dispatches raced `git push` and the loser died non-fast-forward.
+  # Serialize — NEVER cancel a release mid-push (tag pushed, commit lost).
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 # Fail closed: every job must declare its own permissions explicitly.
 permissions: {}
 

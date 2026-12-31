@@ -1,5 +1,6 @@
 # Prometheus alerting rules for Joidy (#406).
-# These cover the four core services and the most critical failure modes.
+# Covers the app services + yjs collab + postgres (#2327) and the most
+# critical failure modes.
 
 groups:
   - name: joidy-service-health
@@ -30,6 +31,24 @@ groups:
         annotations:
           summary: "Joidy worker is down"
           description: "The worker has not responded for 5 minutes. Vault sync is paused."
+
+      - alert: JoidyYjsDown
+        expr: up{job="joidy-yjs"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Joidy Yjs collab server is down"
+          description: "The Yjs WebSocket server has not responded to Prometheus scrapes for 2 minutes. Real-time collaborative editing is unavailable."
+
+      - alert: JoidyPostgresDown
+        expr: pg_up{job="joidy-postgres"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL is down or unreachable"
+          description: "postgres_exporter cannot reach the database — every service depends on it."
 
   - name: joidy-ai-errors
     rules:

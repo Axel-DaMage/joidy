@@ -29,6 +29,15 @@ Dedup: one broadcast per integration per degradation episode. The
 ``notified`` latch in the snapshot persists across restarts and re-arms
 only when the provider returns to ``connected``/``not_configured`` — a
 fresh expiry after a reconnect is a new episode and notifies again.
+
+Sweep concurrency (#2612): all callers serialize on ``_SWEEP_LOCK`` so the
+lifespan loop's startup pass, a lazy GET and a manual ``POST /check`` can
+never diff the same snapshot in parallel — two overlapping sweeps would
+each broadcast the same transition with a different ``since`` timestamp,
+defeating the frontend's ``state|since`` dedup and double-toasting. The
+lock also makes the on-demand throttle atomic: a caller queued behind a
+finished sweep sees the fresh ``checked_at`` and is served the stored
+snapshot instead of re-probing providers.
 """
 
 import asyncio
@@ -65,6 +74,11 @@ DEGRADED_STATES = frozenset({STATE_NEEDS_REAUTH, STATE_ERROR})
 ERROR_NOTIFY_STRIKES = 2
 
 SNAPSHOT_KEY = "integration_health"
+
+# Serializes every sweep (#2612) — see the module docstring. Module-level
+# like the other asyncio locks in this codebase (integration_token_service,
+# routers/integrations/github.py); uncontended acquires never bind a loop.
+_SWEEP_LOCK = asyncio.Lock()
 
 _GITHUB_HEADERS = {
     "Accept": "application/vnd.github+json",
@@ -183,6 +197,23 @@ def get_health_snapshot(db: Session) -> dict[str, Any] | None:
     return snapshot or None
 
 
+def _snapshot_is_fresh(snapshot: dict[str, Any], min_interval_seconds: float, now: datetime) -> bool:
+    """True when the snapshot's ``checked_at`` heartbeat is younger than
+    ``min_interval_seconds`` — a sweep completed recently enough that an
+    on-demand caller can be served the stored result instead of re-probing
+    provider token endpoints (#2612)."""
+    raw = snapshot.get("checked_at")
+    if not raw:
+        return False
+    try:
+        checked_at = datetime.fromisoformat(str(raw))
+    except ValueError:
+        return False
+    if checked_at.tzinfo is None:
+        checked_at = checked_at.replace(tzinfo=UTC)
+    return (now - checked_at).total_seconds() < min_interval_seconds
+
+
 # ---------------------------------------------------------------------------
 # Transition detection
 # ---------------------------------------------------------------------------
@@ -254,7 +285,11 @@ def _event(kind: str, state: str, entry: dict[str, Any]) -> dict[str, Any]:
     return {"event": kind, "state": state, "since": entry.get("since")}
 
 
-async def run_health_sweep(db: Session | None = None) -> dict[str, Any]:
+async def run_health_sweep(
+    db: Session | None = None,
+    *,
+    min_interval_seconds: float = 0.0,
+) -> dict[str, Any]:
     """Probe every provider once, diff against the persisted snapshot and
     broadcast transitions. Returns the new snapshot.
 
@@ -263,43 +298,59 @@ async def run_health_sweep(db: Session | None = None) -> dict[str, Any]:
     cheap storage check plus at most one provider call (token refresh or a
     single GitHub GET), so a full sweep stays well under a second of network
     time at the 5-minute cadence.
+
+    Sweeps serialize on ``_SWEEP_LOCK`` (#2612): the startup race between the
+    lifespan loop's first pass and a lazy GET produced duplicate transition
+    broadcasts. ``min_interval_seconds`` throttles on-demand callers — when
+    the persisted ``checked_at`` heartbeat is younger than the window the
+    sweep is skipped and the stored snapshot returned as-is, so a scripted
+    ``POST /check`` cannot hammer provider token endpoints. The periodic
+    loop leaves it at 0; it owns the cadence and must never be skipped.
     """
     own_session = db is None
     session = db if db is not None else SessionLocal()
     try:
-        states: dict[str, str] = {}
-        for name, probe in _PROBES.items():
-            try:
-                states[name] = await probe(session)
-            except Exception:  # noqa: BLE001 — a broken probe degrades, never kills the sweep
-                logger.exception("[health] %s probe crashed", name)
-                states[name] = STATE_ERROR
+        async with _SWEEP_LOCK:
+            # Re-read inside the lock: a caller queued behind a finished
+            # sweep must see its snapshot, not the one from queue time.
+            now = datetime.now(UTC)
+            snapshot = _load_snapshot(session)
+            if min_interval_seconds > 0 and _snapshot_is_fresh(snapshot, min_interval_seconds, now):
+                return snapshot
 
-        now = datetime.now(UTC)
-        snapshot = _load_snapshot(session)
-        integrations = snapshot.setdefault("integrations", {})
-        events: list[dict[str, Any]] = []
-        for name, state in states.items():
-            prev = integrations.get(name) or {}
-            entry, event = _advance_entry(prev, state, now)
-            if entry != prev:
-                integrations[name] = entry
-            if event is not None:
-                events.append({"integration": name, **event})
+            states: dict[str, str] = {}
+            for name, probe in _PROBES.items():
+                try:
+                    states[name] = await probe(session)
+                except Exception:  # noqa: BLE001 — a broken probe degrades, never kills the sweep
+                    logger.exception("[health] %s probe crashed", name)
+                    states[name] = STATE_ERROR
 
-        snapshot["checked_at"] = now.isoformat()
-        # checked_at always moves — persist every sweep so the snapshot is a
-        # reliable heartbeat for the GET endpoint.
-        _save_snapshot(session, snapshot)
-        for event in events:
-            _broadcast({"type": "integration_health", **event})
-            logger.info(
-                "[health] %s → %s (%s)",
-                event["integration"],
-                event["state"],
-                event["event"],
-            )
-        return snapshot
+            integrations = snapshot.setdefault("integrations", {})
+            events: list[dict[str, Any]] = []
+            for name, state in states.items():
+                prev = integrations.get(name) or {}
+                entry, event = _advance_entry(prev, state, now)
+                if entry != prev:
+                    integrations[name] = entry
+                if event is not None:
+                    events.append({"integration": name, **event})
+
+            snapshot["checked_at"] = now.isoformat()
+            # checked_at always moves — persist every sweep so the snapshot
+            # is a reliable heartbeat for the GET endpoint and the throttle.
+            _save_snapshot(session, snapshot)
+            for event in events:
+                # The wire ``type`` is added by the notify wrapper in
+                # routers/websocket.py — don't set it in both places (#2612).
+                _broadcast(event)
+                logger.info(
+                    "[health] %s → %s (%s)",
+                    event["integration"],
+                    event["state"],
+                    event["event"],
+                )
+            return snapshot
     finally:
         if own_session:
             session.close()

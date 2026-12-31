@@ -15,6 +15,14 @@ on:
         required: false
         default: ''
 
+concurrency:
+  # Release-scoped group shared with release.yml / publish.yml (#2327):
+  # two concurrent AUR pushes race on the same remote ref — the loser gets
+  # a non-fast-forward reject and the release shows a spurious red leg.
+  # Serialize, never cancel mid-push.
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
 

@@ -43,6 +43,16 @@ class TestInternalAuth:
         resp = client.get("/internal/agent-tools")
         assert resp.status_code == 200
 
+    def test_no_secret_configured_desktop_fails_closed(self, client, db_session, monkeypatch):
+        """APP_ENV=desktop (#2315): the loopback dev bypass is not offered —
+        the bundled runtime always generates INTERNAL_SECRET, so a missing
+        secret must fail closed exactly like production."""
+        from config import settings
+
+        monkeypatch.setattr(settings, "app_env", "desktop")
+        resp = client.get("/internal/agent-tools")
+        assert resp.status_code == 401
+
     def test_secret_required_when_configured(self, client, internal_secret):
         resp = client.get("/internal/agent-tools")
         assert resp.status_code == 401

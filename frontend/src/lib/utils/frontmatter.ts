@@ -10,7 +10,7 @@
 // Lossy note: YAML comments and blank lines between properties are NOT
 // preserved on emit (documented limitation — Obsidian does the same).
 
-import yaml from 'js-yaml';
+import { CORE_SCHEMA, dump as yamlDump, load as yamlLoad, timestampTag } from 'js-yaml';
 
 export type FrontmatterRowType =
   | 'text'
@@ -83,6 +83,10 @@ const INDENTED_RE = /^[ \t]/;
 const BLOCK_SCALAR_RE = /^[|>][+-]?[1-9]?\s*$/;
 const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+// YAML 1.2 core scalar semantics plus timestamps — the effective
+// js-yaml v4 default this parser was written against.
+const FRONTMATTER_YAML_SCHEMA = CORE_SCHEMA.withTags(timestampTag);
+
 // Keys added through the panel must stay readable by the naive backend parser.
 export const SAFE_KEY_RE = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
 
@@ -94,7 +98,7 @@ export function frontmatterBody(raw: string): string {
 
 function scalarFromText(text: string): unknown {
   try {
-    return yaml.load(text);
+    return yamlLoad(text, { schema: FRONTMATTER_YAML_SCHEMA });
   } catch {
     return undefined;
   }
@@ -127,7 +131,7 @@ export function emitScalar(value: unknown): string {
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
   const s = String(value);
   // yaml.dump produces a safe single-line scalar with lineWidth: -1.
-  return yaml.dump(s, { lineWidth: -1, noRefs: true }).trimEnd();
+  return yamlDump(s, { lineWidth: -1, noRefs: true }).trimEnd();
 }
 
 function classifyRow(key: string, rawRest: string, rawLines: string[]): FrontmatterRow {

@@ -73,7 +73,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 <!-- BEGIN GENERATED ENDPOINTS (api/scripts/gen_api_reference.py) -->
 <!-- Do not edit by hand: run `make api-docs` to regenerate. -->
 
-304 operations in 39 groups (grouped by OpenAPI tag; integrations by provider).
+307 operations in 40 groups (grouped by OpenAPI tag; integrations by provider).
 
 ### core
 
@@ -91,6 +91,14 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 |--------|------|------|---------|-------|------|----------|
 | GET | `/achievements/` | JWT | List the achievements unlocked by the authenticated user. | — | — | — |
 | POST | `/achievements/unlock` | JWT | Unlock an achievement (idempotent — replaying a key is a no-op). | — | `AchievementUnlock` | — |
+
+### agent
+
+| Method | Path | Auth | Summary | Query | Body | Response |
+|--------|------|------|---------|-------|------|----------|
+| GET | `/agent/docs` | JWT | Index of every document the agent can retrieve, optionally filtered. | `kind` | — | — |
+| GET | `/agent/skills` | JWT | The skill-pack index — the injection/registry surface for #2549. | — | — | — |
+| GET | `/agent/docs/{doc_id}` | JWT | Fetch one document by manifest id (e.g. `skills/obsidian-vault`). | `format` | — | — |
 
 ### agent-tools-internal
 
@@ -358,7 +366,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | Method | Path | Auth | Summary | Query | Body | Response |
 |--------|------|------|---------|-------|------|----------|
 | GET | `/integrations/health` | JWT | Last connection-health snapshot per integration. | — | — | — |
-| POST | `/integrations/health/check` | JWT | Run a connection-health sweep now and return the fresh snapshot. | — | — | — |
+| POST | `/integrations/health/check` | JWT | Run a connection-health sweep now and return the snapshot. | — | — | — |
 
 ### integrations/spotify
 
