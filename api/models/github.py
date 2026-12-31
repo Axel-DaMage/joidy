@@ -13,6 +13,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -47,25 +48,41 @@ class GitHubEventType(str, PyEnum):
 
 
 class GitHubOrg(Base):
-    """A GitHub organization the connected user belongs to (#766)."""
+    """A GitHub organization the connected user belongs to (#766).
+
+    ``user_id`` owns the row: different joidy accounts can track the same
+    GitHub org, so ``external_id`` and ``login`` are unique per user, not
+    globally (#2594).
+    """
 
     __tablename__ = "github_orgs"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    external_id: Mapped[int] = mapped_column(Integer, unique=True, nullable=False, index=True)
-    login: Mapped[str] = mapped_column(String(200), unique=True, nullable=False, index=True)
+    # Default 1 keeps single-user installs on the bootstrap admin (#2594).
+    user_id: Mapped[int] = mapped_column(Integer, default=1, nullable=False, index=True)
+    external_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    login: Mapped[str] = mapped_column(String(200), nullable=False, index=True)
     name: Mapped[str | None] = mapped_column(String(200), nullable=True)
     avatar_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
+    __table_args__ = (
+        UniqueConstraint("user_id", "external_id", name="uq_github_orgs_user_external_id"),
+        UniqueConstraint("user_id", "login", name="uq_github_orgs_user_login"),
+    )
+
 
 class GitHubRepo(Base):
+    """A GitHub repo tracked by a joidy user (#2594: ``full_name`` is unique
+    per user so different accounts can watch the same repository)."""
+
     __tablename__ = "github_repos"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(Integer, default=1, nullable=False, index=True)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
-    full_name: Mapped[str] = mapped_column(String(200), unique=True, nullable=False)
+    full_name: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     url: Mapped[str] = mapped_column(String(500), nullable=False)
     default_branch: Mapped[str] = mapped_column(String(100), default="main")
@@ -92,11 +109,15 @@ class GitHubRepo(Base):
 
     org: Mapped["GitHubOrg | None"] = relationship("GitHubOrg")
 
+    __table_args__ = (UniqueConstraint("user_id", "full_name", name="uq_github_repos_user_full_name"),)
+
 
 class GitHubItem(Base):
     __tablename__ = "github_items"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    # Denormalized owner of the parent repo — scoped reads never join (#2594).
+    user_id: Mapped[int] = mapped_column(Integer, default=1, nullable=False, index=True)
     repo_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("github_repos.id", ondelete="CASCADE"), nullable=False, index=True
     )
@@ -135,6 +156,8 @@ class GitHubEvent(Base):
     __tablename__ = "github_events"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    # Owner of the repo the webhook was received for (#2594).
+    user_id: Mapped[int] = mapped_column(Integer, default=1, nullable=False, index=True)
     repo_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("github_repos.id", ondelete="CASCADE"), nullable=False, index=True
     )

@@ -33,6 +33,34 @@ def test_login_stores_token(invoke, api):
     assert "jwt-abc" not in result.output  # never echo the token
 
 
+def test_login_emits_role_and_must_set_password(invoke, api):
+    """The multi-user login response (#2587) carries role/must_set_password."""
+    api.respond["fn"] = lambda req: httpx.Response(
+        200,
+        json={
+            "access_token": "jwt-1",
+            "refresh_token": "rt-1",
+            "role": "editor",
+            "must_set_password": True,
+        },
+    )
+    result = invoke("auth", "login", "--username", "alice", "--password", "pw", "--json")
+    assert result.exit_code == 0, combined(result)
+    data = output_json(result)
+    assert data["role"] == "editor"
+    assert data["must_set_password"] is True
+
+
+def test_login_without_role_fields_keeps_stable_schema(invoke, api):
+    """A pre-multi-user API (no role/must_set_password) emits them as null."""
+    api.respond["fn"] = lambda req: httpx.Response(200, json={"access_token": "jwt-1"})
+    result = invoke("auth", "login", "--password", "pw", "--json")
+    assert result.exit_code == 0, combined(result)
+    data = output_json(result)
+    assert data["role"] is None
+    assert data["must_set_password"] is None
+
+
 def test_login_password_from_stdin(invoke, api):
     api.respond["fn"] = lambda req: httpx.Response(200, json={"access_token": "tok"})
     result = invoke("auth", "login", "--password", "-", stdin="pw-from-stdin\n")
@@ -210,3 +238,95 @@ def test_config_save_preserves_symlink_and_clears_target_on_logout(tmp_path, mon
     assert link.resolve() == real_cfg.resolve()
     assert "secret-jwt" not in real_cfg.read_text(encoding="utf-8")
     assert stat.S_IMODE(real_cfg.stat().st_mode) == 0o600
+
+
+def test_auth_passwd(invoke, api):
+    api.respond["fn"] = lambda req: httpx.Response(200, json={"status": "ok"})
+    result = invoke("auth", "passwd", "--current-password", "old-pw", "--new-password", "new-pw", "--json")
+    assert result.exit_code == 0, combined(result)
+    request = api.records[-1]
+    assert request.method == "POST"
+    assert request.url.path == "/users/me/password"
+    assert last_body(api) == {"current_password": "old-pw", "new_password": "new-pw"}
+    # Passwords never leak into output.
+    assert "old-pw" not in result.output
+    assert "new-pw" not in result.output
+
+
+def test_auth_passwd_stdin_two_lines(invoke, api):
+    """Both flags '-' consume one stdin line each, in order."""
+    api.respond["fn"] = lambda req: httpx.Response(204)
+    result = invoke(
+        "auth",
+        "passwd",
+        "--current-password",
+        "-",
+        "--new-password",
+        "-",
+        stdin="old-pw\nnew-pw\n",
+    )
+    assert result.exit_code == 0, combined(result)
+    assert last_body(api) == {"current_password": "old-pw", "new_password": "new-pw"}
+    assert output_json(result) == {"status": "ok"}
+
+
+def test_auth_passwd_requires_flags_non_tty(invoke, api):
+    result = invoke("auth", "passwd")
+    assert result.exit_code == 2
+    assert "--current-password" in combined(result)
+    assert api.records == []
+
+
+def test_auth_passwd_missing_new_password_non_tty(invoke, api):
+    result = invoke("auth", "passwd", "--current-password", "old-pw")
+    assert result.exit_code == 2
+    assert "--new-password" in combined(result)
+    assert api.records == []
+
+
+def test_auth_passwd_wrong_current_maps_exit_code(invoke, api):
+    api.respond["fn"] = lambda req: httpx.Response(401, json={"detail": "invalid current password"})
+    result = invoke("auth", "passwd", "--current-password", "wrong", "--new-password", "new-pw")
+    assert result.exit_code == 3
+
+
+def test_auth_sessions_bare_lists(invoke, api):
+    sessions = [
+        {"family_id": "fam-1", "current": True, "last_active": "2026-02-01T10:00:00Z"},
+        {"family_id": "fam-2", "current": False, "last_active": "2026-01-20T08:00:00Z"},
+    ]
+    api.respond["fn"] = lambda req: httpx.Response(200, json=sessions)
+    result = invoke("auth", "sessions", "--json")
+    assert result.exit_code == 0, combined(result)
+    request = api.records[-1]
+    assert request.method == "GET"
+    assert request.url.path == "/auth/sessions"
+    assert output_json(result) == sessions
+
+
+def test_auth_sessions_ls_lists(invoke, api):
+    api.respond["fn"] = lambda req: httpx.Response(200, json=[{"family_id": "fam-1"}])
+    result = invoke("auth", "sessions", "ls")
+    assert result.exit_code == 0, combined(result)
+    assert api.records[-1].url.path == "/auth/sessions"
+
+
+def test_auth_sessions_revoke(invoke, api):
+    refused = invoke("auth", "sessions", "revoke", "fam-1")
+    assert refused.exit_code == 2
+    assert api.records == []
+
+    api.respond["fn"] = lambda req: httpx.Response(204)
+    result = invoke("auth", "sessions", "revoke", "fam-1", "--yes", "--json")
+    assert result.exit_code == 0, combined(result)
+    request = api.records[-1]
+    assert request.method == "DELETE"
+    assert request.url.path == "/auth/sessions/fam-1"
+    assert output_json(result) == {"status": "revoked", "family_id": "fam-1"}
+
+
+def test_auth_sessions_revoke_preserves_api_body(invoke, api):
+    api.respond["fn"] = lambda req: httpx.Response(200, json={"revoked": "fam-9", "tokens": 3})
+    result = invoke("auth", "sessions", "revoke", "fam-9", "--yes", "--json")
+    assert result.exit_code == 0
+    assert output_json(result) == {"revoked": "fam-9", "tokens": 3}

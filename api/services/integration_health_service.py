@@ -29,6 +29,15 @@ Dedup: one broadcast per integration per degradation episode. The
 ``notified`` latch in the snapshot persists across restarts and re-arms
 only when the provider returns to ``connected``/``not_configured`` — a
 fresh expiry after a reconnect is a new episode and notifies again.
+
+Sweep concurrency (#2612): all callers serialize on ``_SWEEP_LOCK`` so the
+lifespan loop's startup pass, a lazy GET and a manual ``POST /check`` can
+never diff the same snapshot in parallel — two overlapping sweeps would
+each broadcast the same transition with a different ``since`` timestamp,
+defeating the frontend's ``state|since`` dedup and double-toasting. The
+lock also makes the on-demand throttle atomic: a caller queued behind a
+finished sweep sees the fresh ``checked_at`` and is served the stored
+snapshot instead of re-probing providers.
 """
 
 import asyncio
@@ -66,6 +75,11 @@ ERROR_NOTIFY_STRIKES = 2
 
 SNAPSHOT_KEY = "integration_health"
 
+# Serializes every sweep (#2612) — see the module docstring. Module-level
+# like the other asyncio locks in this codebase (integration_token_service,
+# routers/integrations/github.py); uncontended acquires never bind a loop.
+_SWEEP_LOCK = asyncio.Lock()
+
 _GITHUB_HEADERS = {
     "Accept": "application/vnd.github+json",
     "X-GitHub-Api-Version": "2022-11-28",
@@ -78,16 +92,24 @@ _GITHUB_HEADERS = {
 # ---------------------------------------------------------------------------
 
 
+# The health snapshot is a deployment-level signal (#2594): it reports the
+# bootstrap user's integrations (and the env-based GitHub credential), not a
+# per-user breakdown — per-user health is a frontend concern, out of scope.
+_HEALTH_USER_ID = 1
+
+
 async def _probe_github(db: Session) -> str:
     """Probe the stored GitHub credential with the same verdicts as
     ``GET /integrations/github/status`` (token → ``/user``; username-only →
     unauthenticated ``/users/{login}`` lookup)."""
-    del db  # GitHub config lives in settings/.env, not the DB.
-    if not (settings.github_token or settings.github_username):
+    # User 1's stored grant wins over the env credential — same resolution
+    # order as resolve_github_token (#2594).
+    token = ghs.resolve_github_token(db, _HEALTH_USER_ID)
+    if not (token or settings.github_username):
         return STATE_NOT_CONFIGURED
     headers = dict(_GITHUB_HEADERS)
-    if settings.github_token:
-        headers["Authorization"] = f"Bearer {settings.github_token}"
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
         path = "/user"
     else:
         path = f"/users/{settings.github_username}"
@@ -97,7 +119,7 @@ async def _probe_github(db: Session) -> str:
             # check_response maps 401 → ReauthRequired (dead token) and
             # enforces the read:org scope check (#766) — same verdicts the
             # /status endpoint surfaces.
-            ghs.check_response(resp)
+            ghs.check_response(resp, token)
         return STATE_CONNECTED
     except ghs.ReauthRequired:
         return STATE_NEEDS_REAUTH
@@ -109,11 +131,11 @@ async def _probe_github(db: Session) -> str:
 async def _probe_google(db: Session) -> str:
     """Shared Google grant (Calendar/Tasks/Gmail-read/Contacts) — same logic
     as ``GET /integrations/google/status``."""
-    if not await asyncio.to_thread(gts.is_connected, db):
+    if not await asyncio.to_thread(gts.is_connected, db, _HEALTH_USER_ID):
         return STATE_NOT_CONFIGURED
-    if await gts.has_valid_connection(db):
+    if await gts.has_valid_connection(db, _HEALTH_USER_ID):
         return STATE_CONNECTED
-    if gts.grant_needs_reauth():
+    if gts.grant_needs_reauth(_HEALTH_USER_ID):
         return STATE_NEEDS_REAUTH
     return STATE_ERROR
 
@@ -123,7 +145,7 @@ async def _probe_gmail(db: Session) -> str:
     to mint an access token. A refresh failure has no provider verdict from
     ``get_account_access_token`` (revoked grant and network blip both return
     None), so it reports ``error`` — the strike rule keeps flaps quiet."""
-    accounts = await asyncio.to_thread(eas.list_accounts, db, 1, provider=eas.PROVIDER_GMAIL)
+    accounts = await asyncio.to_thread(eas.list_accounts, db, _HEALTH_USER_ID, provider=eas.PROVIDER_GMAIL)
     active = [a for a in accounts if a.is_active]
     if not active:
         return STATE_NOT_CONFIGURED
@@ -137,9 +159,9 @@ async def _probe_oauth_integration(db: Session, provider: str, refresher: its.Re
     """Generic ``integration_tokens`` probe (Spotify/Strava): a failed
     refresh is a dead grant or a provider outage — undiagnosable here, so
     ``error`` rather than ``needs_reauth``."""
-    if not await asyncio.to_thread(its.is_connected, db, provider):
+    if not await asyncio.to_thread(its.is_connected, db, provider, _HEALTH_USER_ID):
         return STATE_NOT_CONFIGURED
-    if await its.get_valid_access_token(db, provider, refresher):
+    if await its.get_valid_access_token(db, provider, refresher, _HEALTH_USER_ID):
         return STATE_CONNECTED
     return STATE_ERROR
 
@@ -181,6 +203,23 @@ def get_health_snapshot(db: Session) -> dict[str, Any] | None:
     """Return the persisted snapshot, or None when no sweep has run yet."""
     snapshot = _load_snapshot(db)
     return snapshot or None
+
+
+def _snapshot_is_fresh(snapshot: dict[str, Any], min_interval_seconds: float, now: datetime) -> bool:
+    """True when the snapshot's ``checked_at`` heartbeat is younger than
+    ``min_interval_seconds`` — a sweep completed recently enough that an
+    on-demand caller can be served the stored result instead of re-probing
+    provider token endpoints (#2612)."""
+    raw = snapshot.get("checked_at")
+    if not raw:
+        return False
+    try:
+        checked_at = datetime.fromisoformat(str(raw))
+    except ValueError:
+        return False
+    if checked_at.tzinfo is None:
+        checked_at = checked_at.replace(tzinfo=UTC)
+    return (now - checked_at).total_seconds() < min_interval_seconds
 
 
 # ---------------------------------------------------------------------------
@@ -254,7 +293,11 @@ def _event(kind: str, state: str, entry: dict[str, Any]) -> dict[str, Any]:
     return {"event": kind, "state": state, "since": entry.get("since")}
 
 
-async def run_health_sweep(db: Session | None = None) -> dict[str, Any]:
+async def run_health_sweep(
+    db: Session | None = None,
+    *,
+    min_interval_seconds: float = 0.0,
+) -> dict[str, Any]:
     """Probe every provider once, diff against the persisted snapshot and
     broadcast transitions. Returns the new snapshot.
 
@@ -263,43 +306,59 @@ async def run_health_sweep(db: Session | None = None) -> dict[str, Any]:
     cheap storage check plus at most one provider call (token refresh or a
     single GitHub GET), so a full sweep stays well under a second of network
     time at the 5-minute cadence.
+
+    Sweeps serialize on ``_SWEEP_LOCK`` (#2612): the startup race between the
+    lifespan loop's first pass and a lazy GET produced duplicate transition
+    broadcasts. ``min_interval_seconds`` throttles on-demand callers — when
+    the persisted ``checked_at`` heartbeat is younger than the window the
+    sweep is skipped and the stored snapshot returned as-is, so a scripted
+    ``POST /check`` cannot hammer provider token endpoints. The periodic
+    loop leaves it at 0; it owns the cadence and must never be skipped.
     """
     own_session = db is None
     session = db if db is not None else SessionLocal()
     try:
-        states: dict[str, str] = {}
-        for name, probe in _PROBES.items():
-            try:
-                states[name] = await probe(session)
-            except Exception:  # noqa: BLE001 — a broken probe degrades, never kills the sweep
-                logger.exception("[health] %s probe crashed", name)
-                states[name] = STATE_ERROR
+        async with _SWEEP_LOCK:
+            # Re-read inside the lock: a caller queued behind a finished
+            # sweep must see its snapshot, not the one from queue time.
+            now = datetime.now(UTC)
+            snapshot = _load_snapshot(session)
+            if min_interval_seconds > 0 and _snapshot_is_fresh(snapshot, min_interval_seconds, now):
+                return snapshot
 
-        now = datetime.now(UTC)
-        snapshot = _load_snapshot(session)
-        integrations = snapshot.setdefault("integrations", {})
-        events: list[dict[str, Any]] = []
-        for name, state in states.items():
-            prev = integrations.get(name) or {}
-            entry, event = _advance_entry(prev, state, now)
-            if entry != prev:
-                integrations[name] = entry
-            if event is not None:
-                events.append({"integration": name, **event})
+            states: dict[str, str] = {}
+            for name, probe in _PROBES.items():
+                try:
+                    states[name] = await probe(session)
+                except Exception:  # noqa: BLE001 — a broken probe degrades, never kills the sweep
+                    logger.exception("[health] %s probe crashed", name)
+                    states[name] = STATE_ERROR
 
-        snapshot["checked_at"] = now.isoformat()
-        # checked_at always moves — persist every sweep so the snapshot is a
-        # reliable heartbeat for the GET endpoint.
-        _save_snapshot(session, snapshot)
-        for event in events:
-            _broadcast({"type": "integration_health", **event})
-            logger.info(
-                "[health] %s → %s (%s)",
-                event["integration"],
-                event["state"],
-                event["event"],
-            )
-        return snapshot
+            integrations = snapshot.setdefault("integrations", {})
+            events: list[dict[str, Any]] = []
+            for name, state in states.items():
+                prev = integrations.get(name) or {}
+                entry, event = _advance_entry(prev, state, now)
+                if entry != prev:
+                    integrations[name] = entry
+                if event is not None:
+                    events.append({"integration": name, **event})
+
+            snapshot["checked_at"] = now.isoformat()
+            # checked_at always moves — persist every sweep so the snapshot
+            # is a reliable heartbeat for the GET endpoint and the throttle.
+            _save_snapshot(session, snapshot)
+            for event in events:
+                # The wire ``type`` is added by the notify wrapper in
+                # routers/websocket.py — don't set it in both places (#2612).
+                _broadcast(event)
+                logger.info(
+                    "[health] %s → %s (%s)",
+                    event["integration"],
+                    event["state"],
+                    event["event"],
+                )
+            return snapshot
     finally:
         if own_session:
             session.close()

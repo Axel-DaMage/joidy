@@ -1,7 +1,7 @@
 <script lang="ts">
   import { t } from 'svelte-i18n';
   import { untrack } from 'svelte';
-  import { renderMarkdown as renderMarkdownUtil } from '$lib/utils/markdown';
+  import { renderMarkdown as renderMarkdownUtil, toggleTaskAtIndex } from '$lib/utils/markdown';
   import { hideTagsLine } from '$lib/stores/settings';
   import { findNoteByTitle } from '$lib/stores/notes';
   import { goto } from '$app/navigation';
@@ -15,6 +15,10 @@
     backlinks: Note[];
     similarNotes: { note: Note; score: number }[];
     previewMode: boolean;
+    // Receives the updated markdown source when a task checkbox is toggled —
+    // the parent writes it back through the normal edit/save path (#2619).
+    // Omit for read-only surfaces: checkboxes then render but do nothing.
+    onTaskToggle?: (_content: string) => void;
   }
 
   /* eslint-disable prefer-const -- destructure includes $bindable props rebound inside this component; must stay let */
@@ -24,8 +28,11 @@
     backlinks,
     similarNotes,
     previewMode = $bindable(),
+    onTaskToggle = undefined,
   }: Props = $props();
   /* eslint-enable prefer-const */
+
+  let previewEl = $state<HTMLElement | undefined>();
 
   // Debounced content for the expensive full markdown render (preview mode:
   // marked + DOMPurify + highlight.js). The editor syntax highlight uses a
@@ -61,8 +68,30 @@
   // Expensive computations use debouncedContent (300ms after last keystroke)
   const renderedHtml = $derived(renderMarkdown(debouncedContent));
 
+  // Obsidian-style task toggle (#2619): the Nth rendered checkbox maps to
+  // the Nth `- [ ]`/`- [x]` line in the source — DOM order and source order
+  // agree because both follow document order.
+  function handleTaskCheckbox(target: HTMLInputElement) {
+    if (!onTaskToggle || !previewEl) return;
+    const boxes = Array.from(previewEl.querySelectorAll('input.task-checkbox'));
+    const index = boxes.indexOf(target);
+    if (index < 0) return;
+    const next = toggleTaskAtIndex(visibleEditorContent, index);
+    if (next === null) return;
+    // Optimistic flip — the debounced re-render confirms the new state.
+    target.checked = !target.checked;
+    onTaskToggle(next);
+  }
+
   function handlePreviewClick(e: MouseEvent) {
     const target = e.target as HTMLElement;
+    if (target.classList.contains('task-checkbox')) {
+      // Swallow the native toggle: the source write-back (and re-render) owns
+      // the checkbox state, so a failed mapping never leaves a stale check.
+      e.preventDefault();
+      handleTaskCheckbox(target as HTMLInputElement);
+      return;
+    }
     if (target.classList.contains('wikilink')) {
       const title = target.getAttribute('data-title');
       if (!title) return;
@@ -85,10 +114,17 @@
 
 <div
   class="preview"
+  bind:this={previewEl}
   ondblclick={() => (previewMode = false)}
   onclick={handlePreviewClick}
-  onkeydown={(e) =>
-    (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), (previewMode = false))}
+  onkeydown={(e) => {
+    // Space/Enter on a task checkbox toggles the task — don't exit preview.
+    if ((e.target as HTMLElement).classList?.contains('task-checkbox')) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      previewMode = false;
+    }
+  }}
   role="button"
   tabindex="0"
 >
@@ -404,6 +440,7 @@
   /* ── Task lists (marked renders - [x] as <input type="checkbox">) ── */
   .preview :global(input[type='checkbox']) {
     appearance: none;
+    cursor: pointer;
     width: 12px;
     height: 12px;
     border: 1px solid var(--text-muted);

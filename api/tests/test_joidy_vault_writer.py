@@ -31,7 +31,7 @@ from models.daily_session import CLOSE_MODE_MANUAL, STARTUP_COMPLETED, DailySess
 from models.gamification import StreakRecord, UserStats, XPEvent
 from models.goal import Goal
 from models.mood_entry import MoodEntry
-from models.note import Tag
+from models.note import Note, Tag
 from models.skill import Skill
 from services.joidy_vault_writer import (
     GENERATED_HEADER,
@@ -355,6 +355,68 @@ class WriteDailyTest(VaultWriterTestBase):
         settings.vault_path = ""
         with self.Session() as db:
             self.assertFalse(write_daily(db))
+
+    def test_member_daily_note_is_tenant_scoped(self) -> None:
+        """#2595: write_daily(user_id=2) must write inside ``.users/2`` and
+        must not render the bootstrap user's DailySession or notes —
+        the session lookup is user-scoped and the note listing was already
+        filtered on ``Note.user_id``."""
+        target = date(2025, 6, 15)
+        member_root = Path(settings.vault_path) / ".users" / "2"
+        member_root.mkdir(parents=True)
+        with self.Session() as db:
+            db.add(Goal(id=1, title="Owner Goal", state="ACTIVE"))
+            db.add(
+                DailySession(
+                    user_id=1,
+                    day=target,
+                    startup_status=STARTUP_COMPLETED,
+                    closed_at=datetime(2025, 6, 15, 18, tzinfo=UTC),
+                    close_mode=CLOSE_MODE_MANUAL,
+                    retro_line="owner only retro",
+                    plan_json={"primary_goal_id": 1},
+                )
+            )
+            db.add(MoodEntry(user_id=1, score=5, entry_date=target))
+            db.add(Note(user_id=1, title="Owner note", created_at=datetime(2025, 6, 15, 10)))
+            db.add(Note(user_id=2, title="Member note", created_at=datetime(2025, 6, 15, 11)))
+            db.commit()
+            self.assertTrue(write_daily(db, target_date=target, user_id=2))
+
+        self.assertFalse((Path(settings.vault_path) / "Diario" / "2025-06-15.md").exists())
+        content = (member_root / "Diario" / "2025-06-15.md").read_text(encoding="utf-8")
+        # The owner's session is invisible to the member: no plan, no retro,
+        # no mood — the note reports an unstarted day.
+        self.assertIn("startup: open", content)
+        self.assertIn("Startup aún no iniciado.", content)
+        self.assertNotIn("owner only retro", content)
+        self.assertNotIn("Owner Goal", content)
+        self.assertNotIn("Ánimo: **5/5**", content)
+        # The created-today listing stays inside the member's tenancy.
+        self.assertIn("Member note", content)
+        self.assertNotIn("Owner note", content)
+
+    def test_bootstrap_daily_note_still_reads_own_session(self) -> None:
+        """#2595: the user_id filter must not break legacy user 1 — the
+        bootstrap session and notes still render exactly as before."""
+        target = date(2025, 6, 15)
+        with self.Session() as db:
+            db.add(
+                DailySession(
+                    user_id=1,
+                    day=target,
+                    startup_status=STARTUP_COMPLETED,
+                    retro_line="bootstrap retro",
+                    plan_json={},
+                )
+            )
+            db.add(Note(user_id=1, title="Bootstrap note", created_at=datetime(2025, 6, 15, 10)))
+            db.commit()
+            self.assertTrue(write_daily(db, target_date=target))
+
+        content = (Path(settings.vault_path) / "Diario" / "2025-06-15.md").read_text(encoding="utf-8")
+        self.assertIn("startup: completed", content)
+        self.assertIn("Bootstrap note", content)
 
 
 class ValidateManagedFolderTest(unittest.TestCase):

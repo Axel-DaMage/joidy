@@ -6,8 +6,8 @@
       "kind": "root",
       "path": "AGENTS.md",
       "source": "AGENTS.md",
-      "sha256": "01a7eb61189c3e76ef092b165932c0ec8d86e236a32e5a9d695b07ab92cd698d",
-      "bytes": 32669
+      "sha256": "0dcce7e4edee00bd0866f7ae964b1114d090d0a9db8fb3977d804df552b8a316",
+      "bytes": 32670
     },
     {
       "id": "adr/0001-sveltekit-for-frontend",
@@ -94,8 +94,8 @@
       "kind": "doc",
       "path": "docs/I18N.md",
       "source": "docs/I18N.md",
-      "sha256": "e8237e8290a1cf47bd887bce3098b38ee67326cf836bbb45bb77cd14b339dc5d",
-      "bytes": 6506
+      "sha256": "417469d315d574c253507269439d8a1956cc2379a188339631193122e8693ef8",
+      "bytes": 9344
     },
     {
       "id": "docs/MONITORING",
@@ -150,16 +150,16 @@
       "kind": "doc",
       "path": "docs/api.md",
       "source": "docs/api.md",
-      "sha256": "0cb4375e915c17d106589f3f071034948f486716842f490301227ea749223bfd",
-      "bytes": 50897
+      "sha256": "031e8a050c7dc326a79215666a9e319cedfc8516a73de63233e4e7cd7da3e17f",
+      "bytes": 51905
     },
     {
       "id": "docs/architecture",
       "kind": "doc",
       "path": "docs/architecture.md",
       "source": "docs/architecture.md",
-      "sha256": "0c144ccfe8429ab23d5d4e147811742303b05ed0ebe5fcf9fdae29a85426da69",
-      "bytes": 46886
+      "sha256": "4dbf77fb4817cf1f24ca6eb115b155623179246631170a9714fec13139202ae0",
+      "bytes": 47321
     },
     {
       "id": "docs/ci-pipeline",
@@ -174,24 +174,24 @@
       "kind": "doc",
       "path": "docs/configuration.md",
       "source": "docs/configuration.md",
-      "sha256": "ee3541453ef16e59533cdba1d7af5dc880cbfdf7fa7198d7eb5bb41b5d133005",
-      "bytes": 41148
+      "sha256": "5726492ac4d0b1866b111f3c3c08879617d515a96f21436e5d3829b033374e91",
+      "bytes": 41285
     },
     {
       "id": "docs/database",
       "kind": "doc",
       "path": "docs/database.md",
       "source": "docs/database.md",
-      "sha256": "59d5bd67847587509b7c1229332f5c59eeda57704cfbe0d2238152170b7a6841",
-      "bytes": 87080
+      "sha256": "7288104a158b4109d9b7968ff1bc9ed45ce2d62b06b8d2d51f76bd3dac3703a1",
+      "bytes": 89146
     },
     {
       "id": "docs/desktop",
       "kind": "doc",
       "path": "docs/desktop.md",
       "source": "docs/desktop.md",
-      "sha256": "4278d5163aed97b3a7c7fd86697e95567a653a47e1d1248e44a2946d6b34232a",
-      "bytes": 10489
+      "sha256": "4a3a945373c573ae6656148855609007db6f6eccd06abcf4d0dde90af137e132",
+      "bytes": 10694
     },
     {
       "id": "docs/development",
@@ -214,8 +214,16 @@
       "kind": "doc",
       "path": "docs/gamification.md",
       "source": "docs/gamification.md",
-      "sha256": "9322ba2b04d8c1bdb4edfc0c8b225d6fa53c7a989ed37f6dd366aa5343363d3c",
-      "bytes": 19376
+      "sha256": "c3a18eb9489a75fb5f992744227a977a74ebae9223385d1fec10def791232cb7",
+      "bytes": 19501
+    },
+    {
+      "id": "docs/i18n-status",
+      "kind": "doc",
+      "path": "docs/i18n-status.md",
+      "source": "docs/i18n-status.md",
+      "sha256": "8dff9c78ac7f2a8a19ab41029c47d2a44e5053dbe2270f12c0edd2daf9bcbdb2",
+      "bytes": 758
     },
     {
       "id": "docs/import",
@@ -302,8 +310,8 @@
       "kind": "skill",
       "path": "skills/joidy-domain.md",
       "source": "ai-service/skills/packs/joidy-domain.md",
-      "sha256": "7b18a598c882a76696effb6e1c1931d7fb69b61bce933a58a0a767f5d6307d15",
-      "bytes": 8627
+      "sha256": "78d7c7bb52b2b7557c22bd7ff63e51f6fd7e7f6dbbad4447cfb8c56a10e40969",
+      "bytes": 8721
     },
     {
       "id": "skills/joidy-product",

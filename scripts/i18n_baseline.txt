@@ -10,6 +10,40 @@
 #
 # Format (one entry per line, sorted):
 #   orphan <dotted.key>
+#
+# ai.memory.* — pre-positioned catalogs for #2551/#2634 (agent memory); the
+# consumer (AgentMemoryPanel) lands in the sibling PR. Entries go stale and
+# are tightened with --update once it merges.
+orphan ai.memory.add
+orphan ai.memory.categories
+orphan ai.memory.contentPlaceholder
+orphan ai.memory.edit
+orphan ai.memory.empty
+orphan ai.memory.enabled
+orphan ai.memory.expired
+orphan ai.memory.expiresLabel
+orphan ai.memory.expiresOn
+orphan ai.memory.export
+orphan ai.memory.extraction
+orphan ai.memory.filterAll
+orphan ai.memory.filterLabel
+orphan ai.memory.forget
+orphan ai.memory.forgetAll
+orphan ai.memory.forgetAllMessage
+orphan ai.memory.forgetAllTitle
+orphan ai.memory.help
+orphan ai.memory.kindLabel
+orphan ai.memory.kinds.commitment
+orphan ai.memory.kinds.fact
+orphan ai.memory.kinds.person
+orphan ai.memory.kinds.preference
+orphan ai.memory.loadError
+orphan ai.memory.loading
+orphan ai.memory.showExpired
+orphan ai.memory.sources.conversation
+orphan ai.memory.sources.manual
+orphan ai.memory.sources.note
+orphan ai.memory.title
 orphan goalEditor.save
 orphan mood.history
 orphan ritual.launch.focusNote

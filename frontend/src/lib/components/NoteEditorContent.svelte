@@ -14,6 +14,23 @@
   import { t } from 'svelte-i18n';
   import type { Note } from '$lib/api';
   import type { CollabStatus, CollabUser } from '$lib/utils/collab';
+  import EditorSuggestMenu, { nextSuggestMenuId } from './EditorSuggestMenu.svelte';
+  import {
+    detectEditorTrigger,
+    filterNoteSuggestions,
+    buildWikilink,
+    type SuggestTrigger,
+    type SuggestMenuItem,
+  } from '$lib/utils/editorSuggest';
+  import {
+    getSlashCommands,
+    filterSlashCommands,
+    resolveSlashMarkdown,
+    type SlashCommand,
+  } from '$lib/utils/slashCommands';
+  import { textareaCaretCoords } from '$lib/utils/textareaCaret';
+  import { notes as notesStore, loadNotes, createNote } from '$lib/stores/notes';
+  import { FileText } from '$lib/icons';
 
   interface Props {
     noteId?: number | null;
@@ -196,6 +213,8 @@
     const el = e.currentTarget as HTMLTextAreaElement;
     applyVisibleValue(el.value);
     vimCaret = el.selectionStart;
+    // New input always re-arms the [[ / / trigger detection (#2557).
+    refreshSuggest(true);
   }
 
   // ── Vim mode (#1666) ──────────────────────────────────────────────────────
@@ -340,6 +359,172 @@
     })()
   );
 
+  // ── `[[` wikilink + `/` slash-command suggestions (#2557) ──────────────────
+  // `refreshSuggest` re-detects the trigger under the caret on every input /
+  // caret move; the popup follows the caret via a textarea-coords mirror.
+  // `suggestSuppressed` keeps Escape-closed menus from reopening on the next
+  // keyup — any new input clears it.
+  interface RawSuggest extends SuggestTrigger {
+    x: number;
+    y: number;
+    flip: boolean;
+  }
+  let suggest = $state<RawSuggest | null>(null);
+  let suggestIndex = $state(0);
+  // Reserved id prefix passed to the menu — lets the textarea point
+  // aria-controls / aria-activedescendant at the rendered ids.
+  const suggestUid = nextSuggestMenuId();
+  let suggestSuppressed = false;
+  let notesRequested = false;
+
+  const suggestItems = $derived<SuggestMenuItem[]>(buildSuggestItems(suggest));
+
+  $effect(() => {
+    // Keep the highlight inside the (recomputed) list bounds.
+    if (suggestIndex > suggestItems.length - 1) {
+      suggestIndex = Math.max(0, suggestItems.length - 1);
+    }
+  });
+
+  function buildSuggestItems(s: RawSuggest | null): SuggestMenuItem[] {
+    if (!s) return [];
+    if (s.kind === 'wikilink') {
+      const target = s.target ?? '';
+      const rows: SuggestMenuItem[] = filterNoteSuggestions($notesStore, target, 8).map(
+        (n) => ({
+          id: `note-${n.noteId}`,
+          label: n.title,
+          hint: n.hint,
+          icon: FileText,
+          payload: { type: 'note' as const, title: n.title },
+        })
+      );
+      const clean = target.trim();
+      if (clean) {
+        rows.push({
+          id: 'create-note',
+          label: $t('noteEditor.suggestCreate', { values: { title: clean } }),
+          action: true,
+          payload: { type: 'create' as const, title: clean },
+        });
+      }
+      return rows;
+    }
+    return filterSlashCommands(getSlashCommands(), s.query, (c) => $t(c.labelKey)).map(
+      (c) => ({
+        id: `cmd-${c.id}`,
+        label: $t(c.labelKey),
+        icon: c.icon,
+        payload: { type: 'command' as const, cmd: c },
+      })
+    );
+  }
+
+  function refreshSuggest(resetSuppression = false) {
+    if (resetSuppression) suggestSuppressed = false;
+    if (!textareaEl || document.activeElement !== textareaEl || suggestSuppressed) {
+      suggest = null;
+      return;
+    }
+    const pos = textareaEl.selectionStart;
+    if (textareaEl.selectionEnd !== pos) {
+      suggest = null;
+      return;
+    }
+    const t = detectEditorTrigger(textareaEl.value.slice(0, pos));
+    if (!t) {
+      suggest = null;
+      return;
+    }
+    if (t.kind === 'wikilink' && !notesRequested) {
+      notesRequested = true;
+      if ($notesStore.length === 0) void loadNotes();
+    }
+    const c = textareaCaretCoords(textareaEl, t.from);
+    const y = c.top + c.lineHeight + 4;
+    suggest = {
+      ...t,
+      x: Math.min(c.left, window.innerWidth - 330),
+      y,
+      flip: y + 260 > window.innerHeight,
+    };
+  }
+
+  /**
+   * Popup keyboard nav — runs before the vim engine so arrows/Enter steer the
+   * menu, and before window-level handlers (stopPropagation keeps Escape from
+   * toggling zen mode while the menu is open).
+   */
+  function handleSuggestNav(e: KeyboardEvent): boolean {
+    if (!suggest) return false;
+    const n = suggestItems.length;
+    switch (e.key) {
+      case 'ArrowDown':
+        if (n) suggestIndex = (suggestIndex + 1) % n;
+        break;
+      case 'ArrowUp':
+        if (n) suggestIndex = (suggestIndex - 1 + n) % n;
+        break;
+      case 'Enter':
+      case 'Tab':
+        // No rows (all-filtered-out menu): let Enter/Tab behave normally
+        // instead of swallowing a key the user didn't mean for the popup.
+        if (!n) return false;
+        void acceptSuggest(suggestItems[suggestIndex]);
+        break;
+      case 'Escape':
+        suggest = null;
+        suggestSuppressed = true;
+        break;
+      default:
+        return false;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    return true;
+  }
+
+  function handleRawKeydown(e: KeyboardEvent) {
+    if (handleSuggestNav(e)) return;
+    handleVimKeydown(e);
+  }
+
+  async function acceptSuggest(item: SuggestMenuItem) {
+    if (!textareaEl || !suggest) return;
+    const s = suggest;
+    const caret = textareaEl.selectionStart;
+    suggest = null;
+    suggestIndex = 0;
+
+    if (s.kind === 'wikilink') {
+      const payload = item.payload as { type: 'note' | 'create'; title: string };
+      const link = buildWikilink(payload.title, s.alias);
+      const res = insertTextAt(visibleEditorContent, s.from, caret, link);
+      applyVisibleValue(res.content);
+      await tick();
+      textareaEl?.focus();
+      textareaEl?.setSelectionRange(res.caret, res.caret);
+      if (payload.type === 'create') {
+        // Create-on-missing-target (Obsidian parity): the link is already in
+        // the buffer; the note lands in the store — and autosave of THIS
+        // note is already scheduled by applyVisibleValue.
+        const created = await createNote(payload.title, '', []);
+        if (!created) {
+          showNotification($t('noteEditor.suggestCreateFailed'), 'error');
+        }
+      }
+      return;
+    }
+
+    const { cmd } = item.payload as { type: 'command'; cmd: SlashCommand };
+    const md = await resolveSlashMarkdown(cmd);
+    const res = insertTextAt(visibleEditorContent, s.from, caret, md);
+    applyVisibleValue(res.content);
+    await tick();
+    textareaEl?.focus();
+    textareaEl?.setSelectionRange(res.caret, res.caret);
+  }
+
   // The WYSIWYG editor never receives the frontmatter block: marked parses
   // `---` as setext/`<hr>` and turndown can't emit YAML back, so a round-trip
   // would corrupt it. It's re-attached on every change instead — regardless
@@ -358,6 +543,22 @@
     // persistence (and buffers offline edits for CRDT merge on reconnect);
     // firing REST content autosave would clear note.crdt_state and duplicate
     // or clobber concurrent edits (#771).
+    if (!isCollabLive && !hasCollabSynced) {
+      onContentChange();
+    }
+  }
+
+  // Preview task-checkbox toggles (#2619): the preview hands back the full
+  // updated visible buffer, so this reuses the exact write-back path of
+  // typing — same hidden-slice recompose as applyVisibleValue — with the
+  // collab guard from handleWysiwygChange (a live Y.Doc owns content).
+  function handleTaskToggle(newVisible: string) {
+    scheduleSnapshot();
+    content = recomposeHiddenSlices(newVisible, {
+      tagsLine: $hideTagsLine && tags.length > 0 ? currentTagsLine : '',
+      frontmatter: !$showFrontmatter ? rawFrontmatter : '',
+    });
+    scheduleTagSync();
     if (!isCollabLive && !hasCollabSynced) {
       onContentChange();
     }
@@ -413,7 +614,14 @@
   style="--editor-font-family: {FONT_STACKS[$editorPrefs.fontFamily]}; --editor-font-size: {$editorPrefs.fontSize}px; --editor-tab-size: {$editorPrefs.tabSize};"
 >
   {#if previewMode}
-    <NoteEditorPreview {visibleEditorContent} {tags} {backlinks} {similarNotes} bind:previewMode />
+    <NoteEditorPreview
+      {visibleEditorContent}
+      {tags}
+      {backlinks}
+      {similarNotes}
+      bind:previewMode
+      onTaskToggle={readOnly ? undefined : handleTaskToggle}
+    />
   {/if}
   {#if wysiwygMode}
     <div class={['wysiwyg-host', { hidden: previewMode, typewriter: $editorPrefs.typewriterMode }]}>
@@ -466,13 +674,48 @@
         onpaste={handlePaste}
         ondragover={handleDragOver}
         ondrop={handleDrop}
-        onkeydown={handleVimKeydown}
-        onclick={syncVimCaret}
-        onkeyup={syncVimCaret}
-        onscroll={syncScroll}
+        onkeydown={handleRawKeydown}
+        onclick={() => {
+          syncVimCaret();
+          refreshSuggest(true);
+        }}
+        onkeyup={() => {
+          syncVimCaret();
+          refreshSuggest();
+        }}
+        onscroll={() => {
+          syncScroll();
+          // Recomputing the caret mirror per scroll tick is wasteful — close.
+          suggest = null;
+        }}
+        onblur={() => (suggest = null)}
         placeholder={$t('noteEditor.markdownPlaceholder')}
         aria-label={$t('noteEditor.contentLabel')}
+        role="combobox"
+        aria-autocomplete="list"
+        aria-haspopup="listbox"
+        aria-expanded={suggest ? 'true' : 'false'}
+        aria-controls={suggest ? `${suggestUid}-list` : undefined}
+        aria-activedescendant={suggest ? `${suggestUid}-opt-${suggestIndex}` : undefined}
         spellcheck={$editorPrefs.spellcheck}></textarea>
+      {#if suggest}
+        <EditorSuggestMenu
+          uid={suggestUid}
+          items={suggestItems}
+          activeIndex={suggestIndex}
+          x={suggest.x}
+          y={suggest.y}
+          flip={suggest.flip}
+          ariaLabel={suggest.kind === 'wikilink'
+            ? $t('noteEditor.suggestNotesLabel')
+            : $t('noteEditor.suggestCommandsLabel')}
+          emptyLabel={suggest.kind === 'wikilink'
+            ? $t('noteEditor.suggestNoNotes')
+            : $t('noteEditor.suggestNoCommands')}
+          onSelect={(item) => void acceptSuggest(item)}
+          onHoverIndex={(i) => (suggestIndex = i)}
+        />
+      {/if}
     </div>
   {/if}
 </div>

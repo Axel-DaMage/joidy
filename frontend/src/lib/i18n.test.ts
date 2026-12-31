@@ -55,11 +55,14 @@ describe('mapToSupportedLocale', () => {
     expect(mapToSupportedLocale('es-MX')).toBe('es');
     expect(mapToSupportedLocale('en-US')).toBe('en');
     expect(mapToSupportedLocale('en-GB')).toBe('en');
+    expect(mapToSupportedLocale('pt-BR')).toBe('pt');
+    expect(mapToSupportedLocale('fr-FR')).toBe('fr');
+    expect(mapToSupportedLocale('de-AT')).toBe('de');
   });
 
   it('falls back to DEFAULT_LOCALE for unsupported tags', () => {
-    expect(mapToSupportedLocale('pt-BR')).toBe(DEFAULT_LOCALE);
-    expect(mapToSupportedLocale('fr')).toBe(DEFAULT_LOCALE);
+    expect(mapToSupportedLocale('ar-SA')).toBe(DEFAULT_LOCALE);
+    expect(mapToSupportedLocale('sv')).toBe(DEFAULT_LOCALE);
     expect(mapToSupportedLocale('')).toBe(DEFAULT_LOCALE);
   });
 });

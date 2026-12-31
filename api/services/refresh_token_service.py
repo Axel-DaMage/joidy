@@ -17,7 +17,7 @@ from config import settings
 from models.refresh_token import RefreshToken
 from models.user import User
 from services.auth_service import create_refresh_token
-from sqlalchemy import delete, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
@@ -147,6 +147,107 @@ def revoke_family_by_jti(db: Session, jti: str) -> bool:
     )
     db.commit()
     return True
+
+
+def list_families(db: Session, user_id: int) -> list[dict]:
+    """Return ``user_id``'s live token families for the sessions API (#2588).
+
+    A family counts as live while at least one of its rows is neither revoked
+    nor expired — revocation always marks the whole family, so per-row checks
+    still report families all-or-nothing. Each entry aggregates the family's
+    rows: ``first_seen_at`` is the family's first ``issued_at`` (the login
+    that started it), ``last_active_at`` the latest ``issued_at`` (the last
+    rotation), and ``expires_at`` the furthest expiry still claimable.
+    """
+    now = _now()
+    rows = db.execute(
+        select(
+            RefreshToken.family_id,
+            func.min(RefreshToken.issued_at),
+            func.max(RefreshToken.issued_at),
+            func.max(RefreshToken.expires_at),
+        )
+        .where(
+            RefreshToken.user_id == user_id,
+            RefreshToken.revoked_at.is_(None),
+            RefreshToken.expires_at > now,
+        )
+        .group_by(RefreshToken.family_id)
+        .order_by(func.max(RefreshToken.issued_at).desc())
+    ).all()
+    return [
+        {
+            "family_id": family_id,
+            "first_seen_at": first_seen_at,
+            "last_active_at": last_active_at,
+            "expires_at": expires_at,
+        }
+        for family_id, first_seen_at, last_active_at, expires_at in rows
+    ]
+
+
+def revoke_by_family_id(db: Session, family_id: str, user_id: int) -> bool:
+    """Revoke the whole family ``family_id`` — but only when ``user_id`` owns it.
+
+    The ownership check is part of the lookup, so a caller cannot distinguish
+    "family does not exist" from "family belongs to another user" — the
+    endpoint maps both to the same 404 (#2588's no-enumeration rule). True
+    when a matching family existed (whether or not it was still live).
+    """
+    owned = (
+        db.execute(
+            select(RefreshToken.id)
+            .where(
+                RefreshToken.family_id == family_id,
+                RefreshToken.user_id == user_id,
+            )
+            .limit(1)
+        ).first()
+        is not None
+    )
+    if not owned:
+        return False
+    db.execute(
+        update(RefreshToken)
+        .where(
+            RefreshToken.family_id == family_id,
+            RefreshToken.user_id == user_id,
+            RefreshToken.revoked_at.is_(None),
+        )
+        .values(revoked_at=_now())
+    )
+    db.commit()
+    return True
+
+
+def revoke_all_for_user(db: Session, user_id: int) -> int:
+    """Revoke every family of ``user_id`` (deactivation/deletion #2587, admin revocation #2588).
+
+    Returns the number of distinct sessions (families) marked — rotation can
+    leave several token rows inside one family, while already-revoked rows are
+    skipped so re-running is idempotent.
+    """
+    family_ids = {
+        row[0]
+        for row in db.execute(
+            select(RefreshToken.family_id).where(
+                RefreshToken.user_id == user_id,
+                RefreshToken.revoked_at.is_(None),
+            )
+        ).all()
+    }
+    if not family_ids:
+        return 0
+    db.execute(
+        update(RefreshToken)
+        .where(
+            RefreshToken.user_id == user_id,
+            RefreshToken.revoked_at.is_(None),
+        )
+        .values(revoked_at=_now())
+    )
+    db.commit()
+    return len(family_ids)
 
 
 def purge_expired_tokens(db: Session) -> int:

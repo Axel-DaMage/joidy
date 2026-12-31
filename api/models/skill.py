@@ -20,6 +20,9 @@ class Skill(Base):
     __tablename__ = "skills"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    # Denormalized owner (#2593) — always equal to tag.user_id; kept on the
+    # row so scoped reads/deletes never join back through tags.
+    user_id: Mapped[int] = mapped_column(Integer, nullable=False, default=1, index=True)
     tag_id: Mapped[int] = mapped_column(Integer, ForeignKey("tags.id", ondelete="CASCADE"), unique=True)
     note_count: Mapped[int] = mapped_column(Integer, default=0)
     level: Mapped[str] = mapped_column(String(20), default="locked")  # locked|apprentice|journeyman|expert|master

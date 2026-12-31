@@ -12,8 +12,17 @@ from contextlib import suppress
 from typing import Any
 
 from config import settings
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-from services.auth_service import _connection_host, _effective_auth_password, _is_loopback, verify_token
+from database import get_db
+from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
+from services.auth_service import (
+    _connection_host,
+    _effective_auth_password,
+    _enforce_active_user,
+    _is_loopback,
+    verify_token,
+)
+from services.exceptions import AuthenticationError, ForbiddenError
+from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
 
@@ -136,18 +145,29 @@ class ConnectionManager:
 
     def __init__(self) -> None:
         self.active_connections: set[WebSocket] = set()
+        # Connection → owning user id (#2591): user-scoped events
+        # (note_created/updated, vault_synced) only reach the owner's
+        # sockets; a missing entry is treated as the bootstrap owner.
+        self._connection_users: dict[WebSocket, int] = {}
 
-    async def connect(self, websocket: WebSocket, subprotocol: str | None = None) -> None:
+    async def connect(self, websocket: WebSocket, subprotocol: str | None = None, user_id: int = 1) -> None:
         await websocket.accept(subprotocol=subprotocol)
         self.active_connections.add(websocket)
+        self._connection_users[websocket] = user_id
         logger.info(f"WebSocket connected. Active: {len(self.active_connections)}")
 
     def disconnect(self, websocket: WebSocket) -> None:
         self.active_connections.discard(websocket)
+        self._connection_users.pop(websocket, None)
         logger.info(f"WebSocket disconnected. Active: {len(self.active_connections)}")
 
-    async def broadcast(self, message: dict) -> None:
-        """Broadcast a message to all connected clients.
+    async def broadcast(self, message: dict, user_id: int | None = None) -> None:
+        """Broadcast a message to connected clients.
+
+        ``user_id=None`` fans out to every connection (cross-user events:
+        heartbeats, integration health, git status). ``user_id=N`` delivers
+        only to that owner's sockets — the tenancy boundary for note-domain
+        events (#2591).
 
         The payload is serialized to JSON once and the same text frame is
         pushed to every connection concurrently — previously ``send_json``
@@ -157,6 +177,12 @@ class ConnectionManager:
         ``ensure_ascii=False``) so the bytes on the wire are identical.
         """
         if not self.active_connections:
+            return
+        if user_id is None:
+            targets = list(self.active_connections)
+        else:
+            targets = [c for c in self.active_connections if self._connection_users.get(c, 1) == user_id]
+        if not targets:
             return
         payload = json.dumps(message, separators=(",", ":"), ensure_ascii=False)
 
@@ -168,7 +194,7 @@ class ConnectionManager:
                 return connection
             return None
 
-        results = await asyncio.gather(*(_send_one(c) for c in self.active_connections))
+        results = await asyncio.gather(*(_send_one(c) for c in targets))
         for ws in results:
             if ws is not None:
                 self.disconnect(ws)
@@ -190,29 +216,37 @@ def _offered_subprotocols(websocket: WebSocket) -> list[str]:
     return [p.strip() for p in header.split(",") if p.strip()]
 
 
-def _ws_token_from_subprotocols(websocket: WebSocket) -> str | None:
-    """Return a verified access JWT offered via ``Sec-WebSocket-Protocol``.
+def _ws_user_id_from_subprotocols(websocket: WebSocket) -> int | None:
+    """Return the user id from a verified access JWT offered via ``Sec-WebSocket-Protocol``.
 
     Browser WebSocket clients cannot set arbitrary headers, so the JWT is
     offered as a subprotocol next to the ``bearer`` marker —
     ``new WebSocket(url, ["bearer", token])``. This keeps credentials out of
     the request URL: query-string tokens end up in proxy access logs and
-    browser history (#1285).
+    browser history (#1285). The ``sub`` claim is returned so the handshake
+    can re-check the ``users`` row (#2674).
     """
     for offered in _offered_subprotocols(websocket)[:4]:
         if offered == WS_AUTH_SUBPROTOCOL:
             continue
-        if verify_token(offered):
-            return offered
+        payload = verify_token(offered)
+        if payload:
+            try:
+                return int(payload.get("sub", 0)) or None
+            except (TypeError, ValueError):
+                return None
     return None
 
 
 @router.websocket("/ws")
-async def websocket_endpoint(websocket: WebSocket) -> None:
+async def websocket_endpoint(websocket: WebSocket, db: Session = Depends(get_db)) -> None:
     """Main WebSocket endpoint for real-time updates.
 
     Validates the JWT via the ``Sec-WebSocket-Protocol`` handshake header —
-    ``?token=`` query credentials are not accepted (#1285).
+    ``?token=`` query credentials are not accepted (#1285) — and re-checks
+    the resolved account's ``users`` row, so a deactivated or deleted account
+    loses the realtime channel at the next handshake instead of at token
+    expiry (#2674).
     In development without AUTH_PASSWORD, auth is bypassed for loopback
     clients only (#1282).
     """
@@ -226,14 +260,33 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
         return
 
     if auth_configured or not _is_loopback(_connection_host(websocket)):
-        if not _ws_token_from_subprotocols(websocket):
+        user_id = _ws_user_id_from_subprotocols(websocket)
+        if user_id is None:
             await websocket.close(code=4001, reason="Missing or invalid authentication token")
             return
+    else:
+        # Dev loopback bypass — the connection belongs to the bootstrap
+        # owner, matching get_current_user's dev return of 1 (#2591).
+        user_id = 1
+
+    # The JWT signature says nothing about admin actions: enforce the users
+    # row exactly like get_current_user (#2587). Both rejection paths reuse
+    # the existing 4001 auth close so clients run their normal
+    # refresh-and-reconnect flow; the reason string keeps the distinction
+    # between a deleted account and a deactivated one (#2674).
+    try:
+        _enforce_active_user(db, user_id)
+    except ForbiddenError:
+        await websocket.close(code=4001, reason="Account disabled")
+        return
+    except AuthenticationError:
+        await websocket.close(code=4001, reason="Missing or invalid authentication token")
+        return
 
     # Answer with the ``bearer`` marker when the client offered it, so the
     # browser's subprotocol negotiation completes cleanly.
     subprotocol = WS_AUTH_SUBPROTOCOL if WS_AUTH_SUBPROTOCOL in _offered_subprotocols(websocket) else None
-    await manager.connect(websocket, subprotocol=subprotocol)
+    await manager.connect(websocket, subprotocol=subprotocol, user_id=user_id)
     loop = asyncio.get_running_loop()
     last_rx = loop.time()
     try:
@@ -278,52 +331,56 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
             await websocket.close(code=1001)
 
 
-async def notify_note_created(note_id: int, title: str) -> None:
-    """Broadcast note creation to all clients."""
+async def notify_note_created(note_id: int, title: str, user_id: int = 1) -> None:
+    """Broadcast note creation to the note owner's clients (#2591)."""
     await manager.broadcast(
         {
             "type": "note_created",
             "note_id": note_id,
             "title": title,
-        }
+        },
+        user_id=user_id,
     )
 
 
-async def notify_note_updated(note_id: int, title: str) -> None:
-    """Broadcast note update to all clients."""
+async def notify_note_updated(note_id: int, title: str, user_id: int = 1) -> None:
+    """Broadcast note update to the note owner's clients (#2591)."""
     await manager.broadcast(
         {
             "type": "note_updated",
             "note_id": note_id,
             "title": title,
-        }
+        },
+        user_id=user_id,
     )
 
 
-async def notify_xp_gained(xp: int, total_xp: int, level: int | None = None) -> None:
-    """Broadcast XP gain to all clients."""
+async def notify_xp_gained(xp: int, total_xp: int, level: int | None = None, user_id: int = 1) -> None:
+    """Broadcast XP gain to the owner's clients (#2593)."""
     await manager.broadcast(
         {
             "type": "xp_gained",
             "xp": xp,
             "total_xp": total_xp,
             "level": level,
-        }
+        },
+        user_id=user_id,
     )
 
 
-async def notify_streak_updated(streak: int) -> None:
-    """Broadcast streak update to all clients."""
+async def notify_streak_updated(streak: int, user_id: int = 1) -> None:
+    """Broadcast streak update to the owner's clients (#2593)."""
     await manager.broadcast(
         {
             "type": "streak_updated",
             "streak": streak,
-        }
+        },
+        user_id=user_id,
     )
 
 
-async def notify_vault_synced(note_id: int, title: str, source_path: str | None = None) -> None:
-    """Broadcast a vault-synced note to all clients (#73).
+async def notify_vault_synced(note_id: int, title: str, source_path: str | None = None, user_id: int = 1) -> None:
+    """Broadcast a vault-synced note to the note owner's clients (#73, #2591).
 
     Sent when a note is created or updated from the vault so the
     frontend can distinguish vault syncs from manual edits.
@@ -334,58 +391,68 @@ async def notify_vault_synced(note_id: int, title: str, source_path: str | None 
             "note_id": note_id,
             "title": title,
             "source_path": source_path,
-        }
+        },
+        user_id=user_id,
     )
 
 
-async def notify_vault_sync_started() -> None:
-    """Broadcast that a vault sync cycle has started (#73)."""
-    await manager.broadcast({"type": "vault_sync_started"})
+async def notify_vault_sync_started(user_id: int = 1) -> None:
+    """Broadcast that a vault sync cycle has started (#73).
+
+    Scoped to the vault owner's connections like every other notes-domain
+    event — sync activity must not leak across tenants (#2591).
+    """
+    await manager.broadcast({"type": "vault_sync_started"}, user_id=user_id)
 
 
-async def notify_vault_sync_complete(total_synced: int = 0) -> None:
-    """Broadcast that a vault sync cycle has completed (#73)."""
+async def notify_vault_sync_complete(total_synced: int = 0, user_id: int = 1) -> None:
+    """Broadcast that a vault sync cycle has completed (#73).
+
+    ``total_synced`` is a per-owner count — fanning it out unscoped would
+    leak the owner's sync activity to other tenants (#2591).
+    """
     await manager.broadcast(
         {
             "type": "vault_sync_complete",
             "total_synced": total_synced,
-        }
+        },
+        user_id=user_id,
     )
 
 
-def broadcast_note_created(note_id: int, title: str) -> None:
+def broadcast_note_created(note_id: int, title: str, user_id: int = 1) -> None:
     """Synchronous trigger to broadcast note creation."""
-    _schedule_broadcast(notify_note_created(note_id, title))
+    _schedule_broadcast(notify_note_created(note_id, title, user_id))
 
 
-def broadcast_note_updated(note_id: int, title: str) -> None:
+def broadcast_note_updated(note_id: int, title: str, user_id: int = 1) -> None:
     """Synchronous trigger to broadcast note update."""
-    _schedule_broadcast(notify_note_updated(note_id, title))
+    _schedule_broadcast(notify_note_updated(note_id, title, user_id))
 
 
-def broadcast_xp_gained(xp: int, total_xp: int, level: int | None = None) -> None:
+def broadcast_xp_gained(xp: int, total_xp: int, level: int | None = None, user_id: int = 1) -> None:
     """Synchronous trigger to broadcast XP gain."""
-    _schedule_broadcast(notify_xp_gained(xp, total_xp, level))
+    _schedule_broadcast(notify_xp_gained(xp, total_xp, level, user_id))
 
 
-def broadcast_streak_updated(streak: int) -> None:
+def broadcast_streak_updated(streak: int, user_id: int = 1) -> None:
     """Synchronous trigger to broadcast streak update."""
-    _schedule_broadcast(notify_streak_updated(streak))
+    _schedule_broadcast(notify_streak_updated(streak, user_id))
 
 
-def broadcast_vault_synced(note_id: int, title: str, source_path: str | None = None) -> None:
+def broadcast_vault_synced(note_id: int, title: str, source_path: str | None = None, user_id: int = 1) -> None:
     """Synchronous trigger to broadcast a vault-synced note (#73)."""
-    _schedule_broadcast(notify_vault_synced(note_id, title, source_path))
+    _schedule_broadcast(notify_vault_synced(note_id, title, source_path, user_id))
 
 
-def broadcast_vault_sync_started() -> None:
+def broadcast_vault_sync_started(user_id: int = 1) -> None:
     """Synchronous trigger to broadcast vault sync start (#73)."""
-    _schedule_broadcast(notify_vault_sync_started())
+    _schedule_broadcast(notify_vault_sync_started(user_id))
 
 
-def broadcast_vault_sync_complete(total_synced: int = 0) -> None:
+def broadcast_vault_sync_complete(total_synced: int = 0, user_id: int = 1) -> None:
     """Synchronous trigger to broadcast vault sync completion (#73)."""
-    _schedule_broadcast(notify_vault_sync_complete(total_synced))
+    _schedule_broadcast(notify_vault_sync_complete(total_synced, user_id))
 
 
 async def notify_vault_git_status(payload: dict) -> None:

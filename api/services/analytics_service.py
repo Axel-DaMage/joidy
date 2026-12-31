@@ -51,24 +51,26 @@ def get_overview(db: Session, user_id: int, days: int = 180) -> dict:
     # The daily series covers ``days`` calendar days ending today.
     window_start = today - timedelta(days=days - 1)
 
-    stats = db.query(UserStats).filter(UserStats.id == 1).first()
-    daily_activity, xp_map = _daily_activity(db, days, now, since)
-    prev = _prev_window(db, since, days)
+    stats = db.query(UserStats).filter(UserStats.user_id == user_id).first()
+    daily_activity, xp_map = _daily_activity(db, days, now, since, user_id)
+    prev = _prev_window(db, since, days, user_id)
 
     return {
         "days": days,
         "daily_activity": daily_activity,
-        "xp_by_type": _xp_by_type(db, since),
-        "seasonality": _seasonality(db, since),
+        "xp_by_type": _xp_by_type(db, since, user_id),
+        "seasonality": _seasonality(db, since, user_id),
         "mood_activity": _mood_activity(db, user_id, window_start, xp_map),
-        "goals": _goals(db),
-        "streaks": _streaks(db, stats),
-        "github": _github(db, today),
+        "goals": _goals(db, user_id),
+        "streaks": _streaks(db, stats, user_id),
+        "github": _github(db, today, user_id),
         "summary": _summary(daily_activity, stats, days, prev),
     }
 
 
-def _daily_activity(db: Session, days: int, now: datetime, since: datetime) -> tuple[list[dict], dict[str, int]]:
+def _daily_activity(
+    db: Session, days: int, now: datetime, since: datetime, user_id: int = 1
+) -> tuple[list[dict], dict[str, int]]:
     """One row per day (oldest → newest), zero-filled for inactive days.
 
     Returns the row list plus a {ISO date: xp} map reused by mood_activity.
@@ -86,13 +88,13 @@ def _daily_activity(db: Session, days: int, now: datetime, since: datetime) -> t
                 0,
             ).label("pomodoros"),
         )
-        .filter(XPEvent.created_at >= since)
+        .filter(XPEvent.user_id == user_id, XPEvent.created_at >= since)
         .group_by(func.date(XPEvent.created_at))
         .all()
     )
     notes_rows = (
         db.query(func.date(Note.created_at).label("d"), func.count(Note.id).label("c"))
-        .filter(Note.created_at >= since)
+        .filter(Note.user_id == user_id, Note.created_at >= since)
         .group_by(func.date(Note.created_at))
         .all()
     )
@@ -118,7 +120,7 @@ def _daily_activity(db: Session, days: int, now: datetime, since: datetime) -> t
     return daily, xp_map
 
 
-def _xp_by_type(db: Session, since: datetime) -> list[dict]:
+def _xp_by_type(db: Session, since: datetime, user_id: int = 1) -> list[dict]:
     """XP totals per event type over the window, sorted by xp descending."""
     rows = (
         db.query(
@@ -126,7 +128,7 @@ def _xp_by_type(db: Session, since: datetime) -> list[dict]:
             func.coalesce(func.sum(XPEvent.xp), 0).label("xp"),
             func.count(XPEvent.id).label("c"),
         )
-        .filter(XPEvent.created_at >= since)
+        .filter(XPEvent.user_id == user_id, XPEvent.created_at >= since)
         .group_by(XPEvent.event_type)
         .all()
     )
@@ -134,7 +136,7 @@ def _xp_by_type(db: Session, since: datetime) -> list[dict]:
     return sorted(entries, key=lambda e: e["xp"], reverse=True)
 
 
-def _seasonality(db: Session, since: datetime) -> dict:
+def _seasonality(db: Session, since: datetime, user_id: int = 1) -> dict:
     """Weekday × hour density of XP events over the window.
 
     ``extract('dow', ...)`` is Sunday=0 on both PostgreSQL and SQLite (via
@@ -152,7 +154,7 @@ def _seasonality(db: Session, since: datetime) -> dict:
             func.count(XPEvent.id).label("c"),
             func.coalesce(func.sum(case((XPEvent.xp > 0, XPEvent.xp), else_=0)), 0).label("xp"),
         )
-        .filter(XPEvent.created_at >= since)
+        .filter(XPEvent.user_id == user_id, XPEvent.created_at >= since)
         .group_by(dow_col, hour_col)
         .all()
     )
@@ -207,14 +209,15 @@ def _pearson(xs: list[float], ys: list[float]) -> float | None:
     return round(min(1.0, max(-1.0, cov / denom)), 2)
 
 
-def _goals(db: Session) -> dict:
+def _goals(db: Session, user_id: int) -> dict:
     """Goal counts by state, per-temporality aggregates, and lifecycle funnel.
 
     Aggregated in SQL (``GROUP BY`` state / temporality) instead of scanning
     every goal row in Python (#1523). Averages are rounded in Python to keep
     half-even rounding identical across PostgreSQL/SQLite backends.
+    Scoped to ``user_id`` (#2592).
     """
-    state_rows = db.query(Goal.state, func.count(Goal.id)).group_by(Goal.state).all()
+    state_rows = db.query(Goal.state, func.count(Goal.id)).filter(Goal.user_id == user_id).group_by(Goal.state).all()
 
     by_state: dict[str, int] = {}
     funnel = {"created": 0, "activated": 0, "completed": 0, "abandoned": 0}
@@ -243,6 +246,7 @@ def _goals(db: Session) -> dict:
                 "avg_progress"
             ),
         )
+        .filter(Goal.user_id == user_id)
         .group_by(Goal.temporality)
         .all()
     )
@@ -282,16 +286,20 @@ def _goals(db: Session) -> dict:
     }
 
 
-def _streaks(db: Session, stats: UserStats | None) -> dict:
-    """Global XP streak (UserStats singleton) + personal-streak check-in stats.
+def _streaks(db: Session, stats: UserStats | None, user_id: int = 1) -> dict:
+    """Owner's XP streak (per-user UserStats row) + personal-streak check-in stats.
 
     ``checkin_rate_30d`` mirrors ``/personal-streaks/stats``: for each active
     streak, ``30 // frequency_days`` possible check-ins vs. actual check-ins in
     the last 30 days.
     """
-    freq_rows = db.query(PersonalStreak.frequency_days).filter(PersonalStreak.is_archived.is_(False)).all()
+    freq_rows = (
+        db.query(PersonalStreak.frequency_days)
+        .filter(PersonalStreak.user_id == user_id, PersonalStreak.is_archived.is_(False))
+        .all()
+    )
     active_freqs = [row[0] or 1 for row in freq_rows]
-    total_checkins = db.query(func.count(StreakCheckIn.id)).scalar() or 0
+    total_checkins = db.query(func.count(StreakCheckIn.id)).filter(StreakCheckIn.user_id == user_id).scalar() or 0
 
     # Local midnight is deliberate (#1818 audit): analytics windows are statistical lookbacks.
     thirty_ago = get_local_today() - timedelta(days=CHECKIN_RATE_WINDOW_DAYS)
@@ -300,6 +308,7 @@ def _streaks(db: Session, stats: UserStats | None) -> dict:
         db.query(func.count(StreakCheckIn.id))
         .join(PersonalStreak, StreakCheckIn.streak_id == PersonalStreak.id)
         .filter(
+            PersonalStreak.user_id == user_id,
             PersonalStreak.is_archived.is_(False),
             StreakCheckIn.check_date.op(">=")(thirty_ago),
         )
@@ -317,14 +326,20 @@ def _streaks(db: Session, stats: UserStats | None) -> dict:
     }
 
 
-def _github(db: Session, today: date) -> dict:
+def _github(db: Session, today: date, user_id: int = 1) -> dict:
     """Last 12 ISO weeks of GitHub webhook activity, Monday-bucketed.
 
     ``available`` is true when any repo is ACTIVE or any event has been
-    received; when unavailable the weekly list is empty.
+    received; when unavailable the weekly list is empty. Scoped to the
+    requesting user (#2594).
     """
-    has_repo = db.query(GitHubRepo.id).filter(GitHubRepo.status == GitHubRepoStatus.ACTIVE).first() is not None
-    has_events = db.query(GitHubEvent.id).first() is not None
+    has_repo = (
+        db.query(GitHubRepo.id)
+        .filter(GitHubRepo.status == GitHubRepoStatus.ACTIVE, GitHubRepo.user_id == user_id)
+        .first()
+        is not None
+    )
+    has_events = db.query(GitHubEvent.id).filter(GitHubEvent.user_id == user_id).first() is not None
     if not (has_repo or has_events):
         return {"available": False, "weekly": []}
 
@@ -338,7 +353,7 @@ def _github(db: Session, today: date) -> dict:
             GitHubEvent.event_type.label("event_type"),
             func.count(GitHubEvent.id).label("c"),
         )
-        .filter(GitHubEvent.created_at >= window_start)
+        .filter(GitHubEvent.created_at >= window_start, GitHubEvent.user_id == user_id)
         .group_by(func.date(GitHubEvent.created_at), GitHubEvent.event_type)
         .all()
     )
@@ -369,12 +384,12 @@ def _github(db: Session, today: date) -> dict:
     return {"available": True, "weekly": weekly}
 
 
-def webhook_github_activity(db: Session) -> dict:
+def webhook_github_activity(db: Session, user_id: int = 1) -> dict:
     """Webhook-recorded GitHub activity (fallback when the API is unavailable)."""
-    return {**_github(db, datetime.now(UTC).date()), "source": "webhook"}
+    return {**_github(db, datetime.now(UTC).date(), user_id), "source": "webhook"}
 
 
-def _prev_window(db: Session, since: datetime, days: int) -> dict:
+def _prev_window(db: Session, since: datetime, days: int, user_id: int = 1) -> dict:
     """Totals for the window of the same length immediately before ``since``.
 
     Powers plain-language period-over-period insights in the dashboard
@@ -383,7 +398,7 @@ def _prev_window(db: Session, since: datetime, days: int) -> dict:
     prev_start = since - timedelta(days=days)
     rows = (
         db.query(func.date(XPEvent.created_at).label("d"), func.sum(XPEvent.xp).label("xp"))
-        .filter(XPEvent.created_at >= prev_start, XPEvent.created_at < since)
+        .filter(XPEvent.user_id == user_id, XPEvent.created_at >= prev_start, XPEvent.created_at < since)
         .group_by(func.date(XPEvent.created_at))
         .all()
     )

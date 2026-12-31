@@ -149,11 +149,11 @@ class TestStreakRecordInsert:
         calls = {"n": 0}
         real_get_today = StreakRecordRepository.get_today
 
-        def stale_get_today(self):
+        def stale_get_today(self, user_id: int = 1):
             calls["n"] += 1
             if calls["n"] == 1:
                 return None  # the peer's row was not visible yet
-            return real_get_today(self)
+            return real_get_today(self, user_id)
 
         monkeypatch.setattr(StreakRecordRepository, "get_today", stale_get_today)
 

@@ -7,7 +7,7 @@ from datetime import datetime
 from enum import StrEnum
 
 from database import Base
-from sqlalchemy import Boolean, DateTime, Enum, Integer, String, false, func
+from sqlalchemy import Boolean, DateTime, Enum, Integer, String, false, func, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 
@@ -39,7 +39,9 @@ class User(Base):
     ``AUTH_PASSWORD``; an empty value preserves the historical no-password
     dev mode (login accepts any password). ``must_set_password`` marks
     admin-created accounts that still need to choose their own password on
-    first entry (#2587).
+    first entry (#2587). ``is_active`` is the admin-controlled kill switch:
+    deactivated accounts are rejected by the ``require_user`` dependency
+    (#2587).
 
     Timestamps are naive UTC, matching the ``DateTime`` columns used across
     the rest of the schema.
@@ -61,5 +63,6 @@ class User(Base):
         nullable=False,
     )
     must_set_password: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true(), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())

@@ -185,6 +185,29 @@ updates:
         update-types:
           - "minor"
           - "patch"
+  # yjs — digest-pinned node:22-alpine (#2316); refreshes the digest monthly.
+  - package-ecosystem: docker
+    directory: /yjs
+    schedule:
+      interval: monthly
+      day: friday
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+    ignore:
+      # Node runtime bumps (22 -> 24+) are deliberate, coordinated
+      # decisions across CI and Docker — same policy as /frontend (#2036).
+      - dependency-name: "node"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+    groups:
+      docker-images:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
 
   # GitHub Actions
   - package-ecosystem: github-actions

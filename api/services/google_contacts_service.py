@@ -84,19 +84,19 @@ def _granted_scopes(row: GoogleToken | None) -> set[str] | None:
     return set(row.scope.split())
 
 
-def contacts_capabilities(db: Session) -> tuple[bool | None, bool | None]:
+def contacts_capabilities(db: Session, user_id: int = 1) -> tuple[bool | None, bool | None]:
     """(can_read, can_write) for contacts; None entries mean 'unknown'."""
-    scopes = _granted_scopes(get_stored_token(db))
+    scopes = _granted_scopes(get_stored_token(db, user_id))
     if scopes is None:
         return None, None
     return bool(scopes & _CONTACTS_READ_SCOPES), bool(scopes & _CONTACTS_WRITE_SCOPES)
 
 
-def require_write_scope(db: Session) -> None:
+def require_write_scope(db: Session, user_id: int = 1) -> None:
     """Raise ContactsReconsentRequired when the stored grant provably lacks
     the contacts write scope. Unknown scopes are left to Google's 403 mapping.
     """
-    _, can_write = contacts_capabilities(db)
+    _, can_write = contacts_capabilities(db, user_id)
     if can_write is False:
         raise ContactsReconsentRequired(
             "El token de Google no tiene permiso de escritura en Contacts. "

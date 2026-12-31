@@ -14,6 +14,13 @@ on:
         required: false
         default: '1'
 
+concurrency:
+  # Release-scoped group shared with release.yml / aur-publish.yml (#2327):
+  # publishes serialize so overlapping dispatches can't race the same
+  # tag/registry push — and an in-flight publish is never killed.
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 # Fail closed: every job must declare its own permissions explicitly.
 permissions: {}
 

@@ -113,11 +113,11 @@ reverse-proxy/TLS or split-host collab deployments.
 ```
 main.py → routers/*.py → services/*.py → models/*.py
 ```
-- **routers/**: 35 HTTP routers (`notes.py`, `collaboration.py`, `goals.py`, `personal_streaks.py`, `system.py`, `ai.py`, `tags.py`, `config.py`, `sync.py`, `websocket.py`, `agent_docs.py`, `diagnostics.py`, `internal_tools.py`, etc.) plus 7 more under `routers/integrations/`, Pydantic validation only
-- **services/**: 59 business logic + DB service modules (`goal_service.py`, `note_service.py`, `gamification_engine.py`, `personal_streak_service.py`, `sync_service.py`, `response_cache.py`, `joidy_vault_writer.py`, `vault_doctor.py`, `vault_provision.py`, `notion_import.py`, `template_service.py`, `integration_health_service.py`, `event_retention.py`, `diagnostics_service.py`, `agent_tools.py`, etc.)
+- **routers/**: 37 HTTP routers (`notes.py`, `collaboration.py`, `goals.py`, `personal_streaks.py`, `system.py`, `ai.py`, `tags.py`, `config.py`, `sync.py`, `websocket.py`, `agent_docs.py`, `diagnostics.py`, `internal_tools.py`, `users.py`, `sessions.py`, etc.) plus 7 more under `routers/integrations/`, Pydantic validation only
+- **services/**: 60 business logic + DB service modules (`goal_service.py`, `note_service.py`, `gamification_engine.py`, `personal_streak_service.py`, `sync_service.py`, `response_cache.py`, `joidy_vault_writer.py`, `vault_doctor.py`, `vault_provision.py`, `notion_import.py`, `template_service.py`, `integration_health_service.py`, `event_retention.py`, `diagnostics_service.py`, `agent_tools.py`, `kv_settings.py`, etc.)
 - **models/**: SQLAlchemy ORM models registered in `models/__init__.py`
-- **alembic/versions/**: 53 migration files (`make migrate`)
-- **tests/**: 151 test files (`api/tests/`, pytest with unittest-compatible fixtures)
+- **alembic/versions/**: 58 migration files (`make migrate`)
+- **tests/**: 158 test files (`api/tests/`, pytest with unittest-compatible fixtures)
 
 Internal comms:
 - API → AI: `http://ai-service:8002`

@@ -81,7 +81,7 @@ Todas las variables definidas en `.env.example` (activas y opcionales comentadas
 | `POSTGRES_PASSWORD` | Sí | *(vacío)* | Contraseña de PostgreSQL. Genera un valor fuerte (`openssl rand -hex 24`). Solo se aplica en la inicialización del volumen (`initdb`); cambiarla después exige actualizar el usuario en PostgreSQL. |
 | `POSTGRES_DB` | Sí | `joidy` | Nombre de la base de datos compartida por los servicios que tienen `DATABASE_URL` (`api`, `ai-service`). El `worker` no toca Postgres: se comunica con el API por HTTP (#1542). |
 | `DATABASE_URL` | No | *(derivado de `POSTGRES_*`)* | URL SQLAlchemy completa (p. ej. `postgresql+psycopg2://joidy:CHANGE_ME@your-db-host:5432/joidy`). **No la definas** en una instalación estándar con Docker Compose; úsala solo para apuntar a un PostgreSQL externo. |
-| `APP_ENV` | No | `development` | Entorno de ejecución (`development` o `production`). En `production` exige `AUTH_PASSWORD` e `INTERNAL_SECRET` configurados, y deshabilita el fallback permisivo de CORS. |
+| `APP_ENV` | No | `development` | Entorno de ejecución (`development`, `production`, `test` o `desktop`). En `production` exige `AUTH_PASSWORD` e `INTERNAL_SECRET` configurados, y deshabilita el fallback permisivo de CORS. `desktop` (#2315) es el entorno de los sidecars empaquetados por la app Tauri: postura endurecida como `production` (sin CORS `*`, sin `/docs` ni `/debug`, auth interna fail-closed) pero conserva el bypass de auth de usuario por loopback — el bundle es monousuario y no define `AUTH_PASSWORD`. |
 
 **Ejemplos de `JOIDY_VAULT_PATH`:**
 

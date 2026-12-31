@@ -3,7 +3,7 @@ from datetime import date, datetime
 from typing import Any
 
 from database import Base
-from sqlalchemy import Date, DateTime, Index, Integer, String, Text, event, func, text
+from sqlalchemy import Date, DateTime, Index, Integer, String, Text, UniqueConstraint, event, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 
@@ -11,6 +11,10 @@ class XPEvent(Base):
     __tablename__ = "xp_events"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    # Owner of the award (#2593): pre-multi-user rows backfill to the
+    # bootstrap admin (user_id=1) via server_default — same convention as
+    # the notes domain (#2591).
+    user_id: Mapped[int] = mapped_column(Integer, nullable=False, default=1, index=True)
     event_type: Mapped[str] = mapped_column(String(100), nullable=False)
     xp: Mapped[int] = mapped_column(Integer, nullable=False)
     # Text, not String(500) (#2141): callers stuff arbitrary metadata in here
@@ -30,8 +34,11 @@ class XPEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), index=True)
 
     __table_args__ = (
+        # Idempotency keys are per-user (#2593): two accounts may consume
+        # the same dedup_key (e.g. the same ritual day) independently.
         Index(
             "uq_xp_events_type_dedup",
+            "user_id",
             "event_type",
             "dedup_key",
             unique=True,
@@ -68,15 +75,23 @@ class StreakRecord(Base):
     __tablename__ = "streak_records"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    activity_date: Mapped[date] = mapped_column(Date, unique=True, nullable=False)
+    user_id: Mapped[int] = mapped_column(Integer, nullable=False, default=1, index=True)
+    # One activity row per user per day (#2593) — was globally unique.
+    activity_date: Mapped[date] = mapped_column(Date, nullable=False)
     xp_earned: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+    __table_args__ = (UniqueConstraint("user_id", "activity_date", name="uq_streak_records_user_date"),)
 
 
 class UserStats(Base):
     __tablename__ = "user_stats"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    # One row per user (#2593) — was the id=1 singleton. ``user_id`` is the
+    # unique owner key; ``id`` stays an ordinary autoincrement PK so rows
+    # for later users never collide with the legacy id=1 row.
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(Integer, nullable=False, default=1, index=True)
     total_xp: Mapped[int] = mapped_column(Integer, default=0)
     current_streak: Mapped[int] = mapped_column(Integer, default=0)
     longest_streak: Mapped[int] = mapped_column(Integer, default=0)
@@ -95,3 +110,5 @@ class UserStats(Base):
     streak_freezes_used: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     last_activity_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (UniqueConstraint("user_id", name="uq_user_stats_user_id"),)
