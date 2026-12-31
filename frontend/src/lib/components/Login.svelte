@@ -41,9 +41,9 @@
       let role = String(res.role ?? claims?.role ?? '');
       let mustSetPassword = res.must_set_password ?? false;
 
-      // The profile API (#2587) enriches the identity — display name, email,
-      // avatar — and reports the authoritative must_set_password flag. Still
-      // in flight on some backends: a failure here is non-fatal.
+      // The profile API (#2587) reports the authoritative username, role and
+      // must_set_password flag. Still in flight on some backends: a failure
+      // here is non-fatal.
       let profile: UserProfileDto | null = null;
       try {
         profile = await api.users.me({ silent: true });
@@ -58,9 +58,6 @@
       session.login({
         id: userId,
         username: profile?.username ?? verifiedUsername,
-        displayName: profile?.display_name ?? undefined,
-        email: profile?.email ?? undefined,
-        avatar: profile?.avatar ?? undefined,
         role: role || undefined,
         mustSetPassword,
         token: res.access_token,

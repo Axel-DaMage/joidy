@@ -227,8 +227,12 @@ describe('multi-user endpoints (#2589)', () => {
     expect(me.username).toBe('alice');
 
     fetchMock.mockResolvedValue(resStub({ id: 1 }));
-    await api.users.updateMe({ display_name: 'Alice' });
+    await api.users.updateMe({ username: 'alice2' });
     expect(fetchMock.mock.calls[1][1].method).toBe('PATCH');
+    // ProfileUpdateRequest accepts `username` only — nothing else may ship.
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body as string)).toEqual({
+      username: 'alice2',
+    });
 
     fetchMock.mockResolvedValue(resStub({ status: 'ok' }));
     await api.users.changeMyPassword({ current_password: 'old', new_password: 'new' });

@@ -40,26 +40,24 @@
   }
 
   // ── Profile (#2587 — GET/PATCH /users/me) ─────────────────────────────────
-  let displayName = $state($session?.displayName ?? '');
-  let email = $state($session?.email ?? '');
-  let avatar = $state($session?.avatar ?? '');
+  // ProfileUpdateRequest accepts `username` only — the users table has no
+  // display-name/email/avatar columns, so this form edits the login name.
+  let profileUsername = $state($session?.username ?? '');
   let profileSaving = $state(false);
   // The users API is in flight — when it 404s the blocks hide behind a hint
   // instead of dead-ending the whole settings section.
   let profileApiDown = $state(false);
+  const profileDirty = $derived(
+    profileUsername.trim().length > 0 && profileUsername.trim() !== ($session?.username ?? '')
+  );
 
   async function loadProfile() {
     try {
       // silent: a 404 just means the users API hasn't landed yet (#2587).
       const me = await api.users.me({ silent: true });
-      displayName = me.display_name ?? '';
-      email = me.email ?? '';
-      avatar = me.avatar ?? '';
+      profileUsername = me.username;
       session.updateProfile({
         username: me.username,
-        displayName: me.display_name ?? undefined,
-        email: me.email ?? undefined,
-        avatar: me.avatar ?? undefined,
         role: me.role,
         mustSetPassword: me.must_set_password ?? false,
       });
@@ -74,20 +72,11 @@
   }
 
   async function saveProfile() {
-    if (profileSaving) return;
+    if (profileSaving || !profileDirty) return;
     profileSaving = true;
     try {
-      const me = await api.users.updateMe({
-        display_name: displayName.trim() || null,
-        email: email.trim() || null,
-        avatar: avatar.trim() || null,
-      });
-      session.updateProfile({
-        username: me.username,
-        displayName: me.display_name ?? undefined,
-        email: me.email ?? undefined,
-        avatar: me.avatar ?? undefined,
-      });
+      const me = await api.users.updateMe({ username: profileUsername.trim() });
+      session.updateProfile({ username: me.username });
       showNotification($t('settings.session.profileSaved'), 'success');
     } catch {
       /* api already toasted the server detail */
@@ -135,8 +124,8 @@
     familyId: string;
     firstSeen: string | null;
     lastActive: string | null;
+    expiresAt: string | null;
     isCurrent: boolean;
-    userAgent: string;
   }
 
   let sessionRows = $state<SessionRow[]>([]);
@@ -147,11 +136,10 @@
   function toRow(s: AuthSessionDto): SessionRow {
     return {
       familyId: s.family_id,
-      firstSeen: s.first_seen ?? null,
-      lastActive: s.last_active ?? null,
-      // `current` tolerated while the flag name settles on the API side.
-      isCurrent: s.is_current ?? s.current ?? false,
-      userAgent: s.user_agent ?? '',
+      firstSeen: s.first_seen_at ?? null,
+      lastActive: s.last_active_at ?? null,
+      expiresAt: s.expires_at ?? null,
+      isCurrent: s.current ?? false,
     };
   }
 
@@ -160,8 +148,7 @@
     try {
       // silent: a 404 just means the sessions API hasn't landed yet (#2588).
       const res = await api.auth.sessions({ silent: true });
-      const list = Array.isArray(res) ? res : (res?.sessions ?? []);
-      sessionRows = list.map(toRow);
+      sessionRows = (res?.sessions ?? []).map(toRow);
     } catch (e) {
       const status = (e as ApiRequestError)?.status;
       if (status === 404) {
@@ -199,12 +186,8 @@
   <!-- Identity + sign out -->
   <div class="row">
     <div class="row-label">
-      {#if $session?.avatar}
-        <img class="avatar" src={$session.avatar} alt="" />
-      {:else}
-        <AtSign size={13} />
-      {/if}
-      <span>{$session?.displayName || $session?.username || $t('settings.session.noUser')}</span>
+      <AtSign size={13} />
+      <span>{$session?.username || $t('settings.session.noUser')}</span>
       {#if roleLabel}
         <span class="role-chip"><UserRound size={11} /> {roleLabel}</span>
       {/if}
@@ -219,42 +202,22 @@
   {#if profileApiDown}
     <p class="hint api-down"><TriangleAlert size={12} /> {$t('settings.session.apiDown')}</p>
   {:else}
-    <!-- Profile -->
+    <!-- Profile — the backend only stores a username (#2587) -->
     <h3 class="sub-title">{$t('settings.session.profileTitle')}</h3>
     <div class="form-grid">
       <label class="field">
-        <span class="field-label">{$t('settings.session.displayName')}</span>
+        <span class="field-label">{$t('settings.session.username')}</span>
         <input
           class="field-input"
           type="text"
-          bind:value={displayName}
-          placeholder={$t('settings.session.displayNamePh')}
-          autocomplete="name"
-        />
-      </label>
-      <label class="field">
-        <span class="field-label">{$t('settings.session.email')}</span>
-        <input
-          class="field-input"
-          type="email"
-          bind:value={email}
-          placeholder={$t('settings.session.emailPh')}
-          autocomplete="email"
-        />
-      </label>
-      <label class="field">
-        <span class="field-label">{$t('settings.session.avatar')}</span>
-        <input
-          class="field-input"
-          type="url"
-          bind:value={avatar}
-          placeholder={$t('settings.session.avatarPh')}
-          autocomplete="off"
+          bind:value={profileUsername}
+          placeholder={$t('settings.session.usernamePh')}
+          autocomplete="username"
         />
       </label>
     </div>
     <div class="row actions">
-      <button class="power-btn primary" onclick={saveProfile} disabled={profileSaving}>
+      <button class="power-btn primary" onclick={saveProfile} disabled={profileSaving || !profileDirty}>
         {#if profileSaving}
           <LoaderCircle size={12} class="spin" />
         {:else}
@@ -339,7 +302,7 @@
           </div>
           <div class="session-meta">
             <span class="session-name">
-              {row.userAgent || $t('settings.session.unknownDevice')}
+              {$t('settings.session.sessionEntry')}
               {#if row.isCurrent}
                 <span class="current-badge"><CircleCheck size={11} /> {$t('settings.session.currentDevice')}</span>
               {/if}
@@ -350,6 +313,9 @@
               {/if}
               {#if row.firstSeen}
                 · {$t('settings.session.firstSeen')}: {formatRelativeDate(row.firstSeen)}
+              {/if}
+              {#if row.expiresAt}
+                · {$t('settings.session.expires')}: {formatRelativeDate(row.expiresAt)}
               {/if}
             </span>
           </div>
@@ -403,14 +369,6 @@
     font-size: 12px;
     color: var(--text-secondary);
     min-width: 0;
-  }
-
-  .avatar {
-    width: 20px;
-    height: 20px;
-    border-radius: 50%;
-    object-fit: cover;
-    flex-shrink: 0;
   }
 
   .role-chip {

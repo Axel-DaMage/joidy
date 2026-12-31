@@ -145,19 +145,19 @@ describe('updateProfile + role gating (#2589)', () => {
     clearUserDataMock.mockClear();
   });
 
-  it('persists role, mustSetPassword and displayName into the stored blob', () => {
+  it('persists role, mustSetPassword and username into the stored blob', () => {
     session.login(USER_SESSION);
-    session.updateProfile({ role: 'admin', mustSetPassword: true, displayName: 'Alice A.' });
+    session.updateProfile({ role: 'admin', mustSetPassword: true, username: 'alice.a' });
 
     const s = get(session);
     expect(s?.role).toBe('admin');
     expect(s?.mustSetPassword).toBe(true);
-    expect(s?.displayName).toBe('Alice A.');
+    expect(s?.username).toBe('alice.a');
 
     const stored = JSON.parse(localStorage.getItem('joidy_session') ?? '{}');
     expect(stored.role).toBe('admin');
     expect(stored.mustSetPassword).toBe(true);
-    expect(stored.displayName).toBe('Alice A.');
+    expect(stored.username).toBe('alice.a');
   });
 
   it('isAdmin reflects the session role', () => {

@@ -47,8 +47,7 @@
       id: u.id,
       username: u.username,
       role: u.role ?? 'viewer',
-      // `active` tolerated while the flag name settles on the API side.
-      isActive: u.is_active ?? u.active ?? true,
+      isActive: u.is_active ?? true,
       mustSetPassword: u.must_set_password ?? false,
       isSelf: u.id === Number($session?.id) || u.username === $session?.username,
     };
@@ -64,8 +63,7 @@
     try {
       // silent: a 404 just means the users API hasn't landed yet (#2587).
       const res = await api.users.list({ silent: true });
-      const list = Array.isArray(res) ? res : (res?.users ?? []);
-      users = list.map(toRow);
+      users = (res ?? []).map(toRow);
     } catch (e) {
       const status = (e as ApiRequestError)?.status;
       if (status === 404) {

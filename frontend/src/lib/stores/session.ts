@@ -7,9 +7,6 @@ export type UserRole = 'admin' | 'editor' | 'commenter' | 'viewer';
 export interface UserSession {
   id: string;
   username: string;
-  displayName?: string;
-  email?: string;
-  avatar?: string;
   /** Workspace role from the JWT `role` claim / GET /users/me (#2554, #2589). */
   role?: UserRole | string;
   /** Admin-created accounts must choose a password on first entry (#2587). */
@@ -97,12 +94,7 @@ function createSessionStore() {
       });
     },
     updateProfile(
-      data: Partial<
-        Pick<
-          UserSession,
-          'username' | 'displayName' | 'email' | 'avatar' | 'role' | 'mustSetPassword'
-        >
-      >
+      data: Partial<Pick<UserSession, 'username' | 'role' | 'mustSetPassword'>>
     ) {
       update((s) => {
         if (!s) return null;
