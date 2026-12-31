@@ -40,12 +40,18 @@ def _vector_literal(embedding: list[float]) -> str:
 
 
 def store_embedding(note_id: int, embedding: list[float]) -> None:
-    """Store or update embedding for a note."""
+    """Store or update embedding for a note.
+
+    ``user_id`` is read from the owning notes row, not taken from the
+    caller — the note is the source of truth for tenancy (#2591). A
+    nonexistent note_id resolves to NULL → NOT NULL violation, preserving
+    the old FK-violation failure mode that surfaces as a 500.
+    """
     with engine.connect() as conn:
         conn.execute(
             text("""
-            INSERT INTO note_embeddings (note_id, embedding)
-            VALUES (:note_id, :embedding)
+            INSERT INTO note_embeddings (note_id, embedding, user_id)
+            VALUES (:note_id, :embedding, (SELECT user_id FROM notes WHERE id = :note_id))
             ON CONFLICT (note_id) DO UPDATE SET embedding = EXCLUDED.embedding
             """),
             {"note_id": note_id, "embedding": _vector_literal(embedding)},
@@ -53,7 +59,7 @@ def store_embedding(note_id: int, embedding: list[float]) -> None:
         conn.commit()
 
 
-def find_similar_note_chunks(embedding: list[float], limit: int, snippet_chars: int) -> list[dict]:
+def find_similar_note_chunks(embedding: list[float], limit: int, snippet_chars: int, user_id: int = 1) -> list[dict]:
     """Return ``note_id``/``title``/``snippet`` for the closest embeddings — one query.
 
     The JOIN against ``notes`` fetches the display payload in the same
@@ -61,7 +67,8 @@ def find_similar_note_chunks(embedding: list[float], limit: int, snippet_chars: 
     ``left(content, :snippet_chars)`` truncates server-side so full note
     bodies never cross the wire. The distance is computed once in ORDER BY —
     the previous version also SELECTed it although no caller used it.
-    Embeddings pointing at deleted notes are excluded by the JOIN.
+    Embeddings pointing at deleted notes are excluded by the JOIN; rows are
+    scoped to the requesting owner (#2591).
     """
     with engine.connect() as conn:
         rows = conn.execute(
@@ -69,6 +76,7 @@ def find_similar_note_chunks(embedding: list[float], limit: int, snippet_chars: 
             SELECT n.id, n.title, left(n.content, :snippet_chars) AS snippet
             FROM note_embeddings ne
             JOIN notes n ON n.id = ne.note_id
+            WHERE n.user_id = :user_id
             ORDER BY ne.embedding <=> :embedding ASC
             LIMIT :limit
             """),
@@ -76,6 +84,7 @@ def find_similar_note_chunks(embedding: list[float], limit: int, snippet_chars: 
                 "embedding": _vector_literal(embedding),
                 "snippet_chars": snippet_chars,
                 "limit": limit,
+                "user_id": user_id,
             },
         ).fetchall()
         return [{"note_id": row[0], "title": row[1], "snippet": row[2] or ""} for row in rows]

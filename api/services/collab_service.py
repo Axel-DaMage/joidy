@@ -223,8 +223,8 @@ def serialize_share(share: NoteShare, *, public_url: str | None = None) -> dict[
     }
 
 
-def list_shares(db: Session, note_id: int) -> list[NoteShare] | None:
-    note = db.query(Note).filter(Note.id == note_id).first()
+def list_shares(db: Session, note_id: int, user_id: int = 1) -> list[NoteShare] | None:
+    note = db.query(Note).filter(Note.id == note_id, Note.user_id == user_id).first()
     if note is None:
         return None
     return db.query(NoteShare).filter(NoteShare.note_id == note_id).order_by(NoteShare.created_at.desc()).all()
@@ -237,8 +237,9 @@ def create_share(
     role: str = "viewer",
     label: str | None = None,
     expires_at: datetime | None = None,
+    user_id: int = 1,
 ) -> NoteShare | None:
-    note = db.query(Note).filter(Note.id == note_id).first()
+    note = db.query(Note).filter(Note.id == note_id, Note.user_id == user_id).first()
     if note is None:
         return None
     clean_role = role.lower().strip()
@@ -248,6 +249,7 @@ def create_share(
     token = secrets.token_urlsafe(32)[:48]
     share = NoteShare(
         note_id=note_id,
+        user_id=note.user_id,
         share_token=token,
         role=clean_role,
         label=clean_label,
@@ -268,8 +270,13 @@ def update_share(
     label: str | None = None,
     expires_at: datetime | None = None,
     clear_expires_at: bool = False,
+    user_id: int = 1,
 ) -> NoteShare | None:
-    share = db.query(NoteShare).filter(NoteShare.id == share_id, NoteShare.note_id == note_id).first()
+    share = (
+        db.query(NoteShare)
+        .filter(NoteShare.id == share_id, NoteShare.note_id == note_id, NoteShare.user_id == user_id)
+        .first()
+    )
     if share is None:
         return None
     if role is not None:
@@ -295,8 +302,12 @@ def update_share(
     return share
 
 
-def delete_share(db: Session, note_id: int, share_id: int) -> bool:
-    share = db.query(NoteShare).filter(NoteShare.id == share_id, NoteShare.note_id == note_id).first()
+def delete_share(db: Session, note_id: int, share_id: int, user_id: int = 1) -> bool:
+    share = (
+        db.query(NoteShare)
+        .filter(NoteShare.id == share_id, NoteShare.note_id == note_id, NoteShare.user_id == user_id)
+        .first()
+    )
     if share is None:
         return False
     db.delete(share)
@@ -350,10 +361,14 @@ def authorize_collab_connection(
     """Authorize a Yjs WebSocket connection for ``note_id``.
 
     Precedence:
-    1. Valid Joidy user JWT → ``owner`` role (full read/write). The signature
-       alone says nothing about admin actions, so the resolved ``sub`` is
-       re-checked against the users row like ``get_current_user`` — a
-       deactivated or deleted account is denied before token expiry (#2679).
+    1. Valid Joidy user JWT **of the note's owner** → ``owner`` role
+       (full read/write). A valid JWT from a *different* user grants no
+       owner access — tenancy boundary (#2591) — and falls through to the
+       share-token check so a shared-with-them link still works. The JWT
+       signature alone says nothing about admin actions either, so the
+       resolved ``sub`` is re-checked against the users row like
+       ``get_current_user`` — a deactivated or deleted account is denied
+       before token expiry (#2679).
     2. Valid, unexpired ``share_token`` for ``note_id`` → ``editor`` or ``viewer``.
     3. Development loopback bypass when ``AUTH_PASSWORD`` is unset → ``owner``.
     """
@@ -361,7 +376,8 @@ def authorize_collab_connection(
     if note is None:
         return {"allowed": False, "reason": "Note not found"}
 
-    # 1. Valid JWT token
+    # 1. Valid JWT token — owner role only when the token subject is the
+    # note's owner; a stranger's valid JWT must not unlock the room.
     if jwt_token:
         payload = verify_token(jwt_token)
         if payload:
@@ -375,20 +391,29 @@ def authorize_collab_connection(
                 user_pk = int(str(sub))
             except (TypeError, ValueError):
                 return {"allowed": False, "reason": "Missing or invalid authentication token"}
+            # A deactivated or deleted account is denied before any role
+            # check (#2679) — including before the share-token fallback
+            # below, so a killed account cannot keep collab access through a
+            # previously shared link either.
             denial = _collab_user_denial(db, user_pk)
             if denial is not None:
                 return denial
-            user_id = str(sub)
-            username = (display_name or "").strip() or str(payload.get("username", "user"))
-            return {
-                "allowed": True,
-                "role": "owner",
-                "user": {
-                    "id": user_id,
-                    "name": username,
-                    "color": deterministic_user_color(user_id),
-                },
-            }
+            # Owner role only when the token subject is the note's owner —
+            # tenancy boundary (#2591). A valid JWT from a different user
+            # falls through to the share-token check below so a link shared
+            # with them still works.
+            if user_pk == note.user_id:
+                user_id = str(sub)
+                username = (display_name or "").strip() or str(payload.get("username", "user"))
+                return {
+                    "allowed": True,
+                    "role": "owner",
+                    "user": {
+                        "id": user_id,
+                        "name": username,
+                        "color": deterministic_user_color(user_id),
+                    },
+                }
 
     # 2. Share token scoped to this note
     if share_token:
@@ -413,16 +438,23 @@ def authorize_collab_connection(
             }
         return {"allowed": False, "reason": "Invalid or expired share token"}
 
-    # 3. Dev-mode loopback bypass when AUTH_PASSWORD is not configured. Not
+    # 3. Dev-mode loopback bypass when AUTH_PASSWORD is not configured —
+    # owner access only for the bootstrap owner's notes (single-user dev). Not
     # offered under "desktop" (#2315): this path is only reached by the yjs
     # sidecar, which the bundled runtime does not ship — failing closed is
     # strictly better than a fallback nothing legitimate can use.
     auth_configured = bool(_effective_auth_password())
-    if not auth_configured and settings.app_env not in ("production", "desktop") and _is_loopback(peer_host):
+    if (
+        not auth_configured
+        and settings.app_env not in ("production", "desktop")
+        and _is_loopback(peer_host)
+        and note.user_id == 1
+    ):
         # The bypass resolves the same legacy user-1 row as get_current_user
-        # (#1282) and is subject to the same users-row check (#2679): a
-        # seeded, deactivated bootstrap account is still rejected while the
-        # empty-table legacy mode passes through.
+        # (#1282), is scoped to the bootstrap owner's notes (#2591), and is
+        # subject to the same users-row check (#2679): a seeded, deactivated
+        # bootstrap account is still rejected while the empty-table legacy
+        # mode passes through.
         denial = _collab_user_denial(db, 1)
         if denial is not None:
             return denial
@@ -523,7 +555,7 @@ def persist_crdt_state(
             "note_edited",
             {"note_id": note.id, "delta_chars": abs(len(full_content) - len(old_content))},
         )
-        sync_note_links(db, note.id, full_content)
+        sync_note_links(db, note.id, full_content, note.user_id)
         sync_goals_from_note(db, note.id, full_content)
         db.commit()
         db.refresh(note)
@@ -539,7 +571,7 @@ def persist_crdt_state(
     try:
         from routers.websocket import broadcast_note_updated
 
-        broadcast_note_updated(note.id, note.title)
+        broadcast_note_updated(note.id, note.title, user_id=note.user_id)
     except Exception as exc:
         logger.debug("Best-effort realtime broadcast failed for note %s: %s", note.id, exc)
 

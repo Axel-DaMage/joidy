@@ -238,14 +238,32 @@ class TestCollabAuthorizationAndPresence:
         assert c1.startswith("#")
 
     def test_authorize_with_jwt_returns_owner(self, db_session):
-        note = _make_note(db_session)
-        token = create_access_token(user_id=7, username="axel")
+        note = _make_note(db_session)  # owner: user_id=1
+        token = create_access_token(user_id=1, username="axel")
         auth = authorize_collab_connection(db_session, note.id, jwt_token=token)
         assert auth["allowed"] is True
         assert auth["role"] == "owner"
-        assert auth["user"]["id"] == "7"
+        assert auth["user"]["id"] == "1"
         assert auth["user"]["name"] == "axel"
-        assert auth["user"]["color"] == deterministic_user_color("7")
+        assert auth["user"]["color"] == deterministic_user_color("1")
+
+    def test_authorize_with_foreign_jwt_denied(self, db_session):
+        """A valid JWT whose subject is not the note's owner must not get
+        owner access to the collab room (#2591) — without a share token the
+        connection is rejected."""
+        note = _make_note(db_session)  # owner: user_id=1
+        token = create_access_token(user_id=7, username="mallory")
+        auth = authorize_collab_connection(db_session, note.id, jwt_token=token)
+        assert auth["allowed"] is False
+
+    def test_authorize_with_foreign_jwt_falls_through_to_share(self, db_session):
+        """A non-owner JWT can still join via a valid share token (#2591)."""
+        note = _make_note(db_session)
+        share = create_share(db_session, note.id, role="viewer", label="Guest")
+        token = create_access_token(user_id=7, username="mallory")
+        auth = authorize_collab_connection(db_session, note.id, jwt_token=token, share_token=share.share_token)
+        assert auth["allowed"] is True
+        assert auth["role"] == "viewer"
 
     # --- Deactivated / deleted account enforcement (#2679) --------------------
     #

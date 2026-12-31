@@ -4,6 +4,7 @@ from database import get_db
 from fastapi import APIRouter, Depends, HTTPException, Response
 from models.note import Note, NoteLink, NoteTag, Tag, TagCooccurrence
 from pydantic import BaseModel, Field, field_validator
+from services.auth_service import get_current_user
 from services.gamification_engine import process_event
 from services.response_cache import invalidate_cache_groups, register_cache_clearer, ttl_cache
 from services.sanitizer import MAX_TAG_LENGTH, sanitize_tag
@@ -27,10 +28,13 @@ class TagCreate(BaseModel):
 
 
 @ttl_cache(ignore_params={"db"})
-def _tags_with_note_counts(db: Session) -> Any:
+def _tags_with_note_counts(db: Session, user_id: int) -> Any:
+    # user_id joins the cache key via ttl_cache params — per-owner snapshots
+    # (#2591).
     return (
         db.query(Tag, func.count(NoteTag.tag_id).label("note_count"))
         .outerjoin(NoteTag, NoteTag.tag_id == Tag.id)
+        .filter(Tag.user_id == user_id)
         .group_by(Tag.id)
         .order_by(Tag.name)
         .all()
@@ -41,7 +45,7 @@ register_cache_clearer(_tags_with_note_counts.cache_clear, groups={"tags", "note
 
 
 @router.get("/")
-def list_tags(db: Session = Depends(get_db)) -> Any:
+def list_tags(db: Session = Depends(get_db), user_id: int = Depends(get_current_user)) -> Any:
     return [
         {
             "id": tag.id,
@@ -49,22 +53,22 @@ def list_tags(db: Session = Depends(get_db)) -> Any:
             "parent_id": tag.parent_id,
             "note_count": note_count,
         }
-        for tag, note_count in _tags_with_note_counts(db)
+        for tag, note_count in _tags_with_note_counts(db, user_id)
     ]
 
 
 @router.post("/", status_code=201)
-def create_tag(data: TagCreate, db: Session = Depends(get_db)) -> Any:
-    existing = db.query(Tag).filter(Tag.name == data.name).first()
+def create_tag(data: TagCreate, db: Session = Depends(get_db), user_id: int = Depends(get_current_user)) -> Any:
+    existing = db.query(Tag).filter(Tag.user_id == user_id, Tag.name == data.name).first()
     if existing:
         raise HTTPException(status_code=409, detail="Tag already exists")
     # A brand-new tag can't form a cycle (it has no id yet), but the parent
     # must still exist. set_parent already enforces cycles for updates.
     if data.parent_id is not None:
-        parent = db.query(Tag).filter(Tag.id == data.parent_id).first()
+        parent = db.query(Tag).filter(Tag.id == data.parent_id, Tag.user_id == user_id).first()
         if not parent:
             raise HTTPException(status_code=400, detail="Parent tag no existe")
-    tag = Tag(name=data.name, parent_id=data.parent_id)
+    tag = Tag(name=data.name, parent_id=data.parent_id, user_id=user_id)
     db.add(tag)
     db.commit()
     db.refresh(tag)
@@ -81,14 +85,27 @@ def create_tag(data: TagCreate, db: Session = Depends(get_db)) -> Any:
 
 
 @router.put("/{tag_id}/parent")
-def set_parent(tag_id: int, parent_id: int | None, db: Session = Depends(get_db)) -> Any:
-    tag = db.query(Tag).filter(Tag.id == tag_id).first()
+def set_parent(
+    tag_id: int,
+    parent_id: int | None,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user),
+) -> Any:
+    tag = db.query(Tag).filter(Tag.id == tag_id, Tag.user_id == user_id).first()
     if not tag:
         raise HTTPException(status_code=404, detail="Tag not found")
 
     # Prevent self-referencing
     if parent_id == tag_id:
         raise HTTPException(status_code=400, detail="A tag cannot be its own parent")
+
+    # The parent must belong to the caller too — without this scoped check a
+    # foreign tag id would sail through the owned-only cycle-walk below and
+    # persist a cross-tenant parent edge (#2591).
+    if parent_id is not None:
+        parent = db.query(Tag).filter(Tag.id == parent_id, Tag.user_id == user_id).first()
+        if not parent:
+            raise HTTPException(status_code=404, detail="Parent tag not found")
 
     # Detect cycles: walk up the parent chain from parent_id
     if parent_id is not None:
@@ -98,7 +115,7 @@ def set_parent(tag_id: int, parent_id: int | None, db: Session = Depends(get_db)
             if current in visited:
                 raise HTTPException(status_code=400, detail="Setting this parent would create a circular hierarchy")
             visited.add(current)
-            parent_tag = db.query(Tag).filter(Tag.id == current).first()
+            parent_tag = db.query(Tag).filter(Tag.id == current, Tag.user_id == user_id).first()
             current = parent_tag.parent_id if parent_tag else None
 
     old_parent_id = tag.parent_id
@@ -118,8 +135,12 @@ def set_parent(tag_id: int, parent_id: int | None, db: Session = Depends(get_db)
 
 
 @ttl_cache(ignore_params={"db"})
-def _cached_tag_graph(db: Session) -> Any:
-    """Returns nodes + edges for the knowledge graph (tags + notes)."""
+def _cached_tag_graph(db: Session, user_id: int) -> Any:
+    """Returns nodes + edges for the knowledge graph (tags + notes).
+
+    ``user_id`` joins the ttl_cache key — each owner gets an isolated
+    graph snapshot (#2591).
+    """
     import re
 
     from sqlalchemy.orm import selectinload
@@ -128,7 +149,7 @@ def _cached_tag_graph(db: Session) -> Any:
     edges = []
 
     # Tags as nodes (negative IDs to distinguish from notes)
-    for tag, note_count in _tags_with_note_counts(db):
+    for tag, note_count in _tags_with_note_counts(db, user_id):
         nodes.append(
             {
                 "id": -tag.id,
@@ -145,8 +166,13 @@ def _cached_tag_graph(db: Session) -> Any:
     # Notes as nodes (positive IDs)
     from sqlalchemy.orm import defer
 
-    notes = db.query(Note).options(defer(Note.content), selectinload(Note.tags).selectinload(NoteTag.tag)).all()
-    note_links = db.query(NoteLink).all()
+    notes = (
+        db.query(Note)
+        .options(defer(Note.content), selectinload(Note.tags).selectinload(NoteTag.tag))
+        .filter(Note.user_id == user_id)
+        .all()
+    )
+    note_links = db.query(NoteLink).filter(NoteLink.user_id == user_id).all()
 
     for note in notes:
         nodes.append(
@@ -226,7 +252,7 @@ def _cached_tag_graph(db: Session) -> Any:
             )
 
     # Tag cooccurrences
-    cooccurrence_edges = db.query(TagCooccurrence).all()
+    cooccurrence_edges = db.query(TagCooccurrence).filter(TagCooccurrence.user_id == user_id).all()
     for edge in cooccurrence_edges:
         edges.append(
             {
@@ -244,8 +270,12 @@ register_cache_clearer(_cached_tag_graph.cache_clear, groups={"tags", "notes"})
 
 
 @router.get("/graph")
-def get_tag_graph(response: Response, db: Session = Depends(get_db)) -> Any:
-    data = _cached_tag_graph(db)
+def get_tag_graph(
+    response: Response,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user),
+) -> Any:
+    data = _cached_tag_graph(db, user_id)
     if response is not None:
         response.headers["X-Total-Nodes"] = str(len(data.get("nodes", [])))
         response.headers["X-Total-Edges"] = str(len(data.get("edges", [])))
