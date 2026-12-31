@@ -391,14 +391,18 @@ def authorize_collab_connection(
                 user_pk = int(str(sub))
             except (TypeError, ValueError):
                 return {"allowed": False, "reason": "Missing or invalid authentication token"}
+            # A deactivated or deleted account is denied before any role
+            # check (#2679) — including before the share-token fallback
+            # below, so a killed account cannot keep collab access through a
+            # previously shared link either.
+            denial = _collab_user_denial(db, user_pk)
+            if denial is not None:
+                return denial
             # Owner role only when the token subject is the note's owner —
             # tenancy boundary (#2591). A valid JWT from a different user
             # falls through to the share-token check below so a link shared
             # with them still works.
             if user_pk == note.user_id:
-                denial = _collab_user_denial(db, user_pk)
-                if denial is not None:
-                    return denial
                 user_id = str(sub)
                 username = (display_name or "").strip() or str(payload.get("username", "user"))
                 return {

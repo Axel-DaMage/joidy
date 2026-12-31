@@ -4,7 +4,7 @@
 """user_id on the notes domain: notes, embeddings, links, tags graph, shares (#2591)
 
 Revision ID: z9a1b2c3d4e5
-Revises: y8z9a0b1c2d3
+Revises: z9a0b1c2d3e4
 Create Date: 2026-12-30 00:00:00.000000
 
 Multi-user tenancy for the notes surface (epic #2554, phase 3). Every table
@@ -32,7 +32,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "z9a1b2c3d4e5"
-down_revision: str | None = "y8z9a0b1c2d3"
+down_revision: str | None = "z9a0b1c2d3e4"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
