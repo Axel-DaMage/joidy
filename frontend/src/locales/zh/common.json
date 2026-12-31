@@ -448,6 +448,7 @@
       "appearance": "外观",
       "advanced": "高级",
       "editor": "编辑器",
+      "shortcuts": "键盘快捷键",
       "vault": "笔记库",
       "git-sync": "Git 同步",
       "integrations": "集成",
@@ -462,6 +463,7 @@
       "appearance": "主题、时间格式、语言、强调色和图标。",
       "advanced": "元数据、隐藏文件夹、回收站和标签行。",
       "editor": "编辑模式、Vim、字体、拼写检查、换行、打字机和自动保存。",
+      "shortcuts": "重新绑定应用和编辑器快捷键。更改会与你的账户同步。",
       "vault": "笔记库位置和写入模式。",
       "git-sync": "将笔记库关联到 GitHub，并配置自动提交、推送和拉取。",
       "integrations": "连接 GitHub、Google、Strava、联系人和 Spotify。",
@@ -623,6 +625,23 @@
       "typewriterModeHint": "居中可读列，两侧边距变暗。",
       "autosaveDelay": "自动保存延迟",
       "autosaveDelayHint": "编辑后自动保存前的空闲时间。"
+    },
+    "shortcuts": {
+      "hint": "点击 + 录制新的按键绑定。\"Ctrl\" 在 Windows/Linux 上指 Ctrl，在 macOS 上指 ⌘。冲突仅为警告 — 第一个匹配的命令生效。",
+      "vimHint": "Vim NORMAL/INSERT 列仅在该模式激活时绑定命令。Vim 自身的移动键（hjkl、dd…）是固定的 — 那里的无修饰键绑定只在焦点位于编辑器文本之外时触发，因此建议使用带修饰键的组合。",
+      "groupGlobal": "全局",
+      "groupEditor": "编辑器",
+      "colEditor": "编辑器",
+      "colVimNormal": "Vim 普通",
+      "colVimInsert": "Vim 插入",
+      "customized": "{count} 项已自定义",
+      "resetAll": "全部重置",
+      "resetDefault": "恢复默认",
+      "addBinding": "添加绑定",
+      "removeBinding": "移除 {chord}",
+      "unbound": "未绑定",
+      "recording": "请按键…",
+      "conflict": "{chord} 与 {commands} 冲突"
     },
     "session": {
       "title": "会话",
@@ -1536,6 +1555,43 @@
     "saveError": "无法保存笔记，请重试。",
     "momentaryTitle": "临时草稿"
   },
+  "commands": {
+    "app": {
+      "commandPalette": "切换命令面板",
+      "openSettings": "打开设置"
+    },
+    "editor": {
+      "save": "保存笔记",
+      "undo": "撤销",
+      "redo": "重做",
+      "togglePreview": "切换预览",
+      "toggleWysiwyg": "切换 raw / 可视化编辑器",
+      "toggleZen": "切换禅模式",
+      "exitZen": "退出禅模式",
+      "prevNote": "上一篇笔记",
+      "nextNote": "下一篇笔记",
+      "insertTemplate": "插入模板",
+      "format": {
+        "bold": "格式：粗体",
+        "italic": "格式：斜体",
+        "strikethrough": "格式：删除线",
+        "h1": "格式：标题 1",
+        "h2": "格式：标题 2",
+        "h3": "格式：标题 3",
+        "ul": "格式：无序列表",
+        "ol": "格式：有序列表",
+        "link": "格式：链接",
+        "quote": "格式：引用",
+        "code": "格式：代码块"
+      },
+      "insertImage": "插入图片",
+      "insertFile": "附加文件",
+      "exportMarkdown": "导出笔记为 Markdown",
+      "exportHtml": "导出笔记为 HTML",
+      "copyMarkdown": "复制笔记为 Markdown",
+      "delete": "删除笔记"
+    }
+  },
   "treeContextMenu": {
     "newNoteHere": "在此新建笔记",
     "rename": "重命名",
@@ -2122,7 +2178,8 @@
       "navigation": "导航",
       "actions": "操作",
       "tags": "标签",
-      "notes": "笔记"
+      "notes": "笔记",
+      "editor": "编辑器"
     },
     "items": {
       "goDashboard": "前往仪表盘",

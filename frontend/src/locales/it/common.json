@@ -448,6 +448,7 @@
       "appearance": "Aspetto",
       "advanced": "Avanzate",
       "editor": "Editor",
+      "shortcuts": "Scorciatoie da tastiera",
       "vault": "Vault",
       "git-sync": "Git Sync",
       "integrations": "Integrazioni",
@@ -462,6 +463,7 @@
       "appearance": "Tema, formato dell'ora, lingua, colori d'accento e icone.",
       "advanced": "Metadati, cartelle nascoste, cestino e riga dei tag.",
       "editor": "Modalità di modifica, vim, font, controllo ortografico, a capo automatico, macchina da scrivere e salvataggio automatico.",
+      "shortcuts": "Riassegna le scorciatoie dell’app e dell’editor. Le modifiche si sincronizzano con il tuo account.",
       "vault": "Posizione del vault e modalità di scrittura.",
       "git-sync": "Collega il vault a GitHub e configura commit, push e pull automatici.",
       "integrations": "Connessioni a GitHub, Google, Strava, contatti e Spotify.",
@@ -623,6 +625,23 @@
       "typewriterModeHint": "Colonna di lettura centrata con margini attenuati.",
       "autosaveDelay": "Ritardo salvataggio automatico",
       "autosaveDelayHint": "Tempo di inattività prima che le modifiche si salvino automaticamente."
+    },
+    "shortcuts": {
+      "hint": "Fai clic su + per registrare una nuova assegnazione. \"Ctrl\" significa Ctrl su Windows/Linux o ⌘ su macOS. I conflitti sono avvisi — vince il primo comando corrispondente.",
+      "vimHint": "Le colonne Vim NORMAL/INSERT assegnano comandi solo mentre quella modalità è attiva. I movimenti propri di Vim (hjkl, dd…) sono fissi — le assegnazioni a lettera singola lì si attivano solo quando il focus è fuori dal testo dell’editor, quindi preferisci combinazioni con modificatori.",
+      "groupGlobal": "Globale",
+      "groupEditor": "Editor",
+      "colEditor": "Editor",
+      "colVimNormal": "Vim Normal",
+      "colVimInsert": "Vim Insert",
+      "customized": "{count} personalizzate",
+      "resetAll": "Reimposta tutto",
+      "resetDefault": "Ripristina predefinito",
+      "addBinding": "Aggiungi assegnazione",
+      "removeBinding": "Rimuovi {chord}",
+      "unbound": "Non assegnato",
+      "recording": "Premi i tasti…",
+      "conflict": "{chord} è in conflitto con {commands}"
     },
     "session": {
       "title": "Sessione",
@@ -1536,6 +1555,43 @@
     "saveError": "Impossibile salvare la nota. Riprova.",
     "momentaryTitle": "Bozza effimera"
   },
+  "commands": {
+    "app": {
+      "commandPalette": "Mostra/nascondi palette comandi",
+      "openSettings": "Apri impostazioni"
+    },
+    "editor": {
+      "save": "Salva nota",
+      "undo": "Annulla",
+      "redo": "Ripeti",
+      "togglePreview": "Mostra/nascondi anteprima",
+      "toggleWysiwyg": "Alterna editor raw / visuale",
+      "toggleZen": "Attiva/disattiva modalità Zen",
+      "exitZen": "Esci dalla modalità Zen",
+      "prevNote": "Nota precedente",
+      "nextNote": "Nota successiva",
+      "insertTemplate": "Inserisci modello",
+      "format": {
+        "bold": "Formato: grassetto",
+        "italic": "Formato: corsivo",
+        "strikethrough": "Formato: barrato",
+        "h1": "Formato: titolo 1",
+        "h2": "Formato: titolo 2",
+        "h3": "Formato: titolo 3",
+        "ul": "Formato: elenco puntato",
+        "ol": "Formato: elenco numerato",
+        "link": "Formato: link",
+        "quote": "Formato: citazione",
+        "code": "Formato: blocco di codice"
+      },
+      "insertImage": "Inserisci immagine",
+      "insertFile": "Allega file",
+      "exportMarkdown": "Esporta nota come Markdown",
+      "exportHtml": "Esporta nota come HTML",
+      "copyMarkdown": "Copia nota come Markdown",
+      "delete": "Elimina nota"
+    }
+  },
   "treeContextMenu": {
     "newNoteHere": "Nuova nota qui",
     "rename": "Rinomina",
@@ -2122,7 +2178,8 @@
       "navigation": "Navigazione",
       "actions": "Azioni",
       "tags": "Tag",
-      "notes": "Note"
+      "notes": "Note",
+      "editor": "Editor"
     },
     "items": {
       "goDashboard": "Vai alla Dashboard",

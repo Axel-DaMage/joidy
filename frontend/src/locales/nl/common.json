@@ -448,6 +448,7 @@
       "appearance": "Uiterlijk",
       "advanced": "Geavanceerd",
       "editor": "Editor",
+      "shortcuts": "Sneltoetsen",
       "vault": "Kluis",
       "git-sync": "Git Sync",
       "integrations": "Integraties",
@@ -462,6 +463,7 @@
       "appearance": "Thema, tijdnotatie, taal, accentkleuren en pictogrammen.",
       "advanced": "Metadata, verborgen mappen, prullenbak en de tagsregel.",
       "editor": "Bewerkingsmodus, vim, lettertype, spellingscontrole, regelafbreking, typemachine en automatisch opslaan.",
+      "shortcuts": "Wijs app- en editor-sneltoetsen opnieuw toe. Wijzigingen worden gesynchroniseerd met je account.",
       "vault": "Kluislocatie en schrijfmodus.",
       "git-sync": "Koppel de kluis aan GitHub en configureer automatische commit, push en pull.",
       "integrations": "Koppelingen met GitHub, Google, Strava, contacten en Spotify.",
@@ -623,6 +625,23 @@
       "typewriterModeHint": "Gecentreerde leesbare kolom met gedempte marges.",
       "autosaveDelay": "Vertraging automatisch opslaan",
       "autosaveDelayHint": "Inactieve tijd voordat bewerkingen automatisch worden opgeslagen."
+    },
+    "shortcuts": {
+      "hint": "Klik op + om een nieuwe toewijzing op te nemen. \"Ctrl\" betekent Ctrl op Windows/Linux of ⌘ op macOS. Conflicten zijn waarschuwingen — de eerste overeenkomende opdracht wint.",
+      "vimHint": "De Vim-kolommen NORMAL/INSERT binden opdrachten alleen zolang die modus actief is. Vims eigen bewegingen (hjkl, dd…) zijn vast — toewijzingen zonder modificatietoets werken daar alleen als de focus buiten de editortekst ligt, dus gebruik bij voorkeur combinaties met modificatietoetsen.",
+      "groupGlobal": "Globaal",
+      "groupEditor": "Editor",
+      "colEditor": "Editor",
+      "colVimNormal": "Vim Normal",
+      "colVimInsert": "Vim Insert",
+      "customized": "{count} aangepast",
+      "resetAll": "Alles resetten",
+      "resetDefault": "Standaard herstellen",
+      "addBinding": "Toewijzing toevoegen",
+      "removeBinding": "{chord} verwijderen",
+      "unbound": "Niet toegewezen",
+      "recording": "Druk op toetsen…",
+      "conflict": "{chord} conflicteert met {commands}"
     },
     "session": {
       "title": "Sessie",
@@ -1536,6 +1555,43 @@
     "saveError": "De notitie kon niet worden opgeslagen. Probeer het opnieuw.",
     "momentaryTitle": "Efeem concept"
   },
+  "commands": {
+    "app": {
+      "commandPalette": "Opdrachtpalet openen/sluiten",
+      "openSettings": "Instellingen openen"
+    },
+    "editor": {
+      "save": "Notitie opslaan",
+      "undo": "Ongedaan maken",
+      "redo": "Opnieuw uitvoeren",
+      "togglePreview": "Voorbeeld in-/uitschakelen",
+      "toggleWysiwyg": "Raw-/visuele editor wisselen",
+      "toggleZen": "Zenmodus in-/uitschakelen",
+      "exitZen": "Zenmodus verlaten",
+      "prevNote": "Vorige notitie",
+      "nextNote": "Volgende notitie",
+      "insertTemplate": "Sjabloon invoegen",
+      "format": {
+        "bold": "Opmaak: vet",
+        "italic": "Opmaak: cursief",
+        "strikethrough": "Opmaak: doorgehaald",
+        "h1": "Opmaak: kop 1",
+        "h2": "Opmaak: kop 2",
+        "h3": "Opmaak: kop 3",
+        "ul": "Opmaak: lijst met opsommingstekens",
+        "ol": "Opmaak: genummerde lijst",
+        "link": "Opmaak: link",
+        "quote": "Opmaak: citaat",
+        "code": "Opmaak: codeblok"
+      },
+      "insertImage": "Afbeelding invoegen",
+      "insertFile": "Bestand bijvoegen",
+      "exportMarkdown": "Notitie exporteren als Markdown",
+      "exportHtml": "Notitie exporteren als HTML",
+      "copyMarkdown": "Notitie kopiëren als Markdown",
+      "delete": "Notitie verwijderen"
+    }
+  },
   "treeContextMenu": {
     "newNoteHere": "Nieuwe notitie hier",
     "rename": "Hernoemen",
@@ -2122,7 +2178,8 @@
       "navigation": "Navigatie",
       "actions": "Acties",
       "tags": "Tags",
-      "notes": "Notities"
+      "notes": "Notities",
+      "editor": "Editor"
     },
     "items": {
       "goDashboard": "Naar Dashboard",
