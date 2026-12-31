@@ -350,6 +350,7 @@ const NON_STORAGE_PREFIXES = [
   'joidy-precache-',
   'joidy-runtime-',
   'joidy-notes-',
+  'joidy-diagnostics-', // diagnostics bundle download filename (#2553)
 ] as const;
 
 function collectSourceFiles(dir: string): string[] {
