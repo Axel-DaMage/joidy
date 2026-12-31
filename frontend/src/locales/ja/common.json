@@ -641,6 +641,7 @@
       "removeBinding": "{chord} を削除",
       "unbound": "未割り当て",
       "recording": "キーを押してください…",
+      "bareChordRejected": "{chord} は vim スコープ外では修飾キー（Ctrl/⌘ または Alt）が必要です。",
       "conflict": "{chord} は {commands} と競合しています"
     },
     "session": {

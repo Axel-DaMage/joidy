@@ -641,6 +641,7 @@
       "removeBinding": "Удалить {chord}",
       "unbound": "Не назначено",
       "recording": "Нажмите клавиши…",
+      "bareChordRejected": "{chord} требует модификатор (Ctrl/⌘ или Alt) вне vim-областей.",
       "conflict": "{chord} конфликтует с {commands}"
     },
     "session": {

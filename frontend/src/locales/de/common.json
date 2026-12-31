@@ -641,6 +641,7 @@
       "removeBinding": "{chord} entfernen",
       "unbound": "Nicht belegt",
       "recording": "Tasten drücken…",
+      "bareChordRejected": "{chord} benötigt außerhalb von Vim-Bereichen einen Modifikator (Strg/⌘ oder Alt).",
       "conflict": "{chord} steht in Konflikt mit {commands}"
     },
     "session": {

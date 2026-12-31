@@ -14,6 +14,7 @@
     formatChord,
     isMacLike,
     collisionsByCommand,
+    isBareChord,
     type CommandDef,
     type KeyScope,
     type VimScope,
@@ -31,6 +32,7 @@
     scope: KeyScope;
   }
   let recording = $state<SlotKey | null>(null);
+  let rejectedBareChord = $state<string | null>(null);
 
   const isRecording = (commandId: string, scope: KeyScope) =>
     recording?.commandId === commandId && recording.scope === scope;
@@ -50,6 +52,7 @@
     commandId in $keybindingState.overrides;
 
   function startCapture(commandId: string, scope: KeyScope) {
+    rejectedBareChord = null;
     recording = { commandId, scope };
   }
 
@@ -62,6 +65,7 @@
       e.preventDefault();
       e.stopPropagation();
       recording = null;
+      rejectedBareChord = null;
       return;
     }
     const chord = eventToChord(e);
@@ -69,6 +73,11 @@
     e.preventDefault();
     e.stopPropagation();
     const { commandId, scope } = recording;
+    if (!scope.startsWith('vim-') && isBareChord(chord)) {
+      rejectedBareChord = chord;
+      return;
+    }
+    rejectedBareChord = null;
     recording = null;
     applyChord(commandId, scope, chord);
   }
@@ -244,10 +253,21 @@
   <button
     class="kb-chip kb-recording mono"
     onkeydown={handleCaptureKeydown}
-    onblur={() => (recording = null)}
+    onblur={() => {
+      recording = null;
+      rejectedBareChord = null;
+    }}
   >
     {$t('settings.shortcuts.recording')}
   </button>
+  {#if rejectedBareChord}
+    <span class="kb-capture-warning" role="alert">
+      <TriangleAlert size={10} />
+      {$t('settings.shortcuts.bareChordRejected', {
+        values: { chord: formatChord(rejectedBareChord, mac) },
+      })}
+    </span>
+  {/if}
 {/snippet}
 
 {#snippet conflictRow(conflicts: { chord: string; commandIds: string[] }[])}
@@ -395,6 +415,16 @@
   }
   .kb-chip-x:hover {
     color: var(--error);
+  }
+
+  .kb-capture-warning {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: 6px;
+    color: var(--warning, #d99526);
+    font-size: 10px;
+    line-height: 1.3;
   }
 
   .kb-recording {

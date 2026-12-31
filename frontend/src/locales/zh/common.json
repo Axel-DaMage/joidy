@@ -641,6 +641,7 @@
       "removeBinding": "移除 {chord}",
       "unbound": "未绑定",
       "recording": "请按键…",
+      "bareChordRejected": "{chord} 在 vim 作用域外需要修饰键（Ctrl/⌘ 或 Alt）。",
       "conflict": "{chord} 与 {commands} 冲突"
     },
     "session": {

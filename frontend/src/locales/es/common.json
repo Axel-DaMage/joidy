@@ -641,6 +641,7 @@
       "removeBinding": "Quitar {chord}",
       "unbound": "Sin asignar",
       "recording": "Pulsa teclas…",
+      "bareChordRejected": "{chord} necesita un modificador (Ctrl/⌘ o Alt) fuera de los ámbitos vim.",
       "conflict": "{chord} entra en conflicto con {commands}"
     },
     "session": {

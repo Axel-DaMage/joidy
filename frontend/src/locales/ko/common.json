@@ -641,6 +641,7 @@
       "removeBinding": "{chord} 삭제",
       "unbound": "지정되지 않음",
       "recording": "키를 누르세요…",
+      "bareChordRejected": "{chord}은(는) vim 범위 밖에서는 보조 키(Ctrl/⌘ 또는 Alt)가 필요합니다.",
       "conflict": "{chord}이(가) {commands}과(와) 충돌해요"
     },
     "session": {

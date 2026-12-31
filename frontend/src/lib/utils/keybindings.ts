@@ -187,6 +187,11 @@ export function normalizeChord(raw: string): string | null {
   return [...ordered, key].join('+');
 }
 
+export function isBareChord(raw: string): boolean {
+  const normalized = normalizeChord(raw);
+  return normalized !== null && !normalized.includes('+');
+}
+
 // ── Resolution ────────────────────────────────────────────────────────────
 
 /** commandId → chord list. Absent key = factory defaults; [] = unbound. */

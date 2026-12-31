@@ -641,6 +641,7 @@
       "removeBinding": "{chord} verwijderen",
       "unbound": "Niet toegewezen",
       "recording": "Druk op toetsen…",
+      "bareChordRejected": "{chord} vereist een modifier (Ctrl/⌘ of Alt) buiten vim-scopes.",
       "conflict": "{chord} conflicteert met {commands}"
     },
     "session": {

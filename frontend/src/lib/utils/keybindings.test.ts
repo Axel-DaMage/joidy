@@ -10,6 +10,7 @@ import {
 	detectCollisions,
 	collisionsByCommand,
 	formatChord,
+	isBareChord,
 	type VimScope,
 } from './keybindings';
 
@@ -86,6 +87,17 @@ describe('eventToChord', () => {
 		expect(eventToChord(key({ key: 'ArrowLeft', alt: true }))).toBe('Alt+ArrowLeft');
 		expect(eventToChord(key({ key: 'F5' }))).toBe('F5');
 	});
+});
+
+describe('isBareChord', () => {
+        it('detects modifier-less chords', () => {
+                expect(isBareChord('D')).toBe(true);
+                expect(isBareChord('Escape')).toBe(true);
+                expect(isBareChord('F5')).toBe(true);
+                expect(isBareChord('Mod+S')).toBe(false);
+                expect(isBareChord('Alt+ArrowLeft')).toBe(false);
+                expect(isBareChord('not+a+valid+chord')).toBe(false);
+        });
 });
 
 describe('normalizeChord', () => {
