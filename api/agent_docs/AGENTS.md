@@ -113,11 +113,11 @@ reverse-proxy/TLS or split-host collab deployments.
 ```
 main.py → routers/*.py → services/*.py → models/*.py
 ```
-- **routers/**: 35 HTTP routers (`notes.py`, `collaboration.py`, `goals.py`, `personal_streaks.py`, `system.py`, `ai.py`, `tags.py`, `config.py`, `sync.py`, `websocket.py`, `agent_docs.py`, `internal_tools.py`, `agent_memories.py`, etc.) plus 7 more under `routers/integrations/`, Pydantic validation only
-- **services/**: 59 business logic + DB service modules (`goal_service.py`, `note_service.py`, `gamification_engine.py`, `personal_streak_service.py`, `sync_service.py`, `response_cache.py`, `joidy_vault_writer.py`, `vault_doctor.py`, `vault_provision.py`, `notion_import.py`, `template_service.py`, `integration_health_service.py`, `event_retention.py`, `agent_tools.py`, `agent_memory_service.py`, etc.)
+- **routers/**: 37 HTTP routers (`notes.py`, `collaboration.py`, `goals.py`, `personal_streaks.py`, `system.py`, `ai.py`, `tags.py`, `config.py`, `sync.py`, `websocket.py`, `agent_docs.py`, `internal_tools.py`, `users.py`, `sessions.py`, `agent_memories.py`, etc.) plus 7 more under `routers/integrations/`, Pydantic validation only
+- **services/**: 60 business logic + DB service modules (`goal_service.py`, `note_service.py`, `gamification_engine.py`, `personal_streak_service.py`, `sync_service.py`, `response_cache.py`, `joidy_vault_writer.py`, `vault_doctor.py`, `vault_provision.py`, `notion_import.py`, `template_service.py`, `integration_health_service.py`, `event_retention.py`, `agent_tools.py`, `agent_memory_service.py`, `kv_settings.py`, etc.)
 - **models/**: SQLAlchemy ORM models registered in `models/__init__.py`
-- **alembic/versions/**: 54 migration files (`make migrate`)
-- **tests/**: 151 test files (`api/tests/`, pytest with unittest-compatible fixtures)
+- **alembic/versions/**: 59 migration files (`make migrate`)
+- **tests/**: 158 test files (`api/tests/`, pytest with unittest-compatible fixtures)
 
 Internal comms:
 - API → AI: `http://ai-service:8002`
@@ -129,7 +129,7 @@ Internal comms:
 The vault on-disk format (managed folders, `joidy_managed`/`joidy_generated` frontmatter, `<!-- joidy:begin/end -->` sections) is specified in `docs/vault-format.md` (#2496); `GET /vault/doctor` / `joidy vault doctor` validate a directory against it.
 
 ### AI Service (`ai-service/`)
-Factory pattern (`clients/`) for 6 providers (Gemini, OpenAI, Anthropic, Cohere, Ollama, OpenRouter). Endpoints (11): `/health`, `/metrics`, `/providers`, `/embed`, `/classify`, `/usage`, `/rag`, `/daily-recap`, `/plan-suggest`, `/cluster`, `/chat`. Tests in `ai-service/tests/`.
+Factory pattern (`clients/`) for 6 providers (Gemini, OpenAI, Anthropic, Cohere, Ollama, OpenRouter). Endpoints (13): `/health`, `/metrics`, `/providers`, `/embed`, `/classify`, `/usage`, `/rag`, `/daily-recap`, `/plan-suggest`, `/cluster`, `/chat`, `/agent`, `/extract-memories`. Tests in `ai-service/tests/`.
 `skills/` holds the agent knowledge packs (versioned markdown) + `loader.py` registry (#2550, `docs/agent-skills.md`); the api serves the same corpus at `GET /agent/docs` (`api/routers/agent_docs.py` + generated `api/agent_docs/` bundle — regenerate via `python3 scripts/check_agent_skills.py --update`, CI-verified).
 
 ### Worker

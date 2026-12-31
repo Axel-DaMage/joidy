@@ -23,6 +23,7 @@ from .refresh_token import *
 from .skill import *
 from .sync_state import *
 from .telegram_event import *
+from .telegram_user_link import *
 from .usage_event import *
 from .user import *
 from .vault_git import *

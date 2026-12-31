@@ -92,16 +92,24 @@ _GITHUB_HEADERS = {
 # ---------------------------------------------------------------------------
 
 
+# The health snapshot is a deployment-level signal (#2594): it reports the
+# bootstrap user's integrations (and the env-based GitHub credential), not a
+# per-user breakdown — per-user health is a frontend concern, out of scope.
+_HEALTH_USER_ID = 1
+
+
 async def _probe_github(db: Session) -> str:
     """Probe the stored GitHub credential with the same verdicts as
     ``GET /integrations/github/status`` (token → ``/user``; username-only →
     unauthenticated ``/users/{login}`` lookup)."""
-    del db  # GitHub config lives in settings/.env, not the DB.
-    if not (settings.github_token or settings.github_username):
+    # User 1's stored grant wins over the env credential — same resolution
+    # order as resolve_github_token (#2594).
+    token = ghs.resolve_github_token(db, _HEALTH_USER_ID)
+    if not (token or settings.github_username):
         return STATE_NOT_CONFIGURED
     headers = dict(_GITHUB_HEADERS)
-    if settings.github_token:
-        headers["Authorization"] = f"Bearer {settings.github_token}"
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
         path = "/user"
     else:
         path = f"/users/{settings.github_username}"
@@ -111,7 +119,7 @@ async def _probe_github(db: Session) -> str:
             # check_response maps 401 → ReauthRequired (dead token) and
             # enforces the read:org scope check (#766) — same verdicts the
             # /status endpoint surfaces.
-            ghs.check_response(resp)
+            ghs.check_response(resp, token)
         return STATE_CONNECTED
     except ghs.ReauthRequired:
         return STATE_NEEDS_REAUTH
@@ -123,11 +131,11 @@ async def _probe_github(db: Session) -> str:
 async def _probe_google(db: Session) -> str:
     """Shared Google grant (Calendar/Tasks/Gmail-read/Contacts) — same logic
     as ``GET /integrations/google/status``."""
-    if not await asyncio.to_thread(gts.is_connected, db):
+    if not await asyncio.to_thread(gts.is_connected, db, _HEALTH_USER_ID):
         return STATE_NOT_CONFIGURED
-    if await gts.has_valid_connection(db):
+    if await gts.has_valid_connection(db, _HEALTH_USER_ID):
         return STATE_CONNECTED
-    if gts.grant_needs_reauth():
+    if gts.grant_needs_reauth(_HEALTH_USER_ID):
         return STATE_NEEDS_REAUTH
     return STATE_ERROR
 
@@ -137,7 +145,7 @@ async def _probe_gmail(db: Session) -> str:
     to mint an access token. A refresh failure has no provider verdict from
     ``get_account_access_token`` (revoked grant and network blip both return
     None), so it reports ``error`` — the strike rule keeps flaps quiet."""
-    accounts = await asyncio.to_thread(eas.list_accounts, db, 1, provider=eas.PROVIDER_GMAIL)
+    accounts = await asyncio.to_thread(eas.list_accounts, db, _HEALTH_USER_ID, provider=eas.PROVIDER_GMAIL)
     active = [a for a in accounts if a.is_active]
     if not active:
         return STATE_NOT_CONFIGURED
@@ -151,9 +159,9 @@ async def _probe_oauth_integration(db: Session, provider: str, refresher: its.Re
     """Generic ``integration_tokens`` probe (Spotify/Strava): a failed
     refresh is a dead grant or a provider outage — undiagnosable here, so
     ``error`` rather than ``needs_reauth``."""
-    if not await asyncio.to_thread(its.is_connected, db, provider):
+    if not await asyncio.to_thread(its.is_connected, db, provider, _HEALTH_USER_ID):
         return STATE_NOT_CONFIGURED
-    if await its.get_valid_access_token(db, provider, refresher):
+    if await its.get_valid_access_token(db, provider, refresher, _HEALTH_USER_ID):
         return STATE_CONNECTED
     return STATE_ERROR
 

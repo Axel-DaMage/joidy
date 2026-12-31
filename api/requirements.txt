@@ -15,7 +15,10 @@ aiofiles==25.1.0
 psycopg2-binary==2.9.13
 pgvector==0.5.1
 pyjwt==2.15.1
-bleach==6.4.0
+# nh3 (Rust ammonia bindings) replaces bleach (#2675, Dependabot #128/#129):
+# bleach is unmaintained and 6.4.0 has an unpatched advisory with no fixed
+# release. sanitize_html keeps bleach.clean(strip=True) semantics.
+nh3==0.3.8
 bcrypt==5.1.0
 prometheus-client==0.27.0
 pywebpush==2.5.0

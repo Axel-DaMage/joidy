@@ -357,18 +357,18 @@ async def test_probe_github_upstream_outage_is_error(db_session, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_probe_google_states(db_session, monkeypatch):
-    monkeypatch.setattr(gts, "is_connected", lambda db: False)
+    monkeypatch.setattr(gts, "is_connected", lambda db, user_id=1: False)
     assert await ihs._probe_google(db_session) == ihs.STATE_NOT_CONFIGURED
 
-    monkeypatch.setattr(gts, "is_connected", lambda db: True)
+    monkeypatch.setattr(gts, "is_connected", lambda db, user_id=1: True)
     monkeypatch.setattr(gts, "has_valid_connection", AsyncMock(return_value=True))
     assert await ihs._probe_google(db_session) == ihs.STATE_CONNECTED
 
     monkeypatch.setattr(gts, "has_valid_connection", AsyncMock(return_value=False))
-    monkeypatch.setattr(gts, "grant_needs_reauth", lambda: True)
+    monkeypatch.setattr(gts, "grant_needs_reauth", lambda user_id=1: True)
     assert await ihs._probe_google(db_session) == ihs.STATE_NEEDS_REAUTH
 
-    monkeypatch.setattr(gts, "grant_needs_reauth", lambda: False)
+    monkeypatch.setattr(gts, "grant_needs_reauth", lambda user_id=1: False)
     assert await ihs._probe_google(db_session) == ihs.STATE_ERROR
 
 
@@ -389,10 +389,10 @@ async def test_probe_gmail_states(db_session, monkeypatch):
 @pytest.mark.asyncio
 async def test_probe_oauth_integration_states(db_session, monkeypatch):
     refresher = AsyncMock()
-    monkeypatch.setattr(its, "is_connected", lambda db, provider: False)
+    monkeypatch.setattr(its, "is_connected", lambda db, provider, user_id=1: False)
     assert await ihs._probe_oauth_integration(db_session, its.PROVIDER_SPOTIFY, refresher) == ihs.STATE_NOT_CONFIGURED
 
-    monkeypatch.setattr(its, "is_connected", lambda db, provider: True)
+    monkeypatch.setattr(its, "is_connected", lambda db, provider, user_id=1: True)
     monkeypatch.setattr(its, "get_valid_access_token", AsyncMock(return_value="tok"))
     assert await ihs._probe_oauth_integration(db_session, its.PROVIDER_SPOTIFY, refresher) == ihs.STATE_CONNECTED
 

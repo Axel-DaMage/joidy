@@ -139,8 +139,10 @@ mantener viva una racha.
 ### 2.5 Eventos de Ritual
 
 Los eventos `ritual_*` se otorgan vía `award_ritual_event()`, con dedup key
-`ritual:<day>:<event_type>` — **máximo un award por evento por día de ritual**.
-Reintentos, replays y segundos dispositivos colapsan en un único award.
+`ritual:<user_id>:<day>:<event_type>` — **máximo un award por evento por día
+de ritual y por usuario** (#2592; la key legacy `ritual:<day>:<event_type>`
+se mantiene para llamadas sin contexto de usuario). Reintentos, replays y
+segundos dispositivos colapsan en un único award.
 
 Invariante (#1816, verificado por tests): la suma de XP de planificación de un
 día (`day_fully_planned` + `ritual_startup_completed` + `ritual_startup_fast`

@@ -54,6 +54,16 @@ EVENT_QUEUE_WARN_FRACTION = 0.9
 # (a rename falls back to delete+create and initial_scan resyncs).
 _MAX_FINGERPRINTS = 10_000
 
+# Per-user tenancy roots (#2595): every non-bootstrap user owns
+# ``{vault}/.users/{id}/`` inside the same bind mount. Events under that
+# prefix are attributed to the owning user through the ``X-User-Id`` header —
+# the API honors it only alongside the INTERNAL_API_TOKEN service credential
+# (services.auth_service.INTERNAL_USER_ID_HEADER). The leading-dot segment
+# keeps sibling roots invisible to Obsidian, folder listings and the
+# bootstrap confinement layer.
+PER_USER_VAULT_DIRNAME = ".users"
+INTERNAL_USER_ID_HEADER = "X-User-Id"
+
 
 @dataclass(frozen=True)
 class VaultEvent:
@@ -514,6 +524,55 @@ def _has_hidden_segment(rel_path: Path) -> bool:
     return any(part.startswith(".") for part in rel_path.parts)
 
 
+def _tenancy_for_path(resolved: Path, root: Path) -> tuple[int, Path] | None:
+    """Map a resolved in-vault path to ``(user_id, inner_relative_path)`` (#2595).
+
+    ``{root}/.users/{uid}/note.md`` → ``(uid, note.md)``; any other in-root
+    path → ``(1, rel)`` (the bootstrap owner). ``None`` marks a malformed
+    ``.users`` tree — a non-numeric or non-positive uid segment is never a
+    tenancy root, just a hidden directory the caller must reject.
+    """
+    rel = resolved.relative_to(root)
+    parts = rel.parts
+    if parts and parts[0] == PER_USER_VAULT_DIRNAME:
+        if len(parts) < 3:
+            return None
+        uid_str = parts[1]
+        if not (uid_str.isascii() and uid_str.isdigit()) or int(uid_str) < 1:
+            return None
+        return int(uid_str), Path(*parts[2:])
+    return 1, rel
+
+
+def _user_id_for_path(path: str | Path) -> int:
+    """Tenancy attribution for a vault path (#2595).
+
+    Paths reaching here were already gated by ``_is_valid_vault_path``, so a
+    failure to resolve collapses onto the bootstrap owner — the same context
+    the API assumes when ``X-User-Id`` is absent.
+    """
+    try:
+        resolved = Path(path).resolve()
+        root = _vault_root()
+        if not resolved.is_relative_to(root):
+            return 1
+        tenancy = _tenancy_for_path(resolved, root)
+        return tenancy[0] if tenancy is not None else 1
+    except OSError:
+        return 1
+
+
+def _tenancy_headers(headers: dict[str, str], user_id: int) -> dict[str, str]:
+    """Attach ``X-User-Id`` for non-bootstrap tenancy contexts (#2595).
+
+    The bootstrap owner needs no header — the API defaults to user 1 — so
+    omitting it keeps single-user deployments byte-identical to before.
+    """
+    if user_id and int(user_id) > 1:
+        headers[INTERNAL_USER_ID_HEADER] = str(int(user_id))
+    return headers
+
+
 def _is_valid_vault_path(path: str, change_type: Change, vault_root: Path) -> bool:
     """Validate a vault event path before trusting it (#1294).
 
@@ -539,7 +598,13 @@ def _is_valid_vault_path(path: str, change_type: Change, vault_root: Path) -> bo
         resolved = candidate.resolve()
         if not resolved.is_relative_to(root):
             return False
-        if _has_hidden_segment(resolved.relative_to(root)):
+        # Tenancy-aware hidden-segment check (#2595): the ``.users/{uid}``
+        # prefix itself is hidden, so it is stripped first — files inside a
+        # well-formed user root validate on their inner path, while a
+        # malformed ``.users`` segment or a dot-dir INSIDE the user root
+        # (``.users/2/.trash/x.md``) is still refused.
+        tenancy = _tenancy_for_path(resolved, root)
+        if tenancy is None or _has_hidden_segment(tenancy[1]):
             return False
     except OSError:
         return False
@@ -636,7 +701,7 @@ def _extract_tags_from_content(content: str, frontmatter: dict) -> list[str]:
     return list({t.lower() for t in tags if t})
 
 
-async def delete_note_by_path(path: str, client: httpx.AsyncClient, token: str) -> bool:
+async def delete_note_by_path(path: str, client: httpx.AsyncClient, token: str, *, user_id: int = 1) -> bool:
     """Delete the note matching ``source_path`` via the atomic by-path
     endpoint (#1302).
 
@@ -659,6 +724,7 @@ async def delete_note_by_path(path: str, client: httpx.AsyncClient, token: str) 
             headers = {"X-Request-ID": cid}
             if current_token:
                 headers["Authorization"] = f"Bearer {current_token}"
+            _tenancy_headers(headers, user_id)
             r = await client.get(
                 f"{settings.api_url}/notes/", params={"source_path": path}, headers=headers, timeout=10.0
             )
@@ -724,7 +790,9 @@ async def delete_note_by_path(path: str, client: httpx.AsyncClient, token: str) 
     return False
 
 
-async def rename_note_path(old_path: str, new_path: Path, client: httpx.AsyncClient, token: str) -> bool:
+async def rename_note_path(
+    old_path: str, new_path: Path, client: httpx.AsyncClient, token: str, *, user_id: int = 1
+) -> bool:
     """Treat a delete+add pair as a rename: update the existing note's
     source_path instead of deleting and recreating it, preserving id/XP/history
     (#364).
@@ -757,6 +825,7 @@ async def rename_note_path(old_path: str, new_path: Path, client: httpx.AsyncCli
                 headers = {"X-Request-ID": cid}
                 if current_token:
                     headers["Authorization"] = f"Bearer {current_token}"
+                _tenancy_headers(headers, user_id)
                 r = await client.get(
                     f"{settings.api_url}/notes/",
                     params={"source_path": old_path},
@@ -783,7 +852,7 @@ async def rename_note_path(old_path: str, new_path: Path, client: httpx.AsyncCli
 
         if not existing:
             # No note at the old path — fall back to a normal import of the new path.
-            return await import_or_update_note(new_path, client, token)
+            return await import_or_update_note(new_path, client, token, user_id=user_id)
 
         for attempt in range(5):
             current_token = await get_auth_token(client)
@@ -791,6 +860,7 @@ async def rename_note_path(old_path: str, new_path: Path, client: httpx.AsyncCli
             headers = {"X-Request-ID": cid, "X-From-Vault": "1"}
             if current_token:
                 headers["Authorization"] = f"Bearer {current_token}"
+            _tenancy_headers(headers, user_id)
             res = await client.put(
                 f"{settings.api_url}/notes/{existing['id']}",
                 json={
@@ -835,7 +905,7 @@ async def rename_note_path(old_path: str, new_path: Path, client: httpx.AsyncCli
 
 
 async def import_or_update_note(
-    filepath: Path, client: httpx.AsyncClient, token: str, *, bulk_import: bool = False
+    filepath: Path, client: httpx.AsyncClient, token: str, *, bulk_import: bool = False, user_id: int = 1
 ) -> bool:
     """Sync one vault file to the API.
 
@@ -868,6 +938,7 @@ async def import_or_update_note(
                 headers = {"X-Request-ID": cid}
                 if current_token:
                     headers["Authorization"] = f"Bearer {current_token}"
+                _tenancy_headers(headers, user_id)
                 r = await client.get(
                     f"{settings.api_url}/notes/",
                     params={"source_path": str(filepath)},
@@ -908,6 +979,7 @@ async def import_or_update_note(
                 headers["X-Bulk-Import"] = "1"
             if current_token:
                 headers["Authorization"] = f"Bearer {current_token}"
+            _tenancy_headers(headers, user_id)
 
             if existing:
                 res = await client.put(
@@ -970,7 +1042,7 @@ async def import_or_update_note(
         return False
 
 
-async def _fetch_known_source_paths(client: httpx.AsyncClient) -> set[str] | None:
+async def _fetch_known_source_paths(client: httpx.AsyncClient, *, user_id: int = 1) -> set[str] | None:
     """Return the set of ``source_path`` values the API currently holds (#1535).
 
     One bulk GET lets ``initial_scan`` verify a stored fingerprint still
@@ -986,6 +1058,7 @@ async def _fetch_known_source_paths(client: httpx.AsyncClient) -> set[str] | Non
             headers = {"X-Request-ID": get_correlation_id()}
             if current_token:
                 headers["Authorization"] = f"Bearer {current_token}"
+            _tenancy_headers(headers, user_id)
             r = await client.get(f"{settings.api_url}/notes/source-paths", headers=headers, timeout=30.0)
             if r.status_code == 401:
                 await get_auth_token(client, force=True)
@@ -1016,6 +1089,13 @@ async def initial_scan(vault_path: Path, client: httpx.AsyncClient, token: str) 
     # like .obsidian/, .trash/ and .git/ (#2303).
     md_files = [p for p in vault_path.rglob("*.md") if _is_valid_vault_path(str(p), Change.modified, vault_path)]
 
+    # Tenancy grouping (#2595): ``.users/{uid}/`` files belong to that user's
+    # notes table — their source-path lookup and sync calls carry the
+    # ``X-User-Id`` header so the API scopes them to the right owner.
+    files_by_user: dict[int, list[Path]] = {}
+    for p in md_files:
+        files_by_user.setdefault(_user_id_for_path(p), []).append(p)
+
     # Unchanged-file short-circuit (#1535): _record_fingerprint only writes a
     # path's content hash AFTER a successful sync (#1534) and _bind_event_log
     # seeds _fingerprints from the persistent event log, so a match proves the
@@ -1033,10 +1113,15 @@ async def initial_scan(vault_path: Path, client: httpx.AsyncClient, token: str) 
     # - a successful delete drops the fingerprint (see _process_batch), so a
     #   file recreated with identical content still resyncs.
     pending_paths = {path for path, _ in _event_log.pending()} if _event_log is not None else set()
-    known_paths = await _fetch_known_source_paths(client)
-    to_sync: list[Path] = []
+    # One source-paths lookup per discovered tenancy — the API scopes the
+    # listing to the X-User-Id owner, so a single shared set would confuse a
+    # user's note for a bootstrap note (and vice versa).
+    known_by_user = {uid: await _fetch_known_source_paths(client, user_id=uid) for uid in files_by_user}
+    to_sync: list[tuple[Path, int]] = []
     skipped = 0
     for filepath in md_files:
+        uid = _user_id_for_path(filepath)
+        known_paths = known_by_user.get(uid)
         stored = _fingerprints.get(str(filepath))
         if (
             stored is not None
@@ -1049,7 +1134,7 @@ async def initial_scan(vault_path: Path, client: httpx.AsyncClient, token: str) 
             if read is not None and _fingerprint(read[0]) == stored.hash:
                 skipped += 1
                 continue
-        to_sync.append(filepath)
+        to_sync.append((filepath, uid))
     logger.info(
         "[vault] Initial scan: %d markdown files found, %d unchanged skipped",
         len(md_files),
@@ -1058,11 +1143,11 @@ async def initial_scan(vault_path: Path, client: httpx.AsyncClient, token: str) 
 
     semaphore = asyncio.Semaphore(BATCH_CONCURRENCY)
 
-    async def process_file(filepath: Path) -> None:
+    async def process_file(filepath: Path, user_id: int) -> None:
         async with semaphore:
-            await import_or_update_note(filepath, client, token, bulk_import=True)
+            await import_or_update_note(filepath, client, token, bulk_import=True, user_id=user_id)
 
-    await asyncio.gather(*(process_file(filepath) for filepath in to_sync), return_exceptions=True)
+    await asyncio.gather(*(process_file(filepath, uid) for filepath, uid in to_sync), return_exceptions=True)
 
     # Best-effort derived-data rebuild (#2305): a persistent 4xx/5xx or a
     # transport error here must not propagate out of watch_vault — it used
@@ -1071,22 +1156,24 @@ async def initial_scan(vault_path: Path, client: httpx.AsyncClient, token: str) 
     # permanent vault-sync death. Log with context and continue; the next
     # worker start retries the rebuild.
     try:
-        for _attempt in range(2):
-            current_token = await get_auth_token(client)
-            headers = {"X-Request-ID": get_correlation_id()}
-            if current_token:
-                headers["Authorization"] = f"Bearer {current_token}"
-            r = await client.post(f"{settings.api_url}/notes/rebuild-derived", headers=headers, timeout=30.0)
-            if r.status_code == 401:
-                logger.warning("[vault] Auth expired while rebuilding derived, refreshing token")
-                await get_auth_token(client, force=True)
-                continue
-            if r.status_code >= 400:
-                logger.warning(
-                    "[vault] rebuild-derived failed with HTTP %d; continuing to live watch",
-                    r.status_code,
-                )
-            break
+        for rebuild_uid in sorted({1, *files_by_user.keys()}):
+            for _attempt in range(2):
+                current_token = await get_auth_token(client)
+                headers = {"X-Request-ID": get_correlation_id()}
+                if current_token:
+                    headers["Authorization"] = f"Bearer {current_token}"
+                _tenancy_headers(headers, rebuild_uid)
+                r = await client.post(f"{settings.api_url}/notes/rebuild-derived", headers=headers, timeout=30.0)
+                if r.status_code == 401:
+                    logger.warning("[vault] Auth expired while rebuilding derived, refreshing token")
+                    await get_auth_token(client, force=True)
+                    continue
+                if r.status_code >= 400:
+                    logger.warning(
+                        "[vault] rebuild-derived failed with HTTP %d; continuing to live watch",
+                        r.status_code,
+                    )
+                break
     except Exception as e:
         # Exception type only — str(e) can embed request URLs carrying
         # sensitive params; tracebacks leak the same (#1299, #1301).
@@ -1136,6 +1223,11 @@ async def _process_batch(
                 candidate = Path(new_path)
                 if not candidate.exists():
                     continue
+                # A rename only applies within one tenancy root (#2595): a
+                # delete+add pair crossing ``.users/{uid}`` boundaries is a
+                # delete in one user's vault plus a create in another's.
+                if _user_id_for_path(old_path) != _user_id_for_path(new_path):
+                    continue
                 # Size gate (#1537): identical files have identical st_size, so
                 # a candidate whose byte size differs from the deleted file's
                 # recorded size can never match its hash — skipping it on a
@@ -1181,6 +1273,7 @@ async def _process_batch(
                 logger.warning("[vault] Skipping invalid queued path %s", _log_name(path))
                 event_log.remove(path)
                 return
+            user_id = _user_id_for_path(path)
             async with _locked_file(path):
                 try:
                     if change_type == Change.deleted and Path(path).exists():
@@ -1192,9 +1285,9 @@ async def _process_batch(
                     # Shield the critical write so a shutdown cancellation
                     # does not interrupt a mid-flight API call (#371).
                     if change_type == Change.deleted:
-                        ok = await asyncio.shield(delete_note_by_path(path, client, token))
+                        ok = await asyncio.shield(delete_note_by_path(path, client, token, user_id=user_id))
                     else:
-                        ok = await asyncio.shield(import_or_update_note(Path(path), client, token))
+                        ok = await asyncio.shield(import_or_update_note(Path(path), client, token, user_id=user_id))
                     if ok:
                         event_log.remove(path)
                         if change_type == Change.deleted:
@@ -1236,7 +1329,9 @@ async def _process_batch(
                 return
             async with _locked_file(old_path):
                 try:
-                    ok = await asyncio.shield(rename_note_path(old_path, Path(new_path), client, token))
+                    ok = await asyncio.shield(
+                        rename_note_path(old_path, Path(new_path), client, token, user_id=_user_id_for_path(new_path))
+                    )
                     if ok:
                         event_log.remove(old_path)
                         event_log.remove(new_path)

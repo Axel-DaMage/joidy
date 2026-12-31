@@ -22,11 +22,13 @@ import asyncio
 import hmac
 import json
 import logging
+import re
 import threading
 import time
 from collections.abc import Callable, Coroutine
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
+from urllib.parse import parse_qs, urlparse
 
 import task_status
 from config import settings
@@ -48,6 +50,16 @@ GIT_OP_TIMEOUT = 120.0
 # INTERNAL_SECRET is set — a declared Content-Length must be bounded before
 # rfile.read() trusts it (#2306).
 MAX_BODY_BYTES = 64 * 1024
+
+# ``vault_id`` selects the tenancy vault for /git/* ops (#2595):
+# ``default`` is the bootstrap root; ``user:{id}`` a per-user root under
+# ``{mount}/.users/{id}``. Anything else is rejected — never let a caller
+# smuggle a path segment into the worker's vault-dir mapping.
+_VAULT_ID_RE = re.compile(r"^(default|user:[1-9][0-9]{0,9})$")
+
+
+def _valid_vault_id(value: Any) -> bool:
+    return isinstance(value, str) and bool(_VAULT_ID_RE.fullmatch(value))
 
 
 def set_main_loop(loop: asyncio.AbstractEventLoop) -> None:
@@ -135,10 +147,14 @@ class _MetricsHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
-        elif self.path == "/git/status":
+        elif self.path == "/git/status" or self.path.startswith("/git/status?"):
             if not _secret_ok(self):
                 return self._unauthorized()
-            self._dispatch_git(git_sync_watcher.status_snapshot)
+            query = parse_qs(urlparse(self.path).query)
+            vault_id = (query.get("vault_id") or ["default"])[0]
+            if not _valid_vault_id(vault_id):
+                return self._json(400, {"ok": False, "detail": "invalid vault_id"})
+            self._dispatch_git(lambda: git_sync_watcher.status_snapshot(vault_id))
         else:
             self.send_response(404)
             self.end_headers()
@@ -177,6 +193,10 @@ class _MetricsHandler(BaseHTTPRequestHandler):
             except Exception:
                 self._json(400, {"ok": False, "detail": "invalid JSON body"})
                 return
+        vault_id = body.get("vault_id", "default")
+        if not _valid_vault_id(vault_id):
+            self._json(400, {"ok": False, "detail": "invalid vault_id"})
+            return
         if self.path == "/git/init-repo":
             repo_url = body.get("repo_url")
             if not isinstance(repo_url, str) or not repo_url.strip():
@@ -189,16 +209,17 @@ class _MetricsHandler(BaseHTTPRequestHandler):
                     commit_message=str(body.get("commit_message") or "Initial commit from Joidy"),
                     auto_push=bool(body.get("auto_push", True)),
                     token=body.get("token") if isinstance(body.get("token"), str) else None,
+                    vault_id=vault_id,
                 )
             )
             return
         message = body.get("message")
         if self.path == "/git/pull":
-            self._dispatch_git(git_sync_watcher.manual_pull)
+            self._dispatch_git(lambda: git_sync_watcher.manual_pull(vault_id))
         elif self.path == "/git/push":
-            self._dispatch_git(git_sync_watcher.manual_push)
+            self._dispatch_git(lambda: git_sync_watcher.manual_push(vault_id))
         else:
-            self._dispatch_git(lambda: git_sync_watcher.manual_commit(message))
+            self._dispatch_git(lambda: git_sync_watcher.manual_commit(message, vault_id))
 
     def log_message(self, format: str, *args: Any) -> None:
         pass  # Suppress default access logging

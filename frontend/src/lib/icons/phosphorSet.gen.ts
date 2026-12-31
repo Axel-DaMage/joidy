@@ -60,6 +60,7 @@ import P_CloudRain from 'phosphor-svelte/lib/CloudRain';
 import P_Code from 'phosphor-svelte/lib/Code';
 import P_CodeXml from 'phosphor-svelte/lib/Code';
 import P_Coffee from 'phosphor-svelte/lib/Coffee';
+import P_Command from 'phosphor-svelte/lib/Command';
 import P_Copy from 'phosphor-svelte/lib/Copy';
 import P_CornerDownLeft from 'phosphor-svelte/lib/ArrowElbowDownLeft';
 import P_Crown from 'phosphor-svelte/lib/Crown';
@@ -112,6 +113,7 @@ import P_Image from 'phosphor-svelte/lib/Image';
 import P_Inbox from 'phosphor-svelte/lib/Tray';
 import P_Info from 'phosphor-svelte/lib/Info';
 import P_Italic from 'phosphor-svelte/lib/TextItalic';
+import P_Keyboard from 'phosphor-svelte/lib/Keyboard';
 import P_Languages from 'phosphor-svelte/lib/Translate';
 import P_Layers from 'phosphor-svelte/lib/Stack';
 import P_LayoutDashboard from 'phosphor-svelte/lib/SquaresFour';
@@ -276,6 +278,7 @@ export const PHOSPHOR_SET: Record<string, any> = {
   Code: P_Code,
   CodeXml: P_CodeXml,
   Coffee: P_Coffee,
+  Command: P_Command,
   Copy: P_Copy,
   CornerDownLeft: P_CornerDownLeft,
   Crown: P_Crown,
@@ -328,6 +331,7 @@ export const PHOSPHOR_SET: Record<string, any> = {
   Inbox: P_Inbox,
   Info: P_Info,
   Italic: P_Italic,
+  Keyboard: P_Keyboard,
   Languages: P_Languages,
   Layers: P_Layers,
   LayoutDashboard: P_LayoutDashboard,

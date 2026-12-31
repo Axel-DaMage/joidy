@@ -16,7 +16,7 @@ from database import get_db
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from models.note import Note
 from pydantic import BaseModel, Field
-from services.auth_service import _connection_host, _is_loopback, verify_internal_token
+from services.auth_service import _connection_host, _is_loopback, get_current_user, verify_internal_token
 from services.collab_service import (
     authorize_collab_connection,
     create_share,
@@ -104,9 +104,13 @@ class CrdtPersistIn(BaseModel):
 
 
 @router.get("/{note_id}/collaborators")
-def get_note_collaborators(note_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
+def get_note_collaborators(
+    note_id: int,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user),
+) -> dict[str, Any]:
     """List users currently editing ``note_id`` in the Yjs room."""
-    note = db.query(Note).filter(Note.id == note_id).first()
+    note = db.query(Note).filter(Note.id == note_id, Note.user_id == user_id).first()
     if note is None:
         raise HTTPException(status_code=404, detail="Note not found")
     collaborators, yjs_available = fetch_yjs_collaborators(note_id)
@@ -119,9 +123,13 @@ def get_note_collaborators(note_id: int, db: Session = Depends(get_db)) -> dict[
 
 
 @router.get("/{note_id}/shares")
-def get_note_shares(note_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
+def get_note_shares(
+    note_id: int,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user),
+) -> dict[str, Any]:
     """List share links and permissions for ``note_id``."""
-    shares = list_shares(db, note_id)
+    shares = list_shares(db, note_id, user_id)
     if shares is None:
         raise HTTPException(status_code=404, detail="Note not found")
     public_url = get_public_url(db)
@@ -132,7 +140,12 @@ def get_note_shares(note_id: int, db: Session = Depends(get_db)) -> dict[str, An
 
 
 @router.post("/{note_id}/shares", status_code=status.HTTP_201_CREATED)
-def create_note_share(note_id: int, payload: ShareCreateIn, db: Session = Depends(get_db)) -> dict[str, Any]:
+def create_note_share(
+    note_id: int,
+    payload: ShareCreateIn,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user),
+) -> dict[str, Any]:
     """Create a collaborator share link for ``note_id``."""
     try:
         share = create_share(
@@ -141,6 +154,7 @@ def create_note_share(note_id: int, payload: ShareCreateIn, db: Session = Depend
             role=payload.role,
             label=payload.label,
             expires_at=payload.expires_at,
+            user_id=user_id,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -155,6 +169,7 @@ def patch_note_share(
     share_id: int,
     payload: ShareUpdateIn,
     db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Update a share link's role, label, or expiration."""
     try:
@@ -166,6 +181,7 @@ def patch_note_share(
             label=payload.label,
             expires_at=payload.expires_at,
             clear_expires_at=payload.clear_expires_at,
+            user_id=user_id,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -175,9 +191,14 @@ def patch_note_share(
 
 
 @router.delete("/{note_id}/shares/{share_id}")
-def revoke_note_share(note_id: int, share_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
+def revoke_note_share(
+    note_id: int,
+    share_id: int,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user),
+) -> dict[str, Any]:
     """Revoke a collaborator share link."""
-    deleted = delete_share(db, note_id, share_id)
+    deleted = delete_share(db, note_id, share_id, user_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Share not found")
     return {"status": "deleted", "note_id": note_id, "share_id": share_id}

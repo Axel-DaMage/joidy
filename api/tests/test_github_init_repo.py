@@ -7,14 +7,20 @@ created, local init/push failed — no destructive auto-delete), and JWT auth.
 """
 
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 import pytest
+from database import get_db
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
+from main import app
 from models.github import GitHubOrg, GitHubRepo
 from models.vault_git import VaultGitLink
 from services import github_service as gh_svc
+from services.auth_service import get_current_user, get_current_user_or_internal
 from sqlalchemy import delete
 
 ENDPOINT = "/integrations/github/vault/init-repo"
@@ -112,6 +118,29 @@ def _mock_http_client(post_return):
     return mock_client, cm
 
 
+@contextmanager
+def as_user(db_session, user_id: int) -> Iterator[TestClient]:
+    """Yield a TestClient authenticated as ``user_id`` (same override pattern
+    as test_vault_tenancy.as_user) for tenancy assertions."""
+
+    def override_db():
+        yield db_session
+
+    def override_user():
+        return user_id
+
+    original = dict(app.dependency_overrides)
+    app.dependency_overrides[get_db] = override_db
+    app.dependency_overrides[get_current_user] = override_user
+    app.dependency_overrides[get_current_user_or_internal] = override_user
+    try:
+        with TestClient(app, client=("127.0.0.1", 50000)) as other:
+            yield other
+    finally:
+        app.dependency_overrides.clear()
+        app.dependency_overrides.update(original)
+
+
 # ── Service unit tests: create_repo ─────────────────────────────────────
 
 
@@ -119,7 +148,7 @@ def _mock_http_client(post_return):
 async def test_create_repo_personal(token_mode):
     mock_client, cm = _mock_http_client(_resp(_created_repo("notes-vault", "alice")))
     with patch("services.github_service.http_client", return_value=cm):
-        repo = await gh_svc.create_repo("notes-vault", description="My notes", private=True)
+        repo = await gh_svc.create_repo("notes-vault", description="My notes", private=True, token="tok")
 
     assert repo["full_name"] == "alice/notes-vault"
     call = mock_client.post.call_args
@@ -139,7 +168,7 @@ async def test_create_repo_does_not_strand_on_missing_read_org_scope(token_mode)
         _resp(_created_repo("notes-vault", "alice"), headers={"x-oauth-scopes": "repo"})
     )
     with patch("services.github_service.http_client", return_value=cm):
-        repo = await gh_svc.create_repo("notes-vault", private=True)
+        repo = await gh_svc.create_repo("notes-vault", private=True, token="tok")
 
     assert repo["full_name"] == "alice/notes-vault"
 
@@ -148,7 +177,7 @@ async def test_create_repo_does_not_strand_on_missing_read_org_scope(token_mode)
 async def test_create_repo_org(token_mode):
     mock_client, cm = _mock_http_client(_resp(_created_repo("team-vault", "acme-org", owner_type="Organization")))
     with patch("services.github_service.http_client", return_value=cm):
-        repo = await gh_svc.create_repo("team-vault", private=False, org="acme-org")
+        repo = await gh_svc.create_repo("team-vault", private=False, org="acme-org", token="tok")
 
     assert repo["full_name"] == "acme-org/team-vault"
     call = mock_client.post.call_args
@@ -172,7 +201,7 @@ async def test_create_repo_already_exists_maps_to_409(token_mode):
     _, cm = _mock_http_client(err)
     with patch("services.github_service.http_client", return_value=cm):
         with pytest.raises(HTTPException) as exc_info:
-            await gh_svc.create_repo("existing-vault")
+            await gh_svc.create_repo("existing-vault", token="tok")
     assert exc_info.value.status_code == 409
     assert "already exists" in str(exc_info.value.detail).lower()
 
@@ -201,6 +230,7 @@ async def test_init_vault_repo_delegates_to_worker(token_mode, monkeypatch):
             "main",
             commit_message="Initial commit from Joidy",
             auto_push=True,
+            token="tok",
         )
 
     assert result["ok"] is True
@@ -211,6 +241,8 @@ async def test_init_vault_repo_delegates_to_worker(token_mode, monkeypatch):
     assert call.kwargs["headers"] == {"X-Internal-Secret": "sec123"}
     assert call.kwargs["json"]["repo_url"] == "https://github.com/alice/my-vault.git"
     assert call.kwargs["json"]["auto_push"] is True
+    # The caller's resolved credential is forwarded verbatim — no env re-injection (#2594).
+    assert call.kwargs["json"]["token"] == "tok"
 
 
 @pytest.mark.asyncio
@@ -300,7 +332,9 @@ def test_init_repo_endpoint_success_personal(client, db_session, token_mode):
     assert body["commitSha"] == "deadbeef1234"
     assert body["pushed"] is True
     assert body["gitignoreCreated"] is True
-    mock_create.assert_awaited_once_with(name="my-vault", description="Vault notes", private=True, org=None)
+    mock_create.assert_awaited_once_with(
+        name="my-vault", description="Vault notes", private=True, org=None, token="tok"
+    )
     mock_init.assert_awaited_once()
     link = db_session.query(VaultGitLink).filter(VaultGitLink.vault_id == "default").first()
     assert link is not None
@@ -342,7 +376,7 @@ def test_init_repo_endpoint_org_and_auto_push_false(client, token_mode):
     assert body["pushed"] is False
     assert body["commitSha"] == "111222333"
     assert body["branch"] == "notes"
-    mock_create.assert_awaited_once_with(name="org-vault", description=None, private=False, org="acme-org")
+    mock_create.assert_awaited_once_with(name="org-vault", description=None, private=False, org="acme-org", token="tok")
     assert mock_init.call_args.kwargs["auto_push"] is False
     assert mock_init.call_args.kwargs["commit_message"] == "First snapshot"
 
@@ -412,6 +446,36 @@ def test_init_repo_endpoint_partial_failure_unknown_step_maps_to_init(client, to
     assert detail["failedStep"] == "init"
     assert detail["message"] == "Vault git initialization failed"
     assert "leaked internals" not in resp.text
+
+
+def test_init_repo_endpoint_member_fails_closed_before_create(db_session, token_mode):
+    """#2595: a non-bootstrap user must not mint repos under the owner's
+    GitHub account — no per-user credential source exists, so init-repo
+    fails closed (403) before any upstream call."""
+    with (
+        as_user(db_session, 2) as member,
+        patch("routers.integrations.github.gh_svc.create_repo", new=AsyncMock()) as mock_create,
+        patch("routers.integrations.github.gh_svc.init_vault_repo", new=AsyncMock()) as mock_init,
+    ):
+        resp = member.post(ENDPOINT, json={"name": "member-vault"})
+
+    assert resp.status_code == 403
+    assert "credential" in resp.json()["detail"].lower()
+    mock_create.assert_not_awaited()
+    mock_init.assert_not_awaited()
+
+
+def test_init_repo_endpoint_member_cannot_use_org_escape(db_session, token_mode):
+    """#2595: the org path must fail closed too — a member naming an org the
+    owner's PAT belongs to would otherwise mint repos under that account."""
+    with (
+        as_user(db_session, 7) as member,
+        patch("routers.integrations.github.gh_svc.create_repo", new=AsyncMock()) as mock_create,
+    ):
+        resp = member.post(ENDPOINT, json={"name": "member-org-vault", "org": "acme-org"})
+
+    assert resp.status_code == 403
+    mock_create.assert_not_awaited()
 
 
 def test_init_repo_endpoint_already_exists_returns_409(client, token_mode):

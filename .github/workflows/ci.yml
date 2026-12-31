@@ -1224,26 +1224,21 @@ jobs:
       # bumped — that is the gate working, not a flake. Keep these pins
       # current.
       #
-      # Accepted-risk exception (#2471): GHSA-g75f-g53v-794x affects
-      # bleach >= 6.3.0 <= 6.4.0 (linkify parse_email CPU exhaustion). No
-      # patched release exists — 6.4.0 is the latest on PyPI — and the
-      # vulnerable path is unreachable: the only consumer,
-      # api/services/sanitizer.py, calls bleach.clean() and never
-      # linkify()/parse_email. The flag is applied to all three audits so
-      # the gate does not re-break if bleach enters another tree
-      # transitively. Revisit and drop the flag once bleach ships a fix.
+      # The GHSA-g75f-g53v-794x accepted-risk exception (#2471) was retired
+      # in #2675: bleach had no patched release, so the HTML sanitizer
+      # migrated to nh3 and no --ignore-vuln flags remain.
       - name: pip-audit — API dependencies
-        run: pip-audit -r api/requirements.txt --ignore-vuln GHSA-g75f-g53v-794x
+        run: pip-audit -r api/requirements.txt
 
       # Paused with the ai-service test suite (#perf-overhaul): the deps are
       # dormant until the service is production-ready. Re-enable with the
       # same JOIDY_AI_SERVICE_CI repo variable that gates ai-service-test.
       - name: pip-audit — AI service dependencies
         if: vars.JOIDY_AI_SERVICE_CI == 'true'
-        run: pip-audit -r ai-service/requirements.txt --ignore-vuln GHSA-g75f-g53v-794x
+        run: pip-audit -r ai-service/requirements.txt
 
       - name: pip-audit — Worker dependencies
-        run: pip-audit -r worker/requirements.txt --ignore-vuln GHSA-g75f-g53v-794x
+        run: pip-audit -r worker/requirements.txt
 
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

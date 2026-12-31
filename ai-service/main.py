@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from typing import Annotated, Any
 
+import tool_registry
 from agent_loop import run_agent_loop
 from agent_memory import memories_context_block, recall_memories
 from agent_memory import router as agent_memory_router
@@ -247,6 +248,9 @@ class ClassifyRequest(BaseModel):
 class RAGRequest(BaseModel):
     question: str = Field(max_length=settings.max_rag_question_chars)
     top_k: int = Field(default=5, ge=1, le=settings.max_rag_top_k)
+    # Resolved by the api caller from the requester's JWT; the retrieval
+    # query is scoped to this owner's notes (#2591).
+    user_id: int = Field(default=1, ge=1)
 
 
 def _estimate_tokens(text: str) -> int:
@@ -271,9 +275,10 @@ class ChatRequest(BaseModel):
     messages: list[ChatMessage] = Field(min_length=1, max_length=settings.max_chat_messages)
     context: ChatContext | None = None
     stream: bool = False
-    # Scopes agent-memory recall to the calling user (#2551); the api always
-    # sends it, default keeps direct/internal callers on the single-user row.
-    user_id: int = 1
+    # Resolved by the api caller from the requester's JWT — scopes both RAG
+    # retrieval (#2591) and agent-memory recall (#2551) to this owner's data;
+    # the default keeps direct/internal callers on the single-user row.
+    user_id: int = Field(default=1, ge=1)
 
 
 def _get_provider_info() -> dict[str, Any]:
@@ -628,7 +633,7 @@ MAX_CONTEXT_NOTES = 5
 MAX_NOTE_CHARS = 2000
 
 
-async def _retrieve_note_context(question: str, top_k: int = 5) -> list[dict]:
+async def _retrieve_note_context(question: str, top_k: int = 5, user_id: int = 1) -> list[dict]:
     """Embed ``question`` and pull the most similar notes from pgvector (#1131).
 
     Returns ``[{"note_id", "title", "snippet"}]`` ordered by similarity.
@@ -649,6 +654,7 @@ async def _retrieve_note_context(question: str, top_k: int = 5) -> list[dict]:
         question_vector,
         limit=min(top_k, MAX_CONTEXT_NOTES),
         snippet_chars=MAX_NOTE_CHARS,
+        user_id=user_id,
     )
 
 
@@ -773,7 +779,7 @@ async def rag(req: RAGRequest) -> dict[str, Any]:
         # 1. Embed the question and find similar notes via pgvector cosine
         #    similarity (uses named parameters — PostgreSQL does not accept
         #    the SQLite "?" placeholder style, previously broken #398).
-        chunks = await _retrieve_note_context(req.question, req.top_k)
+        chunks = await _retrieve_note_context(req.question, req.top_k, req.user_id)
         context_chunks = [f"Nota: {c['title']}\nContenido: {c['snippet']}" for c in chunks]
 
         # 2. Generate an answer grounded in the retrieved notes.
@@ -955,7 +961,7 @@ async def plan_suggest(req: PlanSuggestRequest) -> dict[str, Any]:
     return {"suggestions": suggestions, "available": True, "provider": client.provider_name}
 
 
-def _fetch_cluster_rows(max_notes: int) -> Sequence[Any]:
+def _fetch_cluster_rows(max_notes: int, user_id: int = 1) -> Sequence[Any]:
     """Fetch ``(note_id, embedding)`` rows for clustering — synchronous DB I/O.
 
     Called via ``asyncio.to_thread`` so the psycopg2 round-trip never blocks
@@ -970,10 +976,11 @@ def _fetch_cluster_rows(max_notes: int) -> Sequence[Any]:
                 SELECT ne.note_id, ne.embedding
                 FROM note_embeddings ne
                 JOIN notes n ON n.id = ne.note_id
+                WHERE n.user_id = :user_id
                 ORDER BY n.created_at DESC
                 LIMIT :max_notes
             """),
-            {"max_notes": max_notes},
+            {"max_notes": max_notes, "user_id": user_id},
         ).fetchall()
 
 
@@ -1061,6 +1068,7 @@ async def cluster_notes(
     eps: float = Query(default=0.3, gt=0.0, le=2.0),
     min_samples: int = Query(default=3, ge=1, le=settings.max_cluster_min_samples),
     max_notes: int = Query(default=500, ge=1, le=settings.max_cluster_notes),
+    user_id: int = Query(default=1, ge=1),
 ) -> dict[str, Any]:
     """Cluster notes by embedding similarity using DBSCAN (#393).
 
@@ -1079,7 +1087,7 @@ async def cluster_notes(
 
     # psycopg2 is synchronous — the row fetch runs in a worker thread so it
     # never blocks the event loop (#1533).
-    rows = await asyncio.to_thread(_fetch_cluster_rows, max_notes)
+    rows = await asyncio.to_thread(_fetch_cluster_rows, max_notes, user_id)
 
     if len(rows) < min_samples:
         return {"clusters": [], "total_notes": len(rows)}
@@ -1227,7 +1235,7 @@ async def chat(req: ChatRequest) -> Any:
         # degrade to plain personal-context chat, not a 500.
         retrieved: list[dict] = []
         try:
-            retrieved = await _retrieve_note_context(last.content)
+            retrieved = await _retrieve_note_context(last.content, user_id=req.user_id)
         except Exception:
             logger.warning("Chat RAG retrieval failed; answering without note context", exc_info=True)
         sources = [n["title"] for n in retrieved]
@@ -1302,8 +1310,10 @@ class AgentRequest(BaseModel):
 
     messages: list[ChatMessage] = Field(min_length=1, max_length=settings.max_chat_messages)
     context: ChatContext | None = None
-    # Scopes agent-memory recall to the calling user (#2551).
-    user_id: int = 1
+    # Resolved by the api caller from the requester's JWT — scopes agent-memory
+    # recall (#2551) and is forwarded to the api agent-tools endpoints so tool
+    # queries stay owner-scoped (#2591).
+    user_id: int = Field(default=1, ge=1)
     # Optional per-request cap, clamped to the configured hard ceiling —
     # callers can only ever *lower* the bound.
     max_iterations: int | None = Field(default=None, ge=1, le=settings.agent_max_iterations)
@@ -1356,6 +1366,11 @@ async def agent(req: AgentRequest) -> dict[str, Any]:
             transcript,
             system_prompt=_build_chat_system_prompt(req.context, memories=agent_memories),
             max_iterations=iteration_cap,
+            # Bind the caller's user_id so every api tool callback stays
+            # owner-scoped (#2591). Resolved through the module so tests can
+            # monkeypatch tool_registry.execute_tool (same seam agent_loop's
+            # default executor uses).
+            executor=lambda name, args: tool_registry.execute_tool(name, args, user_id=req.user_id),
         )
         status = "success" if result.terminated_by == "completed" else "degraded"
         return {

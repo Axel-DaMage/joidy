@@ -19,6 +19,8 @@ class PersonalStreak(Base):
     __tablename__ = "personal_streaks"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    # Owner (#2593): pre-multi-user rows backfill to the bootstrap admin.
+    user_id: Mapped[int] = mapped_column(Integer, nullable=False, default=1, index=True)
     name: Mapped[str] = mapped_column(String, nullable=False)
     emoji: Mapped[str | None] = mapped_column(String, default="🔥")
     icon: Mapped[str | None] = mapped_column(String, default="")  # Lucide icon name (alternative to emoji)
@@ -60,8 +62,10 @@ class PersonalStreak(Base):
         # list_streaks filters on is_archived and category on every request (#403).
         Index("ix_personal_streaks_is_archived", "is_archived"),
         Index("ix_personal_streaks_category", "category"),
-        # Exactly one row per system_key (system streaks like 'daily_ritual').
-        Index("uq_personal_streaks_system_key", "system_key", unique=True),
+        # Exactly one row per (user, system_key) (#2593): each account gets
+        # its own system streaks like 'daily_ritual'. NULL system_key rows
+        # never conflict — PG treats NULLs as distinct, same as before.
+        Index("uq_personal_streaks_user_system_key", "user_id", "system_key", unique=True),
         Index("ix_personal_streaks_active", "id", postgresql_where=(is_archived == False)),  # noqa: E712 -- SQLAlchemy partial-index predicate requires ==
     )
 
@@ -70,6 +74,9 @@ class StreakCheckIn(Base):
     __tablename__ = "streak_checkins"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    # Denormalized owner (#2593): scoped reads/deletes never join back
+    # through personal_streaks — same convention as note_tags (#2591).
+    user_id: Mapped[int] = mapped_column(Integer, nullable=False, default=1, index=True)
     streak_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("personal_streaks.id", ondelete="CASCADE"), nullable=False
     )

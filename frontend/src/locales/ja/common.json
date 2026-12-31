@@ -448,6 +448,7 @@
       "appearance": "外観",
       "advanced": "詳細",
       "editor": "エディター",
+      "shortcuts": "キーボードショートカット",
       "vault": "ボールト",
       "git-sync": "Git同期",
       "integrations": "連携",
@@ -455,6 +456,7 @@
       "app": "アプリ",
       "desktop": "デスクトップ",
       "session": "セッション",
+      "users": "ユーザー",
       "services": "サービス",
       "developer": "開発者"
     },
@@ -462,6 +464,7 @@
       "appearance": "テーマ、時刻形式、言語、アクセントカラー、アイコン。",
       "advanced": "メタデータ、非表示フォルダー、ゴミ箱、タグライン。",
       "editor": "編集モード、vim、フォント、スペルチェック、折り返し、タイプライター、自動保存。",
+      "shortcuts": "アプリとエディターのショートカットを再割り当てします。変更はアカウントと同期されます。",
       "vault": "ボールトの場所と書き込みモード。",
       "git-sync": "ボールトをGitHubにリンクし、自動コミット・プッシュ・プルを設定します。",
       "integrations": "GitHub、Google、Strava、連絡先、Spotifyへの接続。",
@@ -469,6 +472,7 @@
       "app": "Joidyをアプリとしてデバイスにインストールします。",
       "desktop": "デスクトップアプリのバージョンと更新。",
       "session": "現在のユーザーとログアウト。",
+      "users": "ユーザーアカウントを管理します(管理者のみ)。",
       "services": "Joidyサービスの状態と操作。",
       "developer": "リポジトリと開発者モード。"
     },
@@ -597,7 +601,7 @@
     "editor": {
       "title": "エディター",
       "vimMode": "Vimモード",
-      "vimModeHint": "Markdownエディターでのモーダル NORMAL/INSERT 編集 (hjkl、dd、yy、p、i、Esc)。",
+      "vimModeHint": "Markdown と Visual の両方のエディター画面でモーダル NORMAL/INSERT 編集 (hjkl、dd、yy、p、i、Esc)。Visual モードは vim のサブセットをサポートします（カウントやビジュアル選択はありません）。",
       "vimModeTouchHint": "タッチ専用デバイスでは利用できません。",
       "on": "オン",
       "off": "オフ",
@@ -624,12 +628,55 @@
       "autosaveDelay": "自動保存の遅延",
       "autosaveDelayHint": "編集が自動保存されるまでのアイドル時間。"
     },
+    "shortcuts": {
+      "hint": "+をクリックして新しいキーバインドを記録します。\"Ctrl\" は Windows/Linux の Ctrl、macOS の ⌘ を意味します。競合は警告です — 最初に一致したコマンドが優先されます。",
+      "vimHint": "Vim の NORMAL/INSERT 列は、そのモードが有効な間だけコマンドをバインドします。Vim 独自のモーション (hjkl、dd…) は固定です — 修飾キーなしのバインドはエディターのテキスト外にフォーカスがあるときだけ発火するため、修飾キーとの組み合わせを推奨します。",
+      "groupGlobal": "グローバル",
+      "groupEditor": "エディター",
+      "colEditor": "エディター",
+      "colVimNormal": "Vim ノーマル",
+      "colVimInsert": "Vim インサート",
+      "customized": "{count} 件カスタマイズ済み",
+      "resetAll": "すべてリセット",
+      "resetDefault": "デフォルトに戻す",
+      "addBinding": "バインドを追加",
+      "removeBinding": "{chord} を削除",
+      "unbound": "未割り当て",
+      "recording": "キーを押してください…",
+      "bareChordRejected": "{chord} は vim スコープ外では修飾キー（Ctrl/⌘ または Alt）が必要です。",
+      "conflict": "{chord} は {commands} と競合しています"
+    },
     "session": {
       "title": "セッション",
       "logout": "ログアウト",
       "noUser": "セッションなし",
       "loggedOut": "ログアウトしました",
-      "hint": "ログアウトするとログイン画面に戻ります。"
+      "hint": "ログアウトするとログイン画面に戻ります。",
+      "profileTitle": "プロフィール",
+      "username": "ユーザー名",
+      "usernamePh": "ログイン名",
+      "saveProfile": "プロフィールを保存",
+      "profileSaved": "プロフィールを更新しました",
+      "passwordTitle": "パスワードを変更",
+      "currentPassword": "現在のパスワード",
+      "newPassword": "新しいパスワード",
+      "confirmPassword": "パスワードを確認",
+      "passwordMismatch": "パスワードが一致しません",
+      "passwordEmpty": "新しいパスワードを入力してください",
+      "changePassword": "パスワードを変更",
+      "passwordChanged": "パスワードを更新しました",
+      "sessionsTitle": "アクティブなセッション",
+      "sessionsLoading": "セッションを読み込み中…",
+      "sessionEntry": "セッション",
+      "currentDevice": "このデバイス",
+      "lastActive": "最終アクティブ",
+      "firstSeen": "初回ログイン",
+      "expires": "有効期限",
+      "revoke": "取り消す",
+      "sessionRevoked": "セッションを取り消しました",
+      "sessionsEmpty": "アクティブなセッションが見つかりません。",
+      "apiDown": "プロフィールとパスワードの管理にはユーザー API が必要ですが、このバックエンドではまだ利用できません。",
+      "sessionsApiDown": "セッション API はこのバックエンドではまだ利用できません。"
     },
     "status": {
       "connected": "接続済み",
@@ -819,6 +866,31 @@
       "confirmShutdown": "シャットダウンを確認",
       "dockerUnavailable": "Dockerが利用できません。CLI (`joidy down`) でサービスを停止してください。",
       "hint": "休止: AI ServiceとWorkerを停止します (APIとデータベースは利用可能なまま)。シャットダウン: APIとデータベース以外をすべて停止します — 再起動には `joidy up` を使います。"
+    },
+    "roles": {
+      "admin": "管理者",
+      "editor": "編集者",
+      "commenter": "コメント者",
+      "viewer": "閲覧者"
+    },
+    "users": {
+      "usernamePh": "新しいユーザー名",
+      "role": "ロール",
+      "create": "ユーザーを作成",
+      "createHint": "新しいユーザーは初回ログイン時にパスワードを設定します。",
+      "created": "ユーザー「{name}」を作成しました",
+      "you": "あなた",
+      "passwordPending": "パスワード未設定",
+      "active": "アクティブ",
+      "inactive": "非アクティブ",
+      "revokeSessions": "すべてのデバイスからログアウト",
+      "sessionsRevoked": "「{name}」のすべてのセッションを取り消しました",
+      "delete": "ユーザーを削除",
+      "deleteConfirm": "「{name}」を削除しますか?この操作は取り消せません。",
+      "deleted": "ユーザー「{name}」を削除しました",
+      "empty": "ユーザーが見つかりません。",
+      "loading": "ユーザーを読み込み中…",
+      "apiDown": "ユーザー API はこのバックエンドではまだ利用できません。"
     }
   },
   "quickCapture": {
@@ -1536,6 +1608,43 @@
     "saveError": "ノートを保存できませんでした。もう一度お試しください。",
     "momentaryTitle": "一時的な下書き"
   },
+  "commands": {
+    "app": {
+      "commandPalette": "コマンドパレットを切り替え",
+      "openSettings": "設定を開く"
+    },
+    "editor": {
+      "save": "ノートを保存",
+      "undo": "元に戻す",
+      "redo": "やり直し",
+      "togglePreview": "プレビューを切り替え",
+      "toggleWysiwyg": "Raw / ビジュアルエディターを切り替え",
+      "toggleZen": "禅モードを切り替え",
+      "exitZen": "禅モードを終了",
+      "prevNote": "前のノート",
+      "nextNote": "次のノート",
+      "insertTemplate": "テンプレートを挿入",
+      "format": {
+        "bold": "書式: 太字",
+        "italic": "書式: 斜体",
+        "strikethrough": "書式: 取り消し線",
+        "h1": "書式: 見出し1",
+        "h2": "書式: 見出し2",
+        "h3": "書式: 見出し3",
+        "ul": "書式: 箇条書きリスト",
+        "ol": "書式: 番号付きリスト",
+        "link": "書式: リンク",
+        "quote": "書式: 引用",
+        "code": "書式: コードブロック"
+      },
+      "insertImage": "画像を挿入",
+      "insertFile": "ファイルを添付",
+      "exportMarkdown": "ノートをMarkdownとしてエクスポート",
+      "exportHtml": "ノートをHTMLとしてエクスポート",
+      "copyMarkdown": "ノートをMarkdownとしてコピー",
+      "delete": "ノートを削除"
+    }
+  },
   "treeContextMenu": {
     "newNoteHere": "ここに新しいノート",
     "rename": "名前を変更",
@@ -1797,6 +1906,26 @@
     "fileUploaded": "ファイルをアップロードしました",
     "visualPlaceholder": "何か書いてみましょう… (自動保存)",
     "markdownPlaceholder": "Markdownで入力… (自動保存、Ctrl+Pでプレビュー)",
+    "suggestNotesLabel": "ノートの候補",
+    "suggestCommandsLabel": "スラッシュコマンド",
+    "suggestNoNotes": "一致するノートがありません",
+    "suggestNoCommands": "一致するコマンドがありません",
+    "suggestCreate": "「{title}」を作成",
+    "suggestCreateFailed": "ノートを作成できませんでした",
+    "slash": {
+      "heading1": "見出し1",
+      "heading2": "見出し2",
+      "heading3": "見出し3",
+      "bulletList": "箇条書きリスト",
+      "orderedList": "番号付きリスト",
+      "taskList": "タスクリスト",
+      "quote": "引用",
+      "callout": "コールアウト",
+      "codeBlock": "コードブロック",
+      "table": "表",
+      "divider": "区切り線",
+      "dailyNote": "デイリーノートへのリンク"
+    },
     "backlinks": "バックリンク",
     "relatedNotes": "関連ノート (セマンティック)",
     "customizeIcon": "アイコンをカスタマイズ",
@@ -2021,7 +2150,14 @@
     "entering": "ログイン中…",
     "enter": "ログイン",
     "error": "ログインできませんでした。認証情報を確認してもう一度お試しください。",
-    "success": "ログインしました"
+    "success": "ログインしました",
+    "setPasswordHint": "このアカウントは管理者によって作成されました。続行するにはパスワードを設定してください。",
+    "newPassword": "新しいパスワード",
+    "confirmPassword": "パスワードを確認",
+    "passwordMismatch": "パスワードが一致しません",
+    "passwordEmpty": "新しいパスワードを入力してください",
+    "setPassword": "パスワードを設定",
+    "passwordSet": "パスワードを設定しました。ようこそ!"
   },
   "focus": {
     "modeLabel": "フォーカスモード",
@@ -2122,7 +2258,8 @@
       "navigation": "ナビゲーション",
       "actions": "アクション",
       "tags": "タグ",
-      "notes": "ノート"
+      "notes": "ノート",
+      "editor": "エディター"
     },
     "items": {
       "goDashboard": "ダッシュボードへ移動",

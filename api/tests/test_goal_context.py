@@ -4,6 +4,7 @@ from datetime import datetime
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
+from config import settings
 from fastapi.testclient import TestClient
 from models.goal import Goal, GoalContext, GoalState
 from services import joidy_vault_writer
@@ -163,7 +164,12 @@ def test_vault_restore_preserves_context_and_defaults_legacy(db_session: Session
         obj_dir = vault_path / "Objetivos"
         obj_dir.mkdir(parents=True)
 
-        with patch("services.joidy_vault_writer.get_objectives_dir", return_value=obj_dir):
+        # The vault writer confines managed-note writes to the effective vault
+        # root (#2592) — point the vault at the tmp dir the fixture built.
+        with (
+            patch("services.joidy_vault_writer.get_objectives_dir", return_value=obj_dir),
+            patch.object(settings, "vault_path", tmpdir),
+        ):
             goal_with_ctx = Goal(
                 id=999101,
                 title="Meta con contexto",

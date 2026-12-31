@@ -4,14 +4,15 @@
 """add agent_memories table (#2551)
 
 Revision ID: z0a1b2c3d4e5
-Revises: y8z9a0b1c2d3
+Revises: b2c3d4e5f6a7
 Create Date: 2026-01-02 00:00:00.000000
 
 Typed, expirable, user-scoped long-term memory for the AI agent. Distilled
 facts/preferences/commitments/people live here — distinct from
 ``note_embeddings``, which is a semantic retrieval index over raw note
-content. ``user_id`` defaults to 1 for existing single-user installs (#2554
-makes scoping real later).
+content. ``user_id`` keeps the tenancy convention (#2591): Integer column
+with ``server_default='1'`` so pre-existing rows belong to the bootstrap
+admin.
 """
 
 from collections.abc import Sequence
@@ -21,7 +22,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "z0a1b2c3d4e5"
-down_revision: str | None = "y8z9a0b1c2d3"
+down_revision: str | None = "b2c3d4e5f6a7"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

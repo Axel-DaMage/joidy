@@ -18,12 +18,22 @@ class TagGraphServiceTests(unittest.TestCase):
         self.SessionLocal = sessionmaker(bind=self.engine)
 
         with self.engine.begin() as conn:
-            conn.execute(text("CREATE TABLE note_tags (note_id INTEGER NOT NULL, tag_id INTEGER NOT NULL)"))
+            # user_id mirrors the real schema (#2591): co-occurrences are
+            # computed per owner and the service's raw SQL filters/writes it.
+            conn.execute(
+                text(
+                    "CREATE TABLE note_tags ("
+                    "note_id INTEGER NOT NULL, "
+                    "tag_id INTEGER NOT NULL, "
+                    "user_id INTEGER NOT NULL DEFAULT 1)"
+                )
+            )
             conn.execute(
                 text(
                     "CREATE TABLE tag_cooccurrences ("
                     "tag_a_id INTEGER NOT NULL, "
                     "tag_b_id INTEGER NOT NULL, "
+                    "user_id INTEGER NOT NULL DEFAULT 1, "
                     "weight INTEGER NOT NULL)"
                 )
             )
@@ -93,6 +103,44 @@ class TagGraphServiceTests(unittest.TestCase):
         # (1, 3) lands once even though both its tags are in the sync set;
         # (1, 2) is rebuilt because tag 1 is touched.
         self.assertEqual(rows, [(1, 2, 2), (1, 3, 2)])
+
+    def test_rebuild_ignores_other_users_note_tags(self) -> None:
+        """Rows owned by another user must not contribute to this owner's
+        co-occurrences and must survive the rebuild (#2591)."""
+        with self.engine.begin() as conn:
+            # Two notes sharing the pair — the rebuild keeps only weight ≥ 2.
+            conn.execute(
+                text(
+                    "INSERT INTO note_tags (note_id, tag_id, user_id) VALUES "
+                    "(9, 1, 2), (9, 2, 2), (10, 1, 2), (10, 2, 2)"
+                )
+            )
+
+        with self.SessionLocal() as db:
+            rebuild_tag_cooccurrences(db, user_id=1)
+            db.commit()
+            rows = db.execute(
+                text(
+                    "SELECT tag_a_id, tag_b_id, user_id, weight FROM tag_cooccurrences "
+                    "ORDER BY user_id, tag_a_id, tag_b_id"
+                )
+            ).fetchall()
+
+        # User 1's rebuild sees only user-1 note_tags; user 2's rows stay out.
+        self.assertEqual(rows, [(1, 2, 1, 2)])
+
+        # A rebuild for user 2 produces its own independent row.
+        with self.SessionLocal() as db:
+            rebuild_tag_cooccurrences(db, user_id=2)
+            db.commit()
+            rows = db.execute(
+                text(
+                    "SELECT tag_a_id, tag_b_id, user_id, weight FROM tag_cooccurrences "
+                    "ORDER BY user_id, tag_a_id, tag_b_id"
+                )
+            ).fetchall()
+
+        self.assertEqual(rows, [(1, 2, 1, 2), (1, 2, 2, 2)])
 
 
 if __name__ == "__main__":

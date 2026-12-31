@@ -448,6 +448,7 @@
       "appearance": "外观",
       "advanced": "高级",
       "editor": "编辑器",
+      "shortcuts": "键盘快捷键",
       "vault": "笔记库",
       "git-sync": "Git 同步",
       "integrations": "集成",
@@ -455,6 +456,7 @@
       "app": "应用",
       "desktop": "桌面",
       "session": "会话",
+      "users": "用户",
       "services": "服务",
       "developer": "开发者"
     },
@@ -462,6 +464,7 @@
       "appearance": "主题、时间格式、语言、强调色和图标。",
       "advanced": "元数据、隐藏文件夹、回收站和标签行。",
       "editor": "编辑模式、Vim、字体、拼写检查、换行、打字机和自动保存。",
+      "shortcuts": "重新绑定应用和编辑器快捷键。更改会与你的账户同步。",
       "vault": "笔记库位置和写入模式。",
       "git-sync": "将笔记库关联到 GitHub，并配置自动提交、推送和拉取。",
       "integrations": "连接 GitHub、Google、Strava、联系人和 Spotify。",
@@ -469,6 +472,7 @@
       "app": "将 Joidy 作为应用安装到你的设备。",
       "desktop": "桌面应用版本与更新。",
       "session": "当前用户与退出登录。",
+      "users": "管理用户账户(仅管理员)。",
       "services": "Joidy 服务的状态与控制。",
       "developer": "仓库与开发者模式。"
     },
@@ -597,7 +601,7 @@
     "editor": {
       "title": "编辑器",
       "vimMode": "Vim 模式",
-      "vimModeHint": "在 Markdown 编辑器中进行 NORMAL/INSERT 模态编辑（hjkl、dd、yy、p、i、Esc）。",
+      "vimModeHint": "在 Markdown 和 Visual 两种编辑器界面中进行 NORMAL/INSERT 模态编辑（hjkl、dd、yy、p、i、Esc）。Visual 模式支持 vim 子集（不支持计数或可视选择）。",
       "vimModeTouchHint": "纯触屏设备上不可用。",
       "on": "开",
       "off": "关",
@@ -624,12 +628,55 @@
       "autosaveDelay": "自动保存延迟",
       "autosaveDelayHint": "编辑后自动保存前的空闲时间。"
     },
+    "shortcuts": {
+      "hint": "点击 + 录制新的按键绑定。\"Ctrl\" 在 Windows/Linux 上指 Ctrl，在 macOS 上指 ⌘。冲突仅为警告 — 第一个匹配的命令生效。",
+      "vimHint": "Vim NORMAL/INSERT 列仅在该模式激活时绑定命令。Vim 自身的移动键（hjkl、dd…）是固定的 — 那里的无修饰键绑定只在焦点位于编辑器文本之外时触发，因此建议使用带修饰键的组合。",
+      "groupGlobal": "全局",
+      "groupEditor": "编辑器",
+      "colEditor": "编辑器",
+      "colVimNormal": "Vim 普通",
+      "colVimInsert": "Vim 插入",
+      "customized": "{count} 项已自定义",
+      "resetAll": "全部重置",
+      "resetDefault": "恢复默认",
+      "addBinding": "添加绑定",
+      "removeBinding": "移除 {chord}",
+      "unbound": "未绑定",
+      "recording": "请按键…",
+      "bareChordRejected": "{chord} 在 vim 作用域外需要修饰键（Ctrl/⌘ 或 Alt）。",
+      "conflict": "{chord} 与 {commands} 冲突"
+    },
     "session": {
       "title": "会话",
       "logout": "退出登录",
       "noUser": "无会话",
       "loggedOut": "已退出登录",
-      "hint": "退出登录以返回登录界面。"
+      "hint": "退出登录以返回登录界面。",
+      "profileTitle": "个人资料",
+      "username": "用户名",
+      "usernamePh": "你的登录名",
+      "saveProfile": "保存资料",
+      "profileSaved": "资料已更新",
+      "passwordTitle": "修改密码",
+      "currentPassword": "当前密码",
+      "newPassword": "新密码",
+      "confirmPassword": "确认密码",
+      "passwordMismatch": "两次输入的密码不一致",
+      "passwordEmpty": "请输入新密码",
+      "changePassword": "修改密码",
+      "passwordChanged": "密码已更新",
+      "sessionsTitle": "活跃会话",
+      "sessionsLoading": "正在加载会话…",
+      "sessionEntry": "会话",
+      "currentDevice": "此设备",
+      "lastActive": "最近活跃",
+      "firstSeen": "首次登录",
+      "expires": "到期",
+      "revoke": "撤销",
+      "sessionRevoked": "会话已撤销",
+      "sessionsEmpty": "未找到活跃会话。",
+      "apiDown": "个人资料与密码管理需要用户 API,此后端尚未提供。",
+      "sessionsApiDown": "会话 API 在此后端尚不可用。"
     },
     "status": {
       "connected": "已连接",
@@ -819,6 +866,31 @@
       "confirmShutdown": "确认停止",
       "dockerUnavailable": "Docker 不可用。请使用 CLI（`joidy down`）停止服务。",
       "hint": "休眠：停止 AI 服务和 Worker（API 和数据库保持可用）。停止：停止除 API 和数据库外的所有服务 — 使用 `joidy up` 重新启动。"
+    },
+    "roles": {
+      "admin": "管理员",
+      "editor": "编辑者",
+      "commenter": "评论者",
+      "viewer": "查看者"
+    },
+    "users": {
+      "usernamePh": "新用户名",
+      "role": "角色",
+      "create": "创建用户",
+      "createHint": "新用户将在首次登录时设置密码。",
+      "created": "已创建用户“{name}”",
+      "you": "你",
+      "passwordPending": "待设置密码",
+      "active": "活跃",
+      "inactive": "已停用",
+      "revokeSessions": "在所有设备上退出登录",
+      "sessionsRevoked": "已撤销“{name}”的所有会话",
+      "delete": "删除用户",
+      "deleteConfirm": "删除“{name}”?此操作无法撤销。",
+      "deleted": "已删除用户“{name}”",
+      "empty": "未找到用户。",
+      "loading": "正在加载用户…",
+      "apiDown": "用户 API 在此后端尚不可用。"
     }
   },
   "quickCapture": {
@@ -1536,6 +1608,43 @@
     "saveError": "无法保存笔记，请重试。",
     "momentaryTitle": "临时草稿"
   },
+  "commands": {
+    "app": {
+      "commandPalette": "切换命令面板",
+      "openSettings": "打开设置"
+    },
+    "editor": {
+      "save": "保存笔记",
+      "undo": "撤销",
+      "redo": "重做",
+      "togglePreview": "切换预览",
+      "toggleWysiwyg": "切换 raw / 可视化编辑器",
+      "toggleZen": "切换禅模式",
+      "exitZen": "退出禅模式",
+      "prevNote": "上一篇笔记",
+      "nextNote": "下一篇笔记",
+      "insertTemplate": "插入模板",
+      "format": {
+        "bold": "格式：粗体",
+        "italic": "格式：斜体",
+        "strikethrough": "格式：删除线",
+        "h1": "格式：标题 1",
+        "h2": "格式：标题 2",
+        "h3": "格式：标题 3",
+        "ul": "格式：无序列表",
+        "ol": "格式：有序列表",
+        "link": "格式：链接",
+        "quote": "格式：引用",
+        "code": "格式：代码块"
+      },
+      "insertImage": "插入图片",
+      "insertFile": "附加文件",
+      "exportMarkdown": "导出笔记为 Markdown",
+      "exportHtml": "导出笔记为 HTML",
+      "copyMarkdown": "复制笔记为 Markdown",
+      "delete": "删除笔记"
+    }
+  },
   "treeContextMenu": {
     "newNoteHere": "在此新建笔记",
     "rename": "重命名",
@@ -1797,6 +1906,26 @@
     "fileUploaded": "文件已上传",
     "visualPlaceholder": "写点什么…（自动保存）",
     "markdownPlaceholder": "用 markdown 书写…（自动保存，Ctrl+P 预览）",
+    "suggestNotesLabel": "笔记建议",
+    "suggestCommandsLabel": "斜杠命令",
+    "suggestNoNotes": "没有匹配的笔记",
+    "suggestNoCommands": "没有匹配的命令",
+    "suggestCreate": "创建“{title}”",
+    "suggestCreateFailed": "无法创建笔记",
+    "slash": {
+      "heading1": "标题 1",
+      "heading2": "标题 2",
+      "heading3": "标题 3",
+      "bulletList": "无序列表",
+      "orderedList": "有序列表",
+      "taskList": "任务列表",
+      "quote": "引用",
+      "callout": "标注",
+      "codeBlock": "代码块",
+      "table": "表格",
+      "divider": "分割线",
+      "dailyNote": "每日笔记链接"
+    },
     "backlinks": "反向链接",
     "relatedNotes": "相关笔记（语义）",
     "customizeIcon": "自定义图标",
@@ -2021,7 +2150,14 @@
     "entering": "正在登录…",
     "enter": "登录",
     "error": "无法登录。请检查凭据后重试。",
-    "success": "登录成功"
+    "success": "登录成功",
+    "setPasswordHint": "此账户由管理员创建——请设置密码以继续。",
+    "newPassword": "新密码",
+    "confirmPassword": "确认密码",
+    "passwordMismatch": "两次输入的密码不一致",
+    "passwordEmpty": "请输入新密码",
+    "setPassword": "设置密码",
+    "passwordSet": "密码已设置——欢迎!"
   },
   "focus": {
     "modeLabel": "专注模式",
@@ -2122,7 +2258,8 @@
       "navigation": "导航",
       "actions": "操作",
       "tags": "标签",
-      "notes": "笔记"
+      "notes": "笔记",
+      "editor": "编辑器"
     },
     "items": {
       "goDashboard": "前往仪表盘",

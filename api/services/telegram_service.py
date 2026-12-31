@@ -8,7 +8,18 @@ into Joidy operations:
 - ``/checkin <1-5> [note]`` → records today's mood entry
 - ``/ask <question>`` → answers via the ai-service ``/rag`` endpoint
 - ``/status``         → XP, streaks and today's goals
+- ``/link <code>``    → claims a link code minted via ``POST /telegram/link``
 - ``/start``, ``/help`` → usage help
+
+Per-user routing (#2594): a shared bot serves every joidy account. The
+``telegram_user_links`` table maps a Telegram sender id to a joidy user;
+``POST /telegram/link`` (authenticated) mints a short-lived code the sender
+claims in-chat with ``/link <code>``. While *no* link exists at all the
+legacy single-user behavior holds (an allowed sender acts as user 1); once
+any link is claimed, unmapped senders are refused except ``/link``.
+Senders holding a claimed link and the ``/link`` claim path itself also
+bypass a configured ``TELEGRAM_ALLOWED_USER_ID`` — a restricted allowlist
+must not deadlock onboarding or lock linked senders out (#2661).
 
 Every incoming update is persisted to the ``telegram_events`` table for
 auditing and webhook retry de-duplication. Replies are sent back through
@@ -16,7 +27,8 @@ the Telegram ``sendMessage`` API when ``TELEGRAM_BOT_TOKEN`` is set.
 
 Configuration (all via Pydantic ``Settings`` / ``.env``):
 - ``TELEGRAM_BOT_TOKEN`` — required; without it the webhook answers 503.
-- ``TELEGRAM_ALLOWED_USER_ID`` — restricts the bot to one user.
+- ``TELEGRAM_ALLOWED_USER_ID`` — restricts the bot to one user (claimed-link
+  senders and ``/link`` still get through so the allowlist cannot deadlock).
 - ``TELEGRAM_WEBHOOK_SECRET`` — verified against Telegram's
   ``X-Telegram-Bot-Api-Secret-Token`` header when set.
 
@@ -31,6 +43,8 @@ import hmac
 import logging
 import os
 import re
+import secrets
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -38,6 +52,7 @@ from config import settings
 from models.gamification import UserStats
 from models.goal import Goal, GoalMeasurement, GoalState, GoalTemporality
 from models.telegram_event import TelegramEvent
+from models.telegram_user_link import TelegramUserLink
 from services.ai_status import ai_module_available
 from services.gamification_engine import get_plant_stages
 from services.goal_service import get_bulk_goal_progress
@@ -52,13 +67,20 @@ logger = logging.getLogger(__name__)
 
 TELEGRAM_API = "https://api.telegram.org"
 
-# Single-user deployment: gamification stats and mood entries live under
-# the synthetic user id 1 everywhere else in the codebase.
+# Fallback joidy owner while no telegram_user_links row exists (#2594) —
+# the legacy single-user mapping: the bootstrap tenant the linked Telegram
+# bot is pinned to (#2592).
 TELEGRAM_USER_ID = 1
 
 # Telegram sendMessage hard limit is 4096 chars; stay below it.
 MAX_REPLY_CHARS = 4000
 MAX_STORED_TEXT_CHARS = 4000
+
+# /link codes: short, human-typable, no ambiguous characters; one pending
+# code per joidy user at a time.
+LINK_CODE_TTL_MINUTES = 10
+_LINK_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+_LINK_CODE_LEN = 8
 
 HELP_TEXT = (
     "Joidy quick capture bot. Commands:\n"
@@ -67,6 +89,7 @@ HELP_TEXT = (
     "/checkin <1-5> [note] — record today's mood\n"
     "/ask <question> — ask your notes (RAG)\n"
     "/status — XP, streaks and today's goals\n"
+    "/link <code> — link this Telegram account to Joidy\n"
     "/help — this message"
 )
 
@@ -131,6 +154,106 @@ def webhook_guards_configured() -> bool:
     return bool(settings.telegram_webhook_secret) or _allowed_user_id() is not None
 
 
+# ── Telegram ↔ joidy user links (#2594) ───────────────────────────────
+
+
+def _utc_now_naive() -> datetime:
+    """Naive UTC — the ``DateTime`` columns in this codebase are naive."""
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
+def get_link_by_telegram_id(db: Session, telegram_user_id: int | None) -> TelegramUserLink | None:
+    """Claimed link for a Telegram sender, if one exists."""
+    if telegram_user_id is None:
+        return None
+    return db.query(TelegramUserLink).filter(TelegramUserLink.telegram_user_id == telegram_user_id).first()
+
+
+def get_link(db: Session, user_id: int) -> TelegramUserLink | None:
+    """The joidy user's claimed Telegram link, if any."""
+    return (
+        db.query(TelegramUserLink)
+        .filter(TelegramUserLink.user_id == user_id, TelegramUserLink.telegram_user_id.is_not(None))
+        .first()
+    )
+
+
+def _any_links(db: Session) -> bool:
+    """True once at least one sender claimed a link — the point where
+    per-user routing starts enforcing itself on unmapped senders."""
+    return db.query(TelegramUserLink.id).filter(TelegramUserLink.telegram_user_id.is_not(None)).first() is not None
+
+
+def create_link_code(db: Session, user_id: int) -> TelegramUserLink:
+    """Mint a pending ``/link`` code for ``user_id`` (``POST /telegram/link``).
+
+    Replaces any previous unclaimed pending row for the user so at most one
+    code is live at a time; a claimed link is never touched.
+    """
+    db.query(TelegramUserLink).filter(
+        TelegramUserLink.user_id == user_id,
+        TelegramUserLink.telegram_user_id.is_(None),
+    ).delete(synchronize_session=False)
+    link = TelegramUserLink(
+        user_id=user_id,
+        link_code="".join(secrets.choice(_LINK_CODE_ALPHABET) for _ in range(_LINK_CODE_LEN)),
+        code_expires_at=_utc_now_naive() + timedelta(minutes=LINK_CODE_TTL_MINUTES),
+    )
+    db.add(link)
+    db.commit()
+    db.refresh(link)
+    return link
+
+
+def claim_link_code(db: Session, code: str, telegram_user_id: int, chat_id: int | None) -> TelegramUserLink | None:
+    """Redeem a pending ``/link`` code for a Telegram sender.
+
+    Returns the activated link, or ``None`` when the code is unknown,
+    expired, or the sender is already linked to a joidy account.
+    """
+    code = (code or "").strip().upper()
+    if not code:
+        return None
+    link = db.query(TelegramUserLink).filter(TelegramUserLink.link_code == code).first()
+    if link is None or link.telegram_user_id is not None:
+        return None
+    if link.code_expires_at is not None and link.code_expires_at < _utc_now_naive():
+        db.delete(link)
+        db.commit()
+        return None
+    if get_link_by_telegram_id(db, telegram_user_id) is not None:
+        return None
+    link.telegram_user_id = telegram_user_id
+    link.chat_id = chat_id
+    link.link_code = None
+    link.code_expires_at = None
+    db.commit()
+    db.refresh(link)
+    return link
+
+
+def delete_link(db: Session, user_id: int) -> bool:
+    """Remove the joidy user's claimed link (``DELETE /telegram/link``)."""
+    link = get_link(db, user_id)
+    if link is None:
+        return False
+    db.delete(link)
+    db.commit()
+    return True
+
+
+def chat_id_for_user(db: Session, user_id: int) -> int | None:
+    """Telegram chat to reach ``user_id`` on, for proactive sends (#2594).
+
+    The claimed link's last-seen chat wins; without a link the env
+    ``TELEGRAM_ALLOWED_USER_ID`` id remains the single-user fallback.
+    """
+    link = get_link(db, user_id)
+    if link is not None and link.chat_id is not None:
+        return link.chat_id
+    return _allowed_user_id()
+
+
 def warn_if_webhook_unguarded() -> None:
     """Loud startup warning for the Telegram webhook guard posture (#2143).
 
@@ -182,11 +305,13 @@ def log_event(
     status: str = "received",
     response: str = "",
     error: str | None = None,
+    user_id: int | None = None,
 ) -> TelegramEvent:
     """Persist an interaction row in ``telegram_events``."""
     event = TelegramEvent(
         update_id=update_id,
         telegram_user_id=telegram_user_id,
+        user_id=user_id,
         chat_id=chat_id,
         command=command[:32],
         message_text=(message_text or "")[:MAX_STORED_TEXT_CHARS],
@@ -321,7 +446,7 @@ def _note_source_path(title: str) -> str | None:
     return f"{folder}/{now:%Y%m%d}-{now:%H%M%S}-{slug}.md"
 
 
-def _cmd_note(db: Session, args: str) -> str:
+def _cmd_note(db: Session, args: str, user_id: int = TELEGRAM_USER_ID) -> str:
     if not args:
         return _usage("/note <text>")
     from services.note_service import create_note  # local import: avoid cycles
@@ -334,6 +459,7 @@ def _cmd_note(db: Session, args: str) -> str:
         tags=["telegram"],
         source="telegram",
         source_path=_note_source_path(title),
+        user_id=user_id,
     )
     reply = f"Note saved: {note.title}"
     if gami and gami.xp_awarded:
@@ -341,10 +467,11 @@ def _cmd_note(db: Session, args: str) -> str:
     return reply
 
 
-def _cmd_goal(db: Session, args: str) -> str:
+def _cmd_goal(db: Session, args: str, user_id: int = TELEGRAM_USER_ID) -> str:
     if not args:
         return _usage("/goal <text>")
     goal = Goal(
+        user_id=user_id,
         title=sanitize_title(args[:500]),
         temporality=GoalTemporality.ONEOFF,
         measurement_type=GoalMeasurement.BOOLEAN,
@@ -357,7 +484,7 @@ def _cmd_goal(db: Session, args: str) -> str:
     return f"Goal created: {goal.title}"
 
 
-def _cmd_checkin(db: Session, args: str) -> str:
+def _cmd_checkin(db: Session, args: str, user_id: int = TELEGRAM_USER_ID) -> str:
     if not args:
         return _usage("/checkin <1-5> [note]")
     parts = args.split(None, 1)
@@ -368,11 +495,11 @@ def _cmd_checkin(db: Session, args: str) -> str:
     if score < 1 or score > 5:
         return "Mood score must be between 1 and 5."
     note = parts[1] if len(parts) > 1 else None
-    create_or_update_mood(db, TELEGRAM_USER_ID, score, note)
+    create_or_update_mood(db, user_id, score, note)
     return f"Check-in saved: mood {score}/5 for today."
 
 
-async def _cmd_ask(db: Session, args: str) -> str:
+async def _cmd_ask(db: Session, args: str, user_id: int = TELEGRAM_USER_ID) -> str:
     if not args:
         return _usage("/ask <question>")
     if not await ai_module_available():
@@ -381,7 +508,10 @@ async def _cmd_ask(db: Session, args: str) -> str:
         async with http_client(timeout=60.0) as client:
             r = await client.post(
                 f"{settings.ai_service_url}/rag",
-                json={"question": args[:1000], "top_k": 5},
+                # ``user_id`` scopes retrieval to the sender's notes (#2594
+                # security review) — the ai-service /rag request model
+                # accepts it since the notes tenancy wave (#2591).
+                json={"question": args[:1000], "top_k": 5, "user_id": user_id},
                 headers=internal_headers(),
             )
             r.raise_for_status()
@@ -400,8 +530,8 @@ async def _cmd_ask(db: Session, args: str) -> str:
     return "I could not generate an answer for that question."
 
 
-def _cmd_status(db: Session) -> str:
-    stats = db.query(UserStats).filter(UserStats.id == 1).first()
+def _cmd_status(db: Session, user_id: int = TELEGRAM_USER_ID) -> str:
+    stats = db.query(UserStats).filter(UserStats.user_id == user_id).first()
     xp = stats.total_xp if stats else 0
     current_streak = stats.current_streak if stats else 0
     longest_streak = stats.longest_streak if stats else 0
@@ -417,12 +547,19 @@ def _cmd_status(db: Session) -> str:
         f"Streak: {current_streak} day(s) — best: {longest_streak}",
     ]
 
-    mood = get_today_mood(db, TELEGRAM_USER_ID)
+    mood = get_today_mood(db, user_id)
     lines.append(f"Mood today: {mood.score}/5" if mood else "Mood today: not recorded — /checkin <1-5>")
 
+    # Tenant-scoped (#2592): without the user filter the bot reported every
+    # tenant's ACTIVE DAILY goals. The id is the sender-resolved tenant
+    # (#2594), not the bootstrap fallback.
     daily_goals = (
         db.query(Goal)
-        .filter(Goal.temporality == GoalTemporality.DAILY, Goal.state == GoalState.ACTIVE)
+        .filter(
+            Goal.user_id == user_id,
+            Goal.temporality == GoalTemporality.DAILY,
+            Goal.state == GoalState.ACTIVE,
+        )
         .order_by(Goal.created_at.asc())
         .limit(20)
         .all()
@@ -439,19 +576,33 @@ def _cmd_status(db: Session) -> str:
     return "\n".join(lines)
 
 
-async def _dispatch(db: Session, command: str, args: str) -> str:
+async def _cmd_link(db: Session, args: str, base: dict[str, Any]) -> str:
+    """Redeem a ``/link <code>`` minted via ``POST /telegram/link`` (#2594)."""
+    if base["telegram_user_id"] is None:
+        return "Cannot link: this update carries no sender id."
+    link = await asyncio.to_thread(claim_link_code, db, args, base["telegram_user_id"], base["chat_id"])
+    if link is None:
+        return "Invalid, expired or already-claimed link code. Mint a fresh one with POST /telegram/link."
+    base["user_id"] = link.user_id
+    return "Linked — commands now write to your Joidy account. Try /status."
+
+
+async def _dispatch(db: Session, command: str, args: str, user_id: int = TELEGRAM_USER_ID) -> str:
     if command in ("start", "help"):
         return HELP_TEXT
+    if command == "link":
+        # Reaching dispatch means the sender already resolved to a link.
+        return "This Telegram account is already linked. Send /help for commands."
     if command == "note":
-        return await asyncio.to_thread(_cmd_note, db, args)
+        return await asyncio.to_thread(_cmd_note, db, args, user_id)
     if command == "goal":
-        return await asyncio.to_thread(_cmd_goal, db, args)
+        return await asyncio.to_thread(_cmd_goal, db, args, user_id)
     if command == "checkin":
-        return await asyncio.to_thread(_cmd_checkin, db, args)
+        return await asyncio.to_thread(_cmd_checkin, db, args, user_id)
     if command == "ask":
-        return await _cmd_ask(db, args)
+        return await _cmd_ask(db, args, user_id)
     if command == "status":
-        return await asyncio.to_thread(_cmd_status, db)
+        return await asyncio.to_thread(_cmd_status, db, user_id)
     return f"Unknown command /{command}. Try /help."
 
 
@@ -469,6 +620,7 @@ def _try_claim_update(db: Session, base: dict[str, Any]) -> TelegramEvent | None
     event = TelegramEvent(
         update_id=base["update_id"],
         telegram_user_id=base["telegram_user_id"],
+        user_id=base.get("user_id"),
         chat_id=base["chat_id"],
         message_text=(base["message_text"] or "")[:MAX_STORED_TEXT_CHARS],
         status="received",
@@ -503,6 +655,7 @@ def _finish_event(
             response=response,
             error=error,
         )
+    claimed.user_id = base.get("user_id")
     claimed.command = command[:32]
     claimed.status = status
     claimed.response = (response or "")[:MAX_STORED_TEXT_CHARS]
@@ -549,7 +702,24 @@ async def handle_update(db: Session, update: dict[str, Any]) -> dict[str, Any]:
             await asyncio.to_thread(log_event, db, **base, status="ignored", response="duplicate update")
             return {"handled": False, "reason": "duplicate"}
 
-    if not is_authorized(base["telegram_user_id"]):
+    parsed = parse_command(text)
+
+    # ── Sender → joidy user resolution (#2594) ──────────────────────────
+    # A claimed telegram_user_links row decides the tenant. Without one the
+    # legacy single-user mapping holds *only* while no link exists at all;
+    # once any account is linked, unmapped senders are refused (except
+    # ``/link``, which is the claiming path itself). The lookup runs ahead of
+    # the allowlist gate so the gate can exempt the link paths below.
+    link = await asyncio.to_thread(get_link_by_telegram_id, db, base["telegram_user_id"])
+
+    # Allowlist gate (#2143) with a conservative link-path bypass (PR #2661
+    # review): a restricted TELEGRAM_ALLOWED_USER_ID would otherwise deadlock
+    # the bot — no unmapped sender could ever reach /link to onboard, and a
+    # sender holding a claimed link would be locked out of their own
+    # account. A claimed link row or the /link command itself therefore
+    # bypasses the allowlist; every other sender/command still requires it.
+    link_path = link is not None or (parsed is not None and parsed[0] == "link")
+    if not is_authorized(base["telegram_user_id"]) and not link_path:
         await asyncio.to_thread(
             _finish_event,
             db,
@@ -561,14 +731,37 @@ async def handle_update(db: Session, update: dict[str, Any]) -> dict[str, Any]:
         logger.info("Ignoring Telegram update from unauthorized user %s", base["telegram_user_id"])
         return {"handled": False, "reason": "unauthorized"}
 
-    parsed = parse_command(text)
+    joidy_user_id: int = TELEGRAM_USER_ID
+    if link is not None and link.user_id is not None:
+        joidy_user_id = link.user_id
+        if base["chat_id"] and link.chat_id != base["chat_id"]:
+            link.chat_id = base["chat_id"]
+            await asyncio.to_thread(db.commit)
+    elif parsed is not None and parsed[0] == "link":
+        reply = await _cmd_link(db, parsed[1], base)
+        await asyncio.to_thread(_finish_event, db, claimed, base, command="link", status="processed", response=reply)
+        if base["chat_id"]:
+            await send_message(base["chat_id"], reply)
+        return {"handled": True, "command": "link", "reply": reply}
+    elif await asyncio.to_thread(_any_links, db):
+        reply = (
+            "This Telegram account is not linked to a Joidy user. "
+            "Mint a code with POST /telegram/link and send /link <code>."
+        )
+        await asyncio.to_thread(_finish_event, db, claimed, base, status="unlinked", response=reply)
+        if base["chat_id"]:
+            await send_message(base["chat_id"], reply)
+        return {"handled": False, "reason": "unlinked", "reply": reply}
+
+    base["user_id"] = joidy_user_id
+
     if parsed is None:
         reply = "I only understand commands. Try /help."
         await asyncio.to_thread(_finish_event, db, claimed, base, command="message", status="processed", response=reply)
     else:
         command, args = parsed
         try:
-            reply = await _dispatch(db, command, args)
+            reply = await _dispatch(db, command, args, joidy_user_id)
             await asyncio.to_thread(
                 _finish_event, db, claimed, base, command=command, status="processed", response=reply
             )

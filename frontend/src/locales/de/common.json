@@ -448,6 +448,7 @@
       "appearance": "Darstellung",
       "advanced": "Erweitert",
       "editor": "Editor",
+      "shortcuts": "Tastenkürzel",
       "vault": "Vault",
       "git-sync": "Git-Sync",
       "integrations": "Integrationen",
@@ -455,6 +456,7 @@
       "app": "App",
       "desktop": "Desktop",
       "session": "Sitzung",
+      "users": "Benutzer",
       "services": "Dienste",
       "developer": "Entwickler"
     },
@@ -462,6 +464,7 @@
       "appearance": "Design, Zeitformat, Sprache, Akzentfarben und Icons.",
       "advanced": "Metadaten, versteckte Ordner, Papierkorb und die Tag-Zeile.",
       "editor": "Bearbeitungsmodus, Vim, Schriftart, Rechtschreibprüfung, Zeilenumbruch, Typewriter-Modus und Autospeichern.",
+      "shortcuts": "App- und Editor-Tastenkürzel neu belegen. Änderungen werden mit deinem Konto synchronisiert.",
       "vault": "Vault-Speicherort und Schreibmodus.",
       "git-sync": "Verknüpfe den Vault mit GitHub und konfiguriere automatisches Committen, Pushen und Pullen.",
       "integrations": "Verbindungen zu GitHub, Google, Strava, Kontakten und Spotify.",
@@ -469,6 +472,7 @@
       "app": "Installiere Joidy als App auf deinem Gerät.",
       "desktop": "Desktop-App-Version und Updates.",
       "session": "Aktueller Benutzer und Abmelden.",
+      "users": "Benutzerkonten verwalten (nur Admin).",
       "services": "Status und Steuerung der Joidy-Dienste.",
       "developer": "Repository und Entwicklermodus."
     },
@@ -597,7 +601,7 @@
     "editor": {
       "title": "Editor",
       "vimMode": "Vim-Modus",
-      "vimModeHint": "Modales NORMAL/INSERT-Editieren im Markdown-Editor (hjkl, dd, yy, p, i, Esc).",
+      "vimModeHint": "Modales NORMAL/INSERT-Editieren in beiden Editor-Oberflächen — Markdown und Visual (hjkl, dd, yy, p, i, Esc). Visual unterstützt eine Vim-Teilmenge (keine Wiederholungszähler oder visuelle Auswahl).",
       "vimModeTouchHint": "Auf reinen Touch-Geräten nicht verfügbar.",
       "on": "aktiviert",
       "off": "deaktiviert",
@@ -624,12 +628,55 @@
       "autosaveDelay": "Autospeichern-Verzögerung",
       "autosaveDelayHint": "Wartezeit ohne Eingaben, bevor Änderungen automatisch gespeichert werden."
     },
+    "shortcuts": {
+      "hint": "Klicke auf +, um eine neue Belegung aufzunehmen. \"Ctrl\" steht für Strg unter Windows/Linux oder ⌘ unter macOS. Konflikte sind Warnungen — der erste passende Befehl gewinnt.",
+      "vimHint": "Die Vim-Spalten NORMAL/INSERT binden Befehle nur, solange dieser Modus aktiv ist. Vims eigene Bewegungen (hjkl, dd…) sind fest — Buchstaben-Belegungen ohne Modifikator feuern dort nur, wenn der Fokus außerhalb des Editortexts liegt; nutze daher Modifikator-Kombinationen.",
+      "groupGlobal": "Global",
+      "groupEditor": "Editor",
+      "colEditor": "Editor",
+      "colVimNormal": "Vim Normal",
+      "colVimInsert": "Vim Insert",
+      "customized": "{count} angepasst",
+      "resetAll": "Alle zurücksetzen",
+      "resetDefault": "Auf Standard zurücksetzen",
+      "addBinding": "Belegung hinzufügen",
+      "removeBinding": "{chord} entfernen",
+      "unbound": "Nicht belegt",
+      "recording": "Tasten drücken…",
+      "bareChordRejected": "{chord} benötigt außerhalb von Vim-Bereichen einen Modifikator (Strg/⌘ oder Alt).",
+      "conflict": "{chord} steht in Konflikt mit {commands}"
+    },
     "session": {
       "title": "Sitzung",
       "logout": "Abmelden",
       "noUser": "Keine Sitzung",
       "loggedOut": "Abgemeldet",
-      "hint": "Melde dich ab, um zum Login-Bildschirm zurückzukehren."
+      "hint": "Melde dich ab, um zum Login-Bildschirm zurückzukehren.",
+      "profileTitle": "Profil",
+      "username": "Benutzername",
+      "usernamePh": "Dein Anmeldename",
+      "saveProfile": "Profil speichern",
+      "profileSaved": "Profil aktualisiert",
+      "passwordTitle": "Passwort ändern",
+      "currentPassword": "Aktuelles Passwort",
+      "newPassword": "Neues Passwort",
+      "confirmPassword": "Passwort bestätigen",
+      "passwordMismatch": "Passwörter stimmen nicht überein",
+      "passwordEmpty": "Gib ein neues Passwort ein",
+      "changePassword": "Passwort ändern",
+      "passwordChanged": "Passwort aktualisiert",
+      "sessionsTitle": "Aktive Sitzungen",
+      "sessionsLoading": "Sitzungen werden geladen…",
+      "sessionEntry": "Sitzung",
+      "currentDevice": "Dieses Gerät",
+      "lastActive": "Zuletzt aktiv",
+      "firstSeen": "Zuerst gesehen",
+      "expires": "Läuft ab",
+      "revoke": "Widerrufen",
+      "sessionRevoked": "Sitzung widerrufen",
+      "sessionsEmpty": "Keine aktiven Sitzungen gefunden.",
+      "apiDown": "Profil- und Passwortverwaltung benötigen die Benutzer-API, die auf diesem Backend noch nicht verfügbar ist.",
+      "sessionsApiDown": "Die Sitzungs-API ist auf diesem Backend noch nicht verfügbar."
     },
     "status": {
       "connected": "Verbunden",
@@ -819,6 +866,31 @@
       "confirmShutdown": "Herunterfahren bestätigen",
       "dockerUnavailable": "Docker ist nicht verfügbar. Nutze die CLI (`joidy down`), um Dienste zu stoppen.",
       "hint": "Ruhezustand: stoppt AI-Service und Worker (API und Datenbank bleiben verfügbar). Herunterfahren: stoppt alles außer API und Datenbank — zum Neustarten `joidy up` nutzen."
+    },
+    "roles": {
+      "admin": "Admin",
+      "editor": "Editor",
+      "commenter": "Kommentator",
+      "viewer": "Betrachter"
+    },
+    "users": {
+      "usernamePh": "Neuer Benutzername",
+      "role": "Rolle",
+      "create": "Benutzer erstellen",
+      "createHint": "Der neue Benutzer wählt sein Passwort beim ersten Login.",
+      "created": "Benutzer „{name}“ erstellt",
+      "you": "du",
+      "passwordPending": "Passwort ausstehend",
+      "active": "Aktiv",
+      "inactive": "Inaktiv",
+      "revokeSessions": "Überall abmelden",
+      "sessionsRevoked": "Alle Sitzungen von „{name}“ widerrufen",
+      "delete": "Benutzer löschen",
+      "deleteConfirm": "„{name}“ löschen? Das kann nicht rückgängig gemacht werden.",
+      "deleted": "Benutzer „{name}“ gelöscht",
+      "empty": "Keine Benutzer gefunden.",
+      "loading": "Benutzer werden geladen…",
+      "apiDown": "Die Benutzer-API ist auf diesem Backend noch nicht verfügbar."
     }
   },
   "quickCapture": {
@@ -1536,6 +1608,43 @@
     "saveError": "Die Notiz konnte nicht gespeichert werden. Bitte versuche es erneut.",
     "momentaryTitle": "Flüchtiger Entwurf"
   },
+  "commands": {
+    "app": {
+      "commandPalette": "Befehlspalette ein-/ausblenden",
+      "openSettings": "Einstellungen öffnen"
+    },
+    "editor": {
+      "save": "Notiz speichern",
+      "undo": "Rückgängig",
+      "redo": "Wiederholen",
+      "togglePreview": "Vorschau ein-/ausblenden",
+      "toggleWysiwyg": "Zwischen Raw- und Visual-Editor wechseln",
+      "toggleZen": "Zen-Modus ein-/ausschalten",
+      "exitZen": "Zen-Modus verlassen",
+      "prevNote": "Vorherige Notiz",
+      "nextNote": "Nächste Notiz",
+      "insertTemplate": "Vorlage einfügen",
+      "format": {
+        "bold": "Format: Fett",
+        "italic": "Format: Kursiv",
+        "strikethrough": "Format: Durchgestrichen",
+        "h1": "Format: Überschrift 1",
+        "h2": "Format: Überschrift 2",
+        "h3": "Format: Überschrift 3",
+        "ul": "Format: Aufzählungsliste",
+        "ol": "Format: nummerierte Liste",
+        "link": "Format: Link",
+        "quote": "Format: Zitat",
+        "code": "Format: Codeblock"
+      },
+      "insertImage": "Bild einfügen",
+      "insertFile": "Datei anhängen",
+      "exportMarkdown": "Notiz als Markdown exportieren",
+      "exportHtml": "Notiz als HTML exportieren",
+      "copyMarkdown": "Notiz als Markdown kopieren",
+      "delete": "Notiz löschen"
+    }
+  },
   "treeContextMenu": {
     "newNoteHere": "Neue Notiz hier",
     "rename": "Umbenennen",
@@ -1797,6 +1906,26 @@
     "fileUploaded": "Datei hochgeladen",
     "visualPlaceholder": "Schreib etwas… (wird automatisch gespeichert)",
     "markdownPlaceholder": "In Markdown schreiben… (wird automatisch gespeichert, Ctrl+P für Vorschau)",
+    "suggestNotesLabel": "Notizvorschläge",
+    "suggestCommandsLabel": "Slash-Befehle",
+    "suggestNoNotes": "Keine passenden Notizen",
+    "suggestNoCommands": "Keine passenden Befehle",
+    "suggestCreate": "„{title}“ erstellen",
+    "suggestCreateFailed": "Die Notiz konnte nicht erstellt werden",
+    "slash": {
+      "heading1": "Überschrift 1",
+      "heading2": "Überschrift 2",
+      "heading3": "Überschrift 3",
+      "bulletList": "Aufzählungsliste",
+      "orderedList": "Nummerierte Liste",
+      "taskList": "Aufgabenliste",
+      "quote": "Zitat",
+      "callout": "Callout",
+      "codeBlock": "Codeblock",
+      "table": "Tabelle",
+      "divider": "Trennlinie",
+      "dailyNote": "Link zur Tagesnotiz"
+    },
     "backlinks": "BACKLINKS",
     "relatedNotes": "VERWANDTE NOTIZEN (SEMANTISCH)",
     "customizeIcon": "Icon anpassen",
@@ -2021,7 +2150,14 @@
     "entering": "Anmelden…",
     "enter": "Anmelden",
     "error": "Anmeldung fehlgeschlagen. Prüfe deine Zugangsdaten und versuche es erneut.",
-    "success": "Erfolgreich angemeldet"
+    "success": "Erfolgreich angemeldet",
+    "setPasswordHint": "Dieses Konto wurde von einem Administrator erstellt — lege dein Passwort fest, um fortzufahren.",
+    "newPassword": "Neues Passwort",
+    "confirmPassword": "Passwort bestätigen",
+    "passwordMismatch": "Passwörter stimmen nicht überein",
+    "passwordEmpty": "Gib ein neues Passwort ein",
+    "setPassword": "Passwort festlegen",
+    "passwordSet": "Passwort festgelegt — willkommen!"
   },
   "focus": {
     "modeLabel": "Fokusmodus",
@@ -2122,7 +2258,8 @@
       "navigation": "Navigation",
       "actions": "Aktionen",
       "tags": "Tags",
-      "notes": "Notizen"
+      "notes": "Notizen",
+      "editor": "Editor"
     },
     "items": {
       "goDashboard": "Start öffnen",

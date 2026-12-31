@@ -19,6 +19,7 @@ vi.mock('./DynamicIcon.svelte', () => ({
 import CommandPalette from './CommandPalette.svelte';
 import { notes } from '$lib/stores/notes';
 import { isOpen, open } from '$lib/stores/commandPalette';
+import { registerEditorActions } from '$lib/stores/editorActions';
 import type { Note } from '$lib/api';
 
 function makeNote(overrides: Partial<Note> = {}): Note {
@@ -142,6 +143,64 @@ describe('CommandPalette — deterministic deep-link intents (#1271)', () => {
     expect(dispatchSpy).not.toHaveBeenCalled();
     window.removeEventListener('joidy:export-notes', dispatchSpy);
   });
+});
+
+describe('CommandPalette — editor command group (#2558)', () => {
+	beforeEach(() => {
+		cleanup();
+		notes.set([]);
+		isOpen.set(false);
+		gotoMock.mockClear();
+	});
+
+	it('lists editor commands only while an editor handle is registered', async () => {
+		render(CommandPalette);
+		await openPalette();
+
+		// No handle → no editor group rows.
+		const saveLabel = get(t)('commands.editor.save');
+		expect(screen.queryByText(saveLabel)).toBeNull();
+
+		const dispatch = vi.fn();
+		const unregister = registerEditorActions({ dispatch });
+		await tick();
+
+		// Registered → registry commands surface under the Editor group.
+		expect(await screen.findByText(saveLabel)).toBeTruthy();
+		expect(await screen.findByText(get(t)('commands.editor.format.bold'))).toBeTruthy();
+
+		unregister();
+		await tick();
+		expect(screen.queryByText(saveLabel)).toBeNull();
+	});
+
+	it('clicking an editor command dispatches through the registered handle', async () => {
+		const dispatch = vi.fn();
+		const unregister = registerEditorActions({ dispatch });
+
+		render(CommandPalette);
+		await openPalette();
+
+		const item = await screen.findByText(get(t)('commands.editor.toggleZen'));
+		await fireEvent.click(item);
+
+		expect(dispatch).toHaveBeenCalledWith('editor.toggleZen');
+		unregister();
+	});
+
+	it('hides commands the editor reports unavailable', async () => {
+		const unregister = registerEditorActions({
+			dispatch: vi.fn(),
+			isAvailable: (id) => id !== 'editor.delete',
+		});
+
+		render(CommandPalette);
+		await openPalette();
+
+		expect(screen.queryByText(get(t)('commands.editor.delete'))).toBeNull();
+		expect(await screen.findByText(get(t)('commands.editor.save'))).toBeTruthy();
+		unregister();
+	});
 });
 
 describe('CommandPalette — title/tag note matching without body scans (#2021)', () => {
