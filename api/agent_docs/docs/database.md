@@ -46,7 +46,7 @@ Las migraciones se gestionan con **Alembic** (`api/alembic/versions/`). Aplicar 
 
 ## 2. Esquema de Tablas
 
-El esquema activo consta de **43 tablas con modelo ORM** en `api/models/` más **1 tabla gestionada por SQLAlchemy Core** (`api_usage`, escrita por `ai-service`). La antigua tabla huérfana `email_messages` fue eliminada por la migración `p8q9r0s1t2u3` (ver [Sección 2.18](#218-esquema-huérfano--en-desuso)).
+El esquema activo consta de **44 tablas con modelo ORM** en `api/models/` más **1 tabla gestionada por SQLAlchemy Core** (`api_usage`, escrita por `ai-service`). La antigua tabla huérfana `email_messages` fue eliminada por la migración `p8q9r0s1t2u3` (ver [Sección 2.18](#218-esquema-huérfano--en-desuso)).
 
 ### 2.1 Notas y Etiquetas
 
@@ -885,6 +885,44 @@ CREATE INDEX ix_chat_sessions_user_updated ON chat_sessions(user_id, updated_at)
 
 **Limpieza:** Las sesiones se eliminan a demanda desde el endpoint de borrado de historial en `api/routers/ai.py` (no hay purga automática por tiempo).
 
+#### agent_memories
+
+Memoria de largo plazo del agente IA, tipada y con alcance por usuario (#2551, migración `z0a1b2c3d4e5`). A diferencia de `note_embeddings` — que es un índice de recuperación semántica sobre el contenido bruto de notas — aquí se guardan **hechos destilados sobre el usuario** (fact, preference, commitment, person), extraídos de las conversaciones o destilados de una nota solo de forma opt-in (`POST /ai/memories/distill`). Cada fila es inspeccionable, editable y eliminable por el usuario; el contenido pasa por redacción de secretos y deduplicación antes de persistir.
+
+```sql
+CREATE TABLE agent_memories (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL DEFAULT 1,
+    kind ENUM('fact','preference','commitment','person') NOT NULL,
+    content TEXT NOT NULL,
+    source ENUM('conversation','note','manual') NOT NULL,
+    source_ref VARCHAR(120),
+    source_label VARCHAR(200),
+    expires_at DATETIME,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX ix_agent_memories_user_id ON agent_memories(user_id);
+CREATE INDEX ix_agent_memories_kind ON agent_memories(kind);
+CREATE INDEX ix_agent_memories_user_kind ON agent_memories(user_id, kind);
+CREATE INDEX ix_agent_memories_user_expires ON agent_memories(user_id, expires_at);
+CREATE INDEX ix_agent_memories_user_updated ON agent_memories(user_id, updated_at);
+```
+
+| Campo | Tipo | Descripción |
+|-------|------|-------------|
+| id | INTEGER | Primary key |
+| user_id | INTEGER | Propietario de la memoria (default 1; alcance real multiusuario con #2554) |
+| kind | ENUM | Categoría: `fact`, `preference`, `commitment`, `person` — también la unidad de los toggles por categoría |
+| content | TEXT | Texto de la memoria (máx. 1000 caracteres, redactado de secretos) |
+| source | ENUM | Procedencia: `conversation` (chat), `note` (destilación opt-in), `manual` (UI/CLI) |
+| source_ref | VARCHAR(120) | Referencia estructurada, ej. `chat_session:<id>` / `note:<id>` |
+| source_label | VARCHAR(200) | Etiqueta legible de la procedencia |
+| expires_at | DATETIME | Expiración opcional; filas expiradas no se inyectan al contexto del chat |
+| created_at / updated_at | DATETIME | Timestamps UTC |
+
+**Controles de usuario:** master switch, toggle de extracción y toggles por categoría se persisten en `system_config` bajo la clave `user_settings:agent_memory` (JSON). Las filas expiradas permanecen visibles pero fuera del recall.
+
 ---
 
 ### 2.11 Integración GitHub
@@ -1569,6 +1607,21 @@ Estos tipos `enum.Enum` (subclase de `str`) respaldan columnas `Enum` de SQLAlch
 | `commenter` | Solo comentar (reservado para el sistema de comentarios, #2575 fase 2) |
 | `viewer` | Solo lectura |
 
+### `AgentMemoryKind` (`api/models/agent_memory.py`)
+| Valor | Descripción |
+|-------|-------------|
+| `fact` | Hecho durable sobre el usuario ("vive en Madrid") |
+| `preference` | Gustos/estilo de trabajo del usuario |
+| `commitment` | Compromiso o deadline declarado por el usuario |
+| `person` | Persona en la vida del usuario (nombre, rol, relación) |
+
+### `AgentMemorySource` (`api/models/agent_memory.py`)
+| Valor | Descripción |
+|-------|-------------|
+| `conversation` | Extraída de un turno de chat |
+| `note` | Destilación opt-in del contenido de una nota |
+| `manual` | Creada/editada por el usuario desde UI o CLI |
+
 ---
 
 ## 4. Diagrama Entidad-Relación
@@ -1822,6 +1875,18 @@ erDiagram
         datetime created_at
         datetime updated_at
     }
+    agent_memories {
+        integer id PK
+        integer user_id
+        string kind
+        text content
+        string source
+        string source_ref
+        string source_label
+        datetime expires_at
+        datetime created_at
+        datetime updated_at
+    }
     skills {
         integer id PK
         integer tag_id FK
@@ -2056,6 +2121,7 @@ erDiagram
 | Archivo | Modelos | Tablas |
 |---------|---------|--------|
 | `achievement.py` | `Achievement` | `achievements` |
+| `agent_memory.py` | `AgentMemory` | `agent_memories` |
 | `calendar_task.py` | `CalendarTask` | `calendar_tasks` |
 | `chat_session.py` | `ChatSession` | `chat_sessions` |
 | `config.py` | `SystemConfig` | `system_config` |
