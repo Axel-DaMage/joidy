@@ -1111,7 +1111,6 @@ def complete_goal(
     background_tasks: BackgroundTasks,
     user_id: int = Depends(get_current_user),
     db: Session = Depends(get_db),
-    user_id: int = Depends(get_current_user),
 ) -> Any:
     goal = db.query(Goal).filter(Goal.id == goal_id, Goal.user_id == user_id).first()
     if not goal:
