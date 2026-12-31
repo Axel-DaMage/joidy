@@ -94,8 +94,8 @@
       "kind": "doc",
       "path": "docs/I18N.md",
       "source": "docs/I18N.md",
-      "sha256": "613ebda5f2fa18dfc28fca61a59eaeb668d3a8e872acde05ad219eb71bd3f13a",
-      "bytes": 7965
+      "sha256": "417469d315d574c253507269439d8a1956cc2379a188339631193122e8693ef8",
+      "bytes": 9344
     },
     {
       "id": "docs/MONITORING",
@@ -216,6 +216,14 @@
       "source": "docs/gamification.md",
       "sha256": "9322ba2b04d8c1bdb4edfc0c8b225d6fa53c7a989ed37f6dd366aa5343363d3c",
       "bytes": 19376
+    },
+    {
+      "id": "docs/i18n-status",
+      "kind": "doc",
+      "path": "docs/i18n-status.md",
+      "source": "docs/i18n-status.md",
+      "sha256": "8dff9c78ac7f2a8a19ab41029c47d2a44e5053dbe2270f12c0edd2daf9bcbdb2",
+      "bytes": 758
     },
     {
       "id": "docs/import",
