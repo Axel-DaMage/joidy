@@ -15,6 +15,12 @@ on:
   pull_request:
     branches: [main, development]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # PR-scoped gate (#2327): a newer push/label change makes the queued or
+  # in-flight run's check result stale — cancel it and report on HEAD.
+  cancel-in-progress: true
+
 jobs:
   signoff-check:
     name: Signed-off-by check

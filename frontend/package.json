@@ -79,7 +79,7 @@
     "dompurify": "^3.5.2",
     "force-graph": "^1.52.1",
     "highlight.js": "^11.13.0",
-    "html-to-image": "^1.11.13",
+    "html-to-image": "^2.3.49",
     "js-yaml": "^4.3.3",
     "lucide-svelte": "^1.0.1",
     "marked": "^18.4.4",

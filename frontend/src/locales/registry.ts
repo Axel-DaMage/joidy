@@ -53,5 +53,14 @@ export const LOCALE_REGISTRY = [
   { code: 'es', label: 'Español', default: true, catalog: esCommon },
   { code: 'en', label: 'English', catalog: enCommon },
   // New locales go here — lazy by default:
-  // { code: 'pt', label: 'Português', loader: () => import('./pt/common.json') },
+  { code: 'pt', label: 'Português (Brasil)', loader: () => import('./pt/common.json') },
+  { code: 'fr', label: 'Français', loader: () => import('./fr/common.json') },
+  { code: 'de', label: 'Deutsch', loader: () => import('./de/common.json') },
+  { code: 'it', label: 'Italiano', loader: () => import('./it/common.json') },
+  { code: 'nl', label: 'Nederlands', loader: () => import('./nl/common.json') },
+  { code: 'ja', label: '日本語', loader: () => import('./ja/common.json') },
+  { code: 'zh', label: '简体中文', loader: () => import('./zh/common.json') },
+  { code: 'ko', label: '한국어', loader: () => import('./ko/common.json') },
+  { code: 'pl', label: 'Polski', loader: () => import('./pl/common.json') },
+  { code: 'ru', label: 'Русский', loader: () => import('./ru/common.json') },
 ] as const satisfies readonly LocaleManifestEntry[];
