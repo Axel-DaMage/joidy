@@ -49,8 +49,13 @@ def _require_internal_auth(
         token = authorization[len("Bearer ") :].strip()
         if verify_internal_token(token):
             return
-    # Dev loopback bypass when neither internal secret is configured yet
-    if not expected_secret and settings.app_env != "production" and _is_loopback(_connection_host(request)):
+    # Dev loopback bypass when neither internal secret is configured yet.
+    # Not offered under "desktop" (#2315) — see routers.collaboration.
+    if (
+        not expected_secret
+        and settings.app_env not in ("production", "desktop")
+        and _is_loopback(_connection_host(request))
+    ):
         return
     raise HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,

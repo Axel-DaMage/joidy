@@ -56,11 +56,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     emb_provider = settings.embedding_provider
 
     # Internal auth posture (#1277): without INTERNAL_SECRET the service must
-    # never sit unauthenticated on a network. In production the middleware
-    # fails closed (refuses every non-/health request); other environments
-    # stay permissive for local development.
+    # never sit unauthenticated on a network. In production — and the bundled
+    # desktop runtime (#2315) — the middleware fails closed (refuses every
+    # non-/health request); other environments stay permissive for local
+    # development.
     if not settings.internal_secret:
-        if settings.app_env == "production":
+        if settings.app_env in ("production", "desktop"):
             logger.error(
                 "[ai-service] INTERNAL_SECRET is not set — refusing all "
                 "non-/health requests (fail-closed). Generate one with "
@@ -144,12 +145,12 @@ app.add_middleware(CorrelationMiddleware)
 _cors_origins = (
     [o.strip() for o in settings.cors_allowed_origins.split(",") if o.strip()]
     if settings.cors_allowed_origins
-    else (["*"] if settings.app_env != "production" else [])
+    else (["*"] if settings.app_env not in ("production", "desktop") else [])
 )
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_cors_origins,
-    allow_credentials=settings.app_env == "production",
+    allow_credentials=settings.app_env in ("production", "desktop"),
     allow_methods=["GET", "POST"],
     allow_headers=["Authorization", "Content-Type", "X-Request-ID", "X-Internal-Secret"],
 )
@@ -161,9 +162,9 @@ class InternalAuthMiddleware(BaseHTTPMiddleware):
     All endpoints except /health and /metrics require an X-Internal-Secret
     header matching INTERNAL_SECRET (#1277):
     - secret configured   → header must match, otherwise 403.
-    - secret unset + APP_ENV=production → fail closed (503) so a missing
-      secret can never leave the service unauthenticated on a network.
-    - secret unset + non-production     → permissive (dev convenience);
+    - secret unset + APP_ENV=production/desktop → fail closed (503) so a
+      missing secret can never leave the service unauthenticated on a network.
+    - secret unset + development/test  → permissive (dev convenience);
       a warning is logged at startup.
 
     The comparison uses ``hmac.compare_digest`` to avoid leaking the
@@ -176,7 +177,7 @@ class InternalAuthMiddleware(BaseHTTPMiddleware):
         if request.url.path in ("/health", "/metrics"):
             return await call_next(request)
         if not settings.internal_secret:
-            if settings.app_env == "production":
+            if settings.app_env in ("production", "desktop"):
                 return JSONResponse(
                     status_code=503,
                     content={"detail": "Service misconfigured: INTERNAL_SECRET is not set"},

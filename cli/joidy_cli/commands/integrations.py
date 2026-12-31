@@ -157,7 +157,7 @@ def health(
         bool,
         typer.Option(
             "--check",
-            help="Run a fresh connection-health sweep instead of reading the last snapshot.",
+            help="Run a connection-health sweep now (no-op if the last sweep is <60s old).",
         ),
     ] = False,
     json: JSONOpt = False,

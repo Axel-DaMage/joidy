@@ -35,8 +35,9 @@ _API_CSP = "default-src 'none'; frame-ancestors 'none'"
 
 # Interactive API docs (/docs, /redoc) load JS/CSS from cdn.jsdelivr.net and
 # rely on an inline bootstrap script — a restrictive CSP would break them.
-# Docs are only exposed outside production (docs_url/openapi_url are None
-# under APP_ENV=production), so exempting them from CSP loses nothing.
+# Docs are only exposed outside production and the bundled desktop app
+# (docs_url/openapi_url are None under APP_ENV=production/desktop, #2315),
+# so exempting them from CSP loses nothing.
 _DOCS_PATH_PREFIXES = ("/docs", "/redoc", "/openapi.json")
 
 

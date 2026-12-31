@@ -94,8 +94,8 @@
       "kind": "doc",
       "path": "docs/I18N.md",
       "source": "docs/I18N.md",
-      "sha256": "e8237e8290a1cf47bd887bce3098b38ee67326cf836bbb45bb77cd14b339dc5d",
-      "bytes": 6506
+      "sha256": "417469d315d574c253507269439d8a1956cc2379a188339631193122e8693ef8",
+      "bytes": 9344
     },
     {
       "id": "docs/MONITORING",
@@ -150,8 +150,8 @@
       "kind": "doc",
       "path": "docs/api.md",
       "source": "docs/api.md",
-      "sha256": "2697c670e16b4b4621475e1143d1ac8eb45523b1f277960f6e6f009cd0fd5830",
-      "bytes": 51080
+      "sha256": "1e6f770435e28b63542dcb7808b9a7899fd3cf4eb32280a6a945483a8f2f3eb4",
+      "bytes": 51074
     },
     {
       "id": "docs/architecture",
@@ -174,8 +174,8 @@
       "kind": "doc",
       "path": "docs/configuration.md",
       "source": "docs/configuration.md",
-      "sha256": "a34f433aef6cf3665e5cc25be9ad9759133f4d317bf4e330c22e76cb40c2ad39",
-      "bytes": 40970
+      "sha256": "5726492ac4d0b1866b111f3c3c08879617d515a96f21436e5d3829b033374e91",
+      "bytes": 41285
     },
     {
       "id": "docs/database",
@@ -190,8 +190,8 @@
       "kind": "doc",
       "path": "docs/desktop.md",
       "source": "docs/desktop.md",
-      "sha256": "6a5dfcf00e33b9cfc520fda54fda27ee574992edb892ce385c8ae25c8e87026d",
-      "bytes": 10488
+      "sha256": "4a3a945373c573ae6656148855609007db6f6eccd06abcf4d0dde90af137e132",
+      "bytes": 10694
     },
     {
       "id": "docs/development",
@@ -216,6 +216,14 @@
       "source": "docs/gamification.md",
       "sha256": "9322ba2b04d8c1bdb4edfc0c8b225d6fa53c7a989ed37f6dd366aa5343363d3c",
       "bytes": 19376
+    },
+    {
+      "id": "docs/i18n-status",
+      "kind": "doc",
+      "path": "docs/i18n-status.md",
+      "source": "docs/i18n-status.md",
+      "sha256": "8dff9c78ac7f2a8a19ab41029c47d2a44e5053dbe2270f12c0edd2daf9bcbdb2",
+      "bytes": 758
     },
     {
       "id": "docs/import",

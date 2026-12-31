@@ -63,7 +63,7 @@ services:
   # Postgres coverage (#2327): prometheus.yml scrapes this exporter's
   # /metrics on :9187 — the postgres container itself has no metrics port.
   postgres-exporter:
-    image: quay.io/prometheuscommunity/postgres-exporter:v0.17.1
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.21.1
     container_name: joidy-postgres-exporter
     environment:
       DATA_SOURCE_NAME: postgresql://${POSTGRES_USER:-joidy}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required — set it in .env}@postgres:5432/${POSTGRES_DB:-joidy}?sslmode=disable
