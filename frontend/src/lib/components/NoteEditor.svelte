@@ -421,10 +421,12 @@
     return true;
   }
 
-  // Vim badge in the toolbar (#1666): only meaningful while the raw textarea
-  // is actually on screen — hidden in preview/WYSIWYG and on touch devices.
+  // Vim badge in the toolbar (#1666): shown whenever vim is active on the
+  // visible editing surface — the raw textarea and, since #2557, the
+  // TipTap WYSIWYG editor share the vimEditorMode store. Still hidden in
+  // preview mode and on touch devices where vim is never enabled.
   const vimBadgeMode = $derived(
-    $vimModeEnabled && !isTouchDevice() && !previewMode && !wysiwygMode ? $vimEditorMode : null
+    $vimModeEnabled && !isTouchDevice() && !previewMode ? $vimEditorMode : null
   );
 
   let zenMode = $state(false);
