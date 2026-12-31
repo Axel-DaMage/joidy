@@ -73,7 +73,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 <!-- BEGIN GENERATED ENDPOINTS (api/scripts/gen_api_reference.py) -->
 <!-- Do not edit by hand: run `make api-docs` to regenerate. -->
 
-MERGED_COUNT_PLACEHOLDER operations in 41 groups (grouped by OpenAPI tag; integrations by provider).
+327 operations in 42 groups (grouped by OpenAPI tag; integrations by provider).
 
 ### core
 

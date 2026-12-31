@@ -180,7 +180,7 @@ Migración incremental (#2049): `api/services/goal_service.py` es el módulo de 
 
 **Inventario completo de routers registrados (`api/main.py`):**
 
-La API registra **43 módulos de routers** (36 en `api/routers/` + 7 en `api/routers/integrations/`), lo que equivale a **51 sitios de llamada `app.include_router(...)`** (50 activos en tiempo de ejecución; la bifurcación `system.router` / `system.disabled_router` es mutuamente excluyente según `POWER_MANAGEMENT_ENABLED`, y `vault_webhook` registra además el alias deprecado `deprecated_router` desde #2492).
+La API registra **44 módulos de routers** (37 en `api/routers/` + 7 en `api/routers/integrations/`), lo que equivale a **52 sitios de llamada `app.include_router(...)`** (51 activos en tiempo de ejecución; la bifurcación `system.router` / `system.disabled_router` es mutuamente excluyente según `POWER_MANAGEMENT_ENABLED`, y `vault_webhook` registra además el alias deprecado `deprecated_router` desde #2492).
 
 | Módulo | Prefijo | Autenticación | Propósito |
 |--------|---------|---------------|-----------|
@@ -214,6 +214,7 @@ La API registra **43 módulos de routers** (36 en `api/routers/` + 7 en `api/rou
 | `push` | `/push` | `get_current_user` | Suscripciones y envíos Web Push (VAPID) |
 | `upload` | `/upload` | `get_current_user` | Subida validada de imágenes y archivos |
 | `user_settings` | `/user-settings` | `get_current_user` | Preferencias del usuario |
+| `diagnostics` | `/diagnostics` | `get_current_user` | Logs de servicios, bundle de diagnósticos redactado, contexto de agente y nivel de log (#2553) |
 | `users` | `/users` | `get_current_user` global; `require_admin` en CRUD administrativo, `require_user` en `/users/me` | CRUD de usuarios solo-admin, perfil self-service y cambio de contraseña (#2587) |
 | `system` | `/system/power` | `get_current_user` | Gestión de energía de contenedores (`router` si `POWER_MANAGEMENT_ENABLED=true`, si no `disabled_router`) |
 | `websocket` | `/ws` | Subprotocolo `Sec-WebSocket-Protocol` (`["bearer", token]`) | Eventos en tiempo real |
@@ -244,10 +245,10 @@ api/
 │   ├── rate_limit.py
 │   ├── request_id.py
 │   └── security_headers.py
-├── routers/                     # 36 routers + 7 de integraciones
+├── routers/                     # 37 routers + 7 de integraciones
 │   ├── achievements.py, agent_docs.py, ai.py, analytics.py, auth.py, calendar_tasks.py,
 │   ├── collaboration.py, config.py, export.py, focus.py, folders.py,
-│   ├── gamification.py, goals.py, internal_tools.py,
+│   ├── gamification.py, goals.py, internal_tools.py, diagnostics.py,
 │   ├── inbox.py, metrics.py, mood.py, notes.py, vault_webhook.py,
 │   ├── personal_streaks.py, planning.py, push.py, ritual.py, sessions.py, shortlist.py,
 │   ├── skills.py, stats.py, sync.py, system.py, tags.py, telegram.py,
@@ -260,12 +261,12 @@ api/
 │       ├── health.py
 │       ├── spotify.py
 │       └── strava.py
-├── services/                    # 59 módulos de lógica de negocio + email_providers/
+├── services/                    # 60 módulos de lógica de negocio + email_providers/
 │   ├── agent_tools.py, auth_service.py, gamification_engine.py, xp_curve.py, goal_service.py,
 │   ├── note_service.py, personal_streak_service.py, ritual_service.py,
 │   ├── focus_service.py, tag_graph.py, skill_tree.py, embedding_service.py,
 │   ├── embedding_retry.py, response_cache.py, joidy_vault_writer.py,
-│   ├── sync_service.py, sanitizer.py, http_client.py, ...
+│   ├── sync_service.py, sanitizer.py, http_client.py, diagnostics_service.py, ...
 │   └── email_providers/         # base.py, gmail.py
 ├── models/                      # 28 módulos SQLAlchemy ORM (44 tablas)
 ├── alembic/
