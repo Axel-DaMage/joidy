@@ -14,7 +14,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from clients.prompts import PLAN_SUGGEST_PROMPT
+from clients.prompts import PLAN_SUGGEST_PROMPT, language_name
 
 logger = logging.getLogger(__name__)
 
@@ -42,8 +42,14 @@ def build_plan_prompt(
     week_end: str,
     timezone: str,
     context_hint: str | None = None,
+    locale: str | None = None,
 ) -> str:
-    """Render the scheduling prompt sent to the LLM provider."""
+    """Render the scheduling prompt sent to the LLM provider.
+
+    ``locale`` (a BCP-47 tag the api resolves from the user's UI pref, #2571)
+    pins the rationale language; without it the model keeps matching the
+    task titles' language.
+    """
     if tasks:
         task_lines = "\n".join(
             f"- id={t['id']} | priority={t.get('priority', 'MEDIUM')} | "
@@ -67,6 +73,9 @@ def build_plan_prompt(
         busy_blocks=busy_lines,
         working_hours=WORKING_HOURS_HINT,
         context_hint=f"\nADDITIONAL CONTEXT FROM THE USER: {hint}\n" if hint else "",
+        rationale_language=(
+            language_name(locale) if locale is not None else "the same language the task titles are written in"
+        ),
     )
 
 
