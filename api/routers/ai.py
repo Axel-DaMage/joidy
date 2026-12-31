@@ -463,7 +463,7 @@ def _gather_chat_context(db: Session, user_id: int = 1) -> dict:
         for g in goals
     ]
 
-    stats = db.query(UserStats).filter(UserStats.id == 1).first()
+    stats = db.query(UserStats).filter(UserStats.user_id == user_id).first()
     xp = stats.total_xp if stats else None
     streaks_ctx: list[dict] = []
     if stats and stats.current_streak:

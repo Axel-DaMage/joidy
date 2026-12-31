@@ -582,11 +582,15 @@ def _apply_restored_goal_refs(db: Session, pending_refs: list[tuple[int, dict]])
                 goal.parent_id = parent_id
 
 
-def write_daily(db: Session, target_date: date | None = None) -> bool:
+def write_daily(db: Session, target_date: date | None = None, user_id: int = 1) -> bool:
     """Write the event-driven daily note for a logical ritual day.
 
     The note is machine-owned only inside explicit section markers. Regeneration
     is idempotent and atomic, and user text outside those markers is preserved.
+
+    ``user_id`` scopes the gamification data rendered into the note
+    (UserStats / StreakRecord / XPEvent / DailySession are per-user since
+    #2593) — callers pass the owner of the ritual day the note covers.
     """
     daily_dir = get_daily_dir()
     if not daily_dir:
@@ -600,8 +604,10 @@ def write_daily(db: Session, target_date: date | None = None) -> bool:
     filename_pattern, title_pattern = daily_note_date_patterns()
     filepath = daily_dir / f"{today.strftime(filename_pattern)}.md"
 
-    stats = db.query(UserStats).filter(UserStats.id == 1).first()
-    streak_record = db.query(StreakRecord).filter(StreakRecord.activity_date == today).first()
+    stats = db.query(UserStats).filter(UserStats.user_id == user_id).first()
+    streak_record = (
+        db.query(StreakRecord).filter(StreakRecord.user_id == user_id, StreakRecord.activity_date == today).first()
+    )
     xp_today = streak_record.xp_earned if streak_record else 0
 
     notes_today = _get_notes_created_today(db, today)
@@ -612,7 +618,7 @@ def write_daily(db: Session, target_date: date | None = None) -> bool:
     from models.gamification import XPEvent
     from models.mood_entry import MoodEntry
 
-    session = db.query(DailySession).filter(DailySession.day == today).first()
+    session = db.query(DailySession).filter(DailySession.user_id == user_id, DailySession.day == today).first()
     plan = dict(session.plan_json or {}) if session is not None else {}
     goal_ids = {
         goal_id
@@ -722,6 +728,7 @@ def write_daily(db: Session, target_date: date | None = None) -> bool:
     pomodoro_rows = (
         db.query(XPEvent.metadata_json)
         .filter(
+            XPEvent.user_id == user_id,
             XPEvent.event_type == "pomodoro_completed",
             XPEvent.created_at >= start_utc,
             XPEvent.created_at < end_utc,
@@ -892,7 +899,7 @@ def slugify(text: str) -> str:
     return text.strip("-")
 
 
-def write_skills(db: Session) -> bool:
+def write_skills(db: Session, user_id: int = 1) -> bool:
     skills_dir = get_skills_dir()
     if not skills_dir:
         return False
@@ -900,9 +907,10 @@ def write_skills(db: Session) -> bool:
 
     # Bounded batch (#2275): top skills by note count, and only the tags the
     # tree actually renders — previously this hydrated the whole Tag table.
+    # Owner-scoped since #2593 (skills are per-user).
     skills = (
         db.query(Skill)
-        .filter(Skill.level != "locked")
+        .filter(Skill.user_id == user_id, Skill.level != "locked")
         .order_by(Skill.note_count.desc())
         .limit(_VAULT_WRITE_BATCH_LIMIT)
         .all()

@@ -80,6 +80,7 @@ def create_tag(data: TagCreate, db: Session = Depends(get_db), user_id: int = De
             "topic_connected",
             {"child_id": tag.id, "parent_id": data.parent_id},
             dedup_key=f"tag_parent:{tag.id}:{data.parent_id}",
+            user_id=user_id,
         )
     return {"id": tag.id, "name": tag.name, "parent_id": tag.parent_id}
 
@@ -130,6 +131,7 @@ def set_parent(
             "topic_connected",
             {"child_id": tag.id, "parent_id": parent_id},
             dedup_key=f"tag_parent:{tag.id}:{parent_id}",
+            user_id=user_id,
         )
     return {"id": tag.id, "name": tag.name, "parent_id": tag.parent_id}
 

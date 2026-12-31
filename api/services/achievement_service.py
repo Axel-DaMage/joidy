@@ -28,45 +28,45 @@ class AchievementCriteriaNotMetError(ValueError):
     """Raised when a catalog achievement's server-side precondition fails."""
 
 
-def _note_count_at_least(db: Session, threshold: int, user_id: int) -> bool:
+def _note_count_at_least(db: Session, user_id: int, threshold: int) -> bool:
     return db.query(Note).filter(Note.user_id == user_id).count() >= threshold
 
 
-def _streak_at_least(db: Session, days: int) -> bool:
-    stats = db.query(UserStats).first()
+def _streak_at_least(db: Session, user_id: int, days: int) -> bool:
+    stats = db.query(UserStats).filter(UserStats.user_id == user_id).first()
     if stats is None:
         return False
     return max(stats.current_streak or 0, stats.longest_streak or 0) >= days
 
 
-def _plant_stage_at_least(db: Session, stage: int) -> bool:
-    stats = db.query(UserStats).first()
+def _plant_stage_at_least(db: Session, user_id: int, stage: int) -> bool:
+    stats = db.query(UserStats).filter(UserStats.user_id == user_id).first()
     return stats is not None and (stats.plant_stage or 0) >= stage
 
 
 # Server-side catalog mirroring the frontend's ACHIEVEMENTS_CONFIG
 # (frontend/src/lib/stores/achievements.ts). Each verifier checks the real
-# precondition; unlocking a catalog key without meeting it is rejected.
-#
-# Per-tenant scoping (#2591): verifiers take the unlocking ``user_id`` so a
-# user can never satisfy a precondition with another tenant's rows. Note and
-# Tag are owner-scoped tables; Goal, UserStats and Skill have no ``user_id``
-# column — they are single-owner singletons by design, so those verifiers
-# stay global and ignore the parameter.
+# precondition for the *requesting* owner — a user can never satisfy a
+# precondition with another tenant's rows (#2591 scoped Note/Tag; #2593
+# extends scoping to UserStats/Skill, which gain ``user_id`` on this
+# branch). Unlocking a catalog key without meeting it is rejected. Goal
+# predicates stay unscoped until #2592 adds ``Goal.user_id``.
 ACHIEVEMENT_CATALOG: dict[str, Callable[[Session, int], bool]] = {
-    "first_note": lambda db, user_id: _note_count_at_least(db, 1, user_id),
-    "ten_notes": lambda db, user_id: _note_count_at_least(db, 10, user_id),
-    "fifty_notes": lambda db, user_id: _note_count_at_least(db, 50, user_id),
-    "first_goal": lambda db, _user_id: db.query(Goal).count() >= 1,
-    "goal_completed": lambda db, _user_id: (
+    "first_note": lambda db, uid: _note_count_at_least(db, uid, 1),
+    "ten_notes": lambda db, uid: _note_count_at_least(db, uid, 10),
+    "fifty_notes": lambda db, uid: _note_count_at_least(db, uid, 50),
+    "first_goal": lambda db, uid: db.query(Goal).count() >= 1,
+    "goal_completed": lambda db, uid: (
         db.query(Goal).filter(Goal.is_completed.is_(True) | (Goal.state == GoalState.COMPLETED)).first() is not None
     ),
-    "week_streak": lambda db, _user_id: _streak_at_least(db, 7),
-    "month_streak": lambda db, _user_id: _streak_at_least(db, 30),
-    "first_tag": lambda db, user_id: db.query(Tag).filter(Tag.user_id == user_id).count() >= 1,
-    "ten_skills": lambda db, _user_id: db.query(Skill).filter(Skill.first_unlocked_at.isnot(None)).count() >= 10,
-    "plant_sprout": lambda db, _user_id: _plant_stage_at_least(db, 1),
-    "plant_tree": lambda db, _user_id: _plant_stage_at_least(db, 6),
+    "week_streak": lambda db, uid: _streak_at_least(db, uid, 7),
+    "month_streak": lambda db, uid: _streak_at_least(db, uid, 30),
+    "first_tag": lambda db, uid: db.query(Tag).filter(Tag.user_id == uid).count() >= 1,
+    "ten_skills": lambda db, uid: (
+        db.query(Skill).filter(Skill.user_id == uid, Skill.first_unlocked_at.isnot(None)).count() >= 10
+    ),
+    "plant_sprout": lambda db, uid: _plant_stage_at_least(db, uid, 1),
+    "plant_tree": lambda db, uid: _plant_stage_at_least(db, uid, 6),
 }
 
 

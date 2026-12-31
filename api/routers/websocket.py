@@ -355,25 +355,27 @@ async def notify_note_updated(note_id: int, title: str, user_id: int = 1) -> Non
     )
 
 
-async def notify_xp_gained(xp: int, total_xp: int, level: int | None = None) -> None:
-    """Broadcast XP gain to all clients."""
+async def notify_xp_gained(xp: int, total_xp: int, level: int | None = None, user_id: int = 1) -> None:
+    """Broadcast XP gain to the owner's clients (#2593)."""
     await manager.broadcast(
         {
             "type": "xp_gained",
             "xp": xp,
             "total_xp": total_xp,
             "level": level,
-        }
+        },
+        user_id=user_id,
     )
 
 
-async def notify_streak_updated(streak: int) -> None:
-    """Broadcast streak update to all clients."""
+async def notify_streak_updated(streak: int, user_id: int = 1) -> None:
+    """Broadcast streak update to the owner's clients (#2593)."""
     await manager.broadcast(
         {
             "type": "streak_updated",
             "streak": streak,
-        }
+        },
+        user_id=user_id,
     )
 
 
@@ -428,14 +430,14 @@ def broadcast_note_updated(note_id: int, title: str, user_id: int = 1) -> None:
     _schedule_broadcast(notify_note_updated(note_id, title, user_id))
 
 
-def broadcast_xp_gained(xp: int, total_xp: int, level: int | None = None) -> None:
+def broadcast_xp_gained(xp: int, total_xp: int, level: int | None = None, user_id: int = 1) -> None:
     """Synchronous trigger to broadcast XP gain."""
-    _schedule_broadcast(notify_xp_gained(xp, total_xp, level))
+    _schedule_broadcast(notify_xp_gained(xp, total_xp, level, user_id))
 
 
-def broadcast_streak_updated(streak: int) -> None:
+def broadcast_streak_updated(streak: int, user_id: int = 1) -> None:
     """Synchronous trigger to broadcast streak update."""
-    _schedule_broadcast(notify_streak_updated(streak))
+    _schedule_broadcast(notify_streak_updated(streak, user_id))
 
 
 def broadcast_vault_synced(note_id: int, title: str, source_path: str | None = None, user_id: int = 1) -> None:

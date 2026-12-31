@@ -12,8 +12,13 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 
-def sync_skills_for_tags(db: Session, tag_ids: set[int]) -> list[dict]:
-    """Recalculate skills only for the provided tag ids."""
+def sync_skills_for_tags(db: Session, tag_ids: set[int], user_id: int | None = None) -> list[dict]:
+    """Recalculate skills only for the provided tag ids.
+
+    The skill's ``user_id`` is derived from its tag (#2593): tag ids are
+    globally unique rows with an owner. Callers that already know the owner
+    can pass it as a hint; ownerless callers keep the lazy Tag lookup.
+    """
     if not tag_ids:
         return []
 
@@ -24,6 +29,10 @@ def sync_skills_for_tags(db: Session, tag_ids: set[int]) -> list[dict]:
         .all()
     )
     skills_by_tag = {skill.tag_id: skill for skill in SkillRepository(db).list_by_tag_ids(tag_ids)}
+    # Tag owners are fetched lazily: the delete/bulk-delete paths call this
+    # for skills that already exist (update-only), so paying a Tag query
+    # upfront would blow those routes' query budgets (#2593).
+    tag_owners: dict[int, int] | None = None
 
     updated = []
     for tag_id in tag_ids:
@@ -34,7 +43,15 @@ def sync_skills_for_tags(db: Session, tag_ids: set[int]) -> list[dict]:
         if skill is None:
             if count <= 0:
                 continue
-            skill = Skill(tag_id=tag_id, note_count=count, level=new_level)
+            if user_id is not None:
+                owner = user_id
+            else:
+                if tag_owners is None:
+                    tag_owners = {
+                        t.id: t.user_id for t in db.query(Tag.id, Tag.user_id).filter(Tag.id.in_(tag_ids)).all()
+                    }
+                owner = tag_owners.get(tag_id, 1)
+            skill = Skill(tag_id=tag_id, user_id=owner, note_count=count, level=new_level)
             if new_level != "locked":
                 skill.first_unlocked_at = datetime.now(UTC)
             db.add(skill)
@@ -59,12 +76,20 @@ def sync_skills_for_tags(db: Session, tag_ids: set[int]) -> list[dict]:
     return updated
 
 
-def sync_skills(db: Session) -> list[dict]:
-    """Recalculate all skills based on current note counts per tag."""
+def sync_skills(db: Session, user_id: int = 1) -> list[dict]:
+    """Recalculate all of a user's skills from note counts per tag (#2593).
+
+    Scoped to the owner: another user's tags/notes never feed this user's
+    skill levels, and their skill rows are never touched.
+    """
     tag_counts = dict(
-        db.query(NoteTag.tag_id, func.count(NoteTag.note_id).label("count")).group_by(NoteTag.tag_id).all()
+        db.query(NoteTag.tag_id, func.count(NoteTag.note_id).label("count"))
+        .filter(NoteTag.user_id == user_id)
+        .group_by(NoteTag.tag_id)
+        .all()
     )
-    skills_by_tag = {skill.tag_id: skill for skill in SkillRepository(db).list()}
+    skills_by_tag = {s.tag_id: s for s in db.query(Skill).filter(Skill.user_id == user_id).all()}
+    tag_owners = {t.id: t.user_id for t in db.query(Tag.id, Tag.user_id).filter(Tag.user_id == user_id).all()}
 
     updated = []
     for tag_id, skill in skills_by_tag.items():
@@ -89,7 +114,7 @@ def sync_skills(db: Session) -> list[dict]:
         if count <= 0:
             continue
         new_level = compute_skill_level(count)
-        skill = Skill(tag_id=tag_id, note_count=count, level=new_level)
+        skill = Skill(tag_id=tag_id, user_id=tag_owners.get(tag_id, user_id), note_count=count, level=new_level)
         if new_level != "locked":
             skill.first_unlocked_at = datetime.now(UTC)
         db.add(skill)
@@ -99,9 +124,9 @@ def sync_skills(db: Session) -> list[dict]:
     return updated
 
 
-def get_skill_tree(db: Session) -> dict:
+def get_skill_tree(db: Session, user_id: int = 1) -> dict:
     """Return skill tree as nested structure for D3 visualization."""
-    skills = SkillRepository(db).list()
+    skills = db.query(Skill).filter(Skill.user_id == user_id).all()
     if not skills:
         return {"nodes": [], "edges": []}
 

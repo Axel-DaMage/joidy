@@ -953,7 +953,7 @@ def debug_info(user_id: int = Depends(get_current_user)) -> dict[str, Any]:
         from models.gamification import UserStats
 
         with SessionLocal() as db:
-            stats = db.query(UserStats).filter(UserStats.id == 1).first()
+            stats = db.query(UserStats).filter(UserStats.user_id == 1).first()
             if stats:
                 debug_data["gamification"] = {
                     "total_xp": stats.total_xp,

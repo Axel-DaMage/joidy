@@ -554,6 +554,7 @@ def persist_crdt_state(
             db,
             "note_edited",
             {"note_id": note.id, "delta_chars": abs(len(full_content) - len(old_content))},
+            user_id=note.user_id,
         )
         sync_note_links(db, note.id, full_content, note.user_id)
         sync_goals_from_note(db, note.id, full_content)
