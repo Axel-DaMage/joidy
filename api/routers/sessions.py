@@ -30,7 +30,13 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
 from models.user import User
 from pydantic import BaseModel
-from services.auth_service import get_current_user, require_admin, security, verify_token
+from services.auth_service import (
+    TOKEN_TYPE_ACCESS,
+    get_current_user,
+    require_admin,
+    security,
+    verify_token,
+)
 from services.refresh_token_service import (
     list_families,
     revoke_all_for_user,
@@ -65,7 +71,7 @@ def _bearer_family_id(credentials: HTTPAuthorizationCredentials | None) -> str |
     """
     if not credentials:
         return None
-    payload = verify_token(credentials.credentials)
+    payload = verify_token(credentials.credentials, expected_type=TOKEN_TYPE_ACCESS)
     return payload.get("fam") if payload else None
 
 
