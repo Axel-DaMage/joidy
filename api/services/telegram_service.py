@@ -203,7 +203,7 @@ _STRINGS: dict[str, dict[str, str]] = {
 }
 
 
-def _t(locale: str, key: str, **kwargs: Any) -> str:
+def _t(locale: str | None, key: str, **kwargs: Any) -> str:
     """Localized bot reply fragment — ``str.format`` interpolation."""
     template = tr(locale, _STRINGS[key])
     return template.format(**kwargs) if kwargs else template
@@ -538,7 +538,7 @@ async def delete_webhook() -> dict[str, Any]:
 # ── Command handlers ──────────────────────────────
 
 
-def _usage(usage: str, locale: str) -> str:
+def _usage(usage: str, locale: str | None) -> str:
     return f"{_t(locale, 'usage_prefix')} {usage}\n\n{tr(locale, _HELP_TEXT)}"
 
 
