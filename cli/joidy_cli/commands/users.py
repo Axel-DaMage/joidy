@@ -12,7 +12,11 @@ from ..options import ApiUrlOpt, Flags, JQOpt, JSONOpt, NoColorOpt, OutputOpt, T
 
 # Endpoint paths — the users router lands with #2587 (multi-user phase 2).
 # Kept as module constants so a backend path change stays a one-line edit.
-USERS_PATH = "/users"
+# The collection routes are declared as "/" under the "/users" prefix, so the
+# canonical path is "/users/" — the trailing slash is load-bearing: the httpx
+# client does not follow Starlette's 307 slash redirect and would emit the
+# redirect body as if it were the payload.
+USERS_PATH = "/users/"
 USER_ME_PATH = "/users/me"
 
 # Roles assignable through the CLI, mirroring ``UserRole`` in
@@ -27,7 +31,9 @@ users_app = typer.Typer(
 
 
 def _user_path(user_id: int) -> str:
-    return f"{USERS_PATH}/{user_id}"
+    # Member routes are "/users/{id}" (no trailing slash) — normalize against
+    # the collection constant so they stay correct either way it is spelled.
+    return f"{USERS_PATH.rstrip('/')}/{user_id}"
 
 
 def _require_username(username: str | None) -> str:
@@ -191,6 +197,12 @@ def edit(
             "--role/--active are admin-only — drop --me and pass a user id",
             output.EXIT_USAGE,
         )
+    if not me and username is not None:
+        output.die(
+            "--username is only editable on your own profile — pass --me",
+            output.EXIT_USAGE,
+            hint="`joidy users edit --me --username <name>`; admin edits accept --role/--active only.",
+        )
     body: dict[str, Any] = {}
     if username is not None:
         if not username.strip():
@@ -200,10 +212,11 @@ def edit(
     if resolved_role is not None:
         body["role"] = resolved_role
     if active is not None:
-        body["active"] = active
+        body["is_active"] = active
     if not body:
+        editable = "--username" if me else "--role or --active/--inactive"
         output.die(
-            "nothing to update — pass --username, --role or --active/--inactive",
+            f"nothing to update — pass {editable}",
             output.EXIT_USAGE,
         )
     path = USER_ME_PATH if me else _user_path(user_id)
