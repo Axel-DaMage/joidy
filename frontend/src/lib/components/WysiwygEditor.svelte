@@ -416,7 +416,12 @@
   function handleEditorKeydownCapture(event: KeyboardEvent) {
     // Mirror editHandlers.keydown ordering: sync pending DOM mutations into
     // the PM doc before the suggest logic reads selection positions.
-    editor?.view.domObserver.forceFlush();
+    // domObserver is a prosemirror-view internal — present at runtime but
+    // absent from the public .d.ts — so narrow to the structural shape used.
+    const view = editor?.view as unknown as
+      | { domObserver?: { forceFlush(): void } }
+      | undefined;
+    view?.domObserver?.forceFlush();
     handleSuggestKey(event);
   }
 
