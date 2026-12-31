@@ -713,7 +713,24 @@ async def init_vault_repo_endpoint(
 
     org = _repo_part(payload.org.strip()) if payload.org and payload.org.strip() else None
 
+    # The init runs in the caller's own tenancy root (#2595) — the worker
+    # resolves ``vault_id`` to ``{mount}/.users/{id}`` for non-bootstrap
+    # users and links the repo under the scoped vault_id below.
+    vault_id = vault_id_for_user(user_id)
+    # Fail closed for members (#2595 review): ``create_repo`` would
+    # otherwise mint the repo under the *owner's* GitHub account for any
+    # authenticated user — credential lending at the API layer, the same
+    # hole the worker-side token gate below closed for git push.
+    # ``_resolve_token`` hands a member their own stored grant or ``None``
+    # — never the bootstrap ``env:GITHUB_TOKEN`` (#2594) — so a member
+    # with no grant cannot proceed.
     token = await _resolve_token(db, user_id)
+    if vault_id != DEFAULT_VAULT_ID and token is None:
+        raise HTTPException(
+            status_code=403,
+            detail="init-repo requires a per-user GitHub credential, which is not configured",
+        )
+
     created = await gh_svc.create_repo(
         name=payload.name,
         description=payload.description,
@@ -732,16 +749,10 @@ async def init_vault_repo_endpoint(
     except Exception:
         logger.warning("github_repos sync failed after create_repo for %s", full_name, exc_info=True)
 
-    # The init runs in the caller's own tenancy root (#2595) — the worker
-    # resolves ``vault_id`` to ``{mount}/.users/{id}`` for non-bootstrap
-    # users and links the repo under the scoped vault_id below.
-    vault_id = vault_id_for_user(user_id)
-    # ``env:GITHUB_TOKEN`` is the bootstrap credential (#2595 review): the
-    # worker only receives it for the ``default`` vault. A member's
-    # ``user:{id}`` init runs unauthenticated until per-user git
-    # credentials exist — handing them the owner's PAT would let any
-    # authenticated member clone/push as the owner (private-repo read,
-    # vault exfiltration), same hole as routers/vault._resolve_git_token.
+    # The worker receives the same vault-scoped credential resolved above —
+    # the bootstrap PAT only ever rides along for the ``default`` vault,
+    # never for ``user:{id}`` (private-repo read, vault exfiltration; same
+    # hole as routers.vault._resolve_git_token).
     init_result = await gh_svc.init_vault_repo(
         clone_url,
         payload.branch,

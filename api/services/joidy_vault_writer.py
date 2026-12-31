@@ -635,6 +635,10 @@ def write_daily(db: Session, target_date: date | None = None, user_id: int | Non
     from models.gamification import XPEvent
     from models.mood_entry import MoodEntry
 
+    # The session lookup is user-scoped (#2595 review): ``(user_id, day)`` is
+    # unique, and an unscoped ``.first()`` could render another tenant's
+    # plan/mood/retro into this user's daily note. UserStats, StreakRecord,
+    # XPEvent, Goal and CalendarTask are scoped the same way (#2592/#2593).
     session = db.query(DailySession).filter(DailySession.user_id == user_id, DailySession.day == today).first()
     plan = dict(session.plan_json or {}) if session is not None else {}
     goal_ids = {

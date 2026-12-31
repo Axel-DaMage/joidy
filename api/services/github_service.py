@@ -281,9 +281,15 @@ async def create_repo(
     description: str | None = None,
     private: bool = True,
     org: str | None = None,
+    *,
     token: str | None = None,
 ) -> dict:
     """Create a GitHub repository for the authenticated user or an org (#770).
+
+    ``token`` selects the credential the call acts under (#2594/#2595):
+    ``None`` fails closed in ``_api_headers`` — it never falls back to the
+    bootstrap ``env:GITHUB_TOKEN``, so callers must resolve the caller's
+    credential (``resolve_github_token``) or reject before reaching here.
 
     Calls ``POST /user/repos`` when ``org`` is omitted or
     ``POST /orgs/{org}/repos`` when ``org`` is provided. Maps GitHub 422
