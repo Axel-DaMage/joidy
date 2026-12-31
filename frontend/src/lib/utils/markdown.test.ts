@@ -10,6 +10,7 @@ import {
   resolveVaultFileUrls,
   stripUploadAuth,
   stripVaultFileUrls,
+  toggleTaskAtIndex,
   vaultFileUrl,
 } from './markdown';
 
@@ -674,5 +675,181 @@ describe('authorizeUploadUrls/stripUploadAuth — /vault/files parity (#2495)', 
     expect(stripUploadAuth('<img src="/vault/files/x.png?token=T">')).toBe(
       '<img src="/vault/files/x.png">'
     );
+  });
+});
+
+describe('renderMarkdown — task lists (#2619)', () => {
+  it('renders unchecked and checked items as real checkboxes', () => {
+    const result = renderMarkdown('- [ ] todo\n- [x] done');
+    expect(result).toContain('<input class="task-checkbox" type="checkbox">');
+    expect(result).toContain('<input class="task-checkbox" type="checkbox" checked="">');
+    expect(result).toContain('task-list-item');
+  });
+
+  it('renders nested task lists', () => {
+    const doc = new DOMParser().parseFromString(
+      renderMarkdown('- [ ] parent\n  - [x] child\n- [ ] sibling'),
+      'text/html'
+    );
+    const boxes = doc.querySelectorAll('input.task-checkbox');
+    expect(boxes).toHaveLength(3);
+    expect(boxes[0].hasAttribute('checked')).toBe(false);
+    expect(boxes[1].hasAttribute('checked')).toBe(true);
+    expect(boxes[2].hasAttribute('checked')).toBe(false);
+    // The nested <ul> stays inside the parent <li class="task-list-item">.
+    const items = doc.querySelectorAll('li.task-list-item');
+    expect(items).toHaveLength(3);
+    expect(items[0].contains(boxes[1])).toBe(true);
+  });
+
+  it('renders tasks inside blockquotes and ordered/star markers', () => {
+    const doc = new DOMParser().parseFromString(
+      renderMarkdown('> - [ ] quoted\n1. [x] ordered\n* [ ] star'),
+      'text/html'
+    );
+    expect(doc.querySelectorAll('input.task-checkbox')).toHaveLength(3);
+  });
+
+  it('does not emit checkboxes inside fenced code blocks', () => {
+    const result = renderMarkdown('```\n- [ ] in code\n```\n- [ ] real');
+    const doc = new DOMParser().parseFromString(result, 'text/html');
+    expect(doc.querySelectorAll('input.task-checkbox')).toHaveLength(1);
+    expect(doc.querySelector('pre code')?.textContent).toContain('- [ ] in code');
+  });
+
+  it('strips raw <input> markup — only marked checkboxes survive (#2619 security)', () => {
+    const result = renderMarkdown('safe\n\n<input type="checkbox" checked>\n\n<input type="text" value="x">');
+    const doc = new DOMParser().parseFromString(result, 'text/html');
+    expect(doc.querySelectorAll('input')).toHaveLength(0);
+  });
+
+  it('strips an <input> that merely claims the task-checkbox class without type', () => {
+    const result = renderMarkdown('<input class="task-checkbox" type="text">');
+    const doc = new DOMParser().parseFromString(result, 'text/html');
+    expect(doc.querySelectorAll('input')).toHaveLength(0);
+  });
+
+  it('strips an <input class="task-checkbox" type="checkbox"> outside a list item', () => {
+    const result = renderMarkdown('<input class="task-checkbox" type="checkbox">');
+    const doc = new DOMParser().parseFromString(result, 'text/html');
+    expect(doc.querySelectorAll('input')).toHaveLength(0);
+  });
+
+  it('strips event handlers off a crafted task-checkbox input', () => {
+    const result = renderMarkdown(
+      '<ul><li><input class="task-checkbox" type="checkbox" onclick="alert(1)" name="x"></li></ul>'
+    );
+    const input = new DOMParser()
+      .parseFromString(result, 'text/html')
+      .querySelector('input.task-checkbox');
+    // The forged element survives (indistinguishable from marked output) but
+    // every attribute outside the checkbox allowlist must be gone.
+    expect(input).not.toBeNull();
+    expect(input!.hasAttribute('onclick')).toBe(false);
+    expect(input!.hasAttribute('name')).toBe(false);
+    expect(input!.hasAttribute('checked')).toBe(false);
+  });
+
+  it('does not treat `- [ ]` without content as a task', () => {
+    const doc = new DOMParser().parseFromString(renderMarkdown('- [ ]\n- [ ] real'), 'text/html');
+    expect(doc.querySelectorAll('input.task-checkbox')).toHaveLength(1);
+  });
+});
+
+describe('renderMarkdown — ==highlight== (#2619)', () => {
+  it('renders ==text== as <mark>', () => {
+    expect(renderMarkdown('this is ==important== text')).toContain('<mark>important</mark>');
+  });
+
+  it('parses inline markdown inside the highlight', () => {
+    expect(renderMarkdown('==**bold** text==')).toContain('<mark><strong>bold</strong> text</mark>');
+  });
+
+  it('leaves unclosed == literal', () => {
+    const result = renderMarkdown('this is ==unclosed');
+    expect(result).not.toContain('<mark>');
+    expect(result).toContain('==unclosed');
+  });
+
+  it('leaves ==== and space-padded == x == literal', () => {
+    expect(renderMarkdown('a ==== b')).not.toContain('<mark>');
+    const padded = renderMarkdown('== not highlighted ==');
+    expect(padded).not.toContain('<mark>');
+  });
+
+  it('does not highlight inside code spans or fenced blocks', () => {
+    expect(renderMarkdown('`==code==`')).not.toContain('<mark>');
+    expect(renderMarkdown('```\n==fenced==\n```')).not.toContain('<mark>');
+  });
+
+  it('sanitizes markup inside highlights', () => {
+    const result = renderMarkdown('==<img src=x onerror=alert(1)>==');
+    expect(result).not.toContain('onerror');
+  });
+});
+
+describe('toggleTaskAtIndex — checkbox → source write-back (#2619)', () => {
+  it('flips the first unchecked task to [x]', () => {
+    expect(toggleTaskAtIndex('- [ ] a\n- [ ] b', 0)).toBe('- [x] a\n- [ ] b');
+  });
+
+  it('flips a checked task back to [ ]', () => {
+    expect(toggleTaskAtIndex('- [ ] a\n- [x] b', 1)).toBe('- [ ] a\n- [ ] b');
+  });
+
+  it('normalizes [X] to [ ]', () => {
+    expect(toggleTaskAtIndex('- [X] a', 0)).toBe('- [ ] a');
+  });
+
+  it('maps indices in document order across nested items', () => {
+    const md = '- [ ] a\n  - [x] nested\n  - [ ] nested2\n- [ ] b';
+    expect(toggleTaskAtIndex(md, 1)).toBe('- [ ] a\n  - [ ] nested\n  - [ ] nested2\n- [ ] b');
+    expect(toggleTaskAtIndex(md, 3)).toBe('- [ ] a\n  - [x] nested\n  - [ ] nested2\n- [x] b');
+  });
+
+  it('counts tasks inside blockquotes (callout bodies included)', () => {
+    const md = '- [ ] a\n> - [ ] quoted\n- [ ] b';
+    expect(toggleTaskAtIndex(md, 1)).toBe('- [ ] a\n> - [x] quoted\n- [ ] b');
+  });
+
+  it('handles ordered and +/* markers', () => {
+    expect(toggleTaskAtIndex('1. [ ] o\n* [x] s\n+ [ ] p', 2)).toBe(
+      '1. [ ] o\n* [x] s\n+ [x] p'
+    );
+  });
+
+  it('skips fenced code, indented code and html blocks', () => {
+    const md =
+      '```\n- [ ] fenced\n```\n\n    - [ ] indented\n\n<div>\n- [ ] html\n</div>\n\n- [ ] real';
+    expect(toggleTaskAtIndex(md, 0)).toBe(md.replace('- [ ] real', '- [x] real'));
+  });
+
+  it('skips html comments', () => {
+    const md = '<!--\n- [ ] hidden\n-->\n- [ ] real';
+    expect(toggleTaskAtIndex(md, 0)).toBe(md.replace('- [ ] real', '- [x] real'));
+  });
+
+  it('does not count `- [ ]` without following content', () => {
+    const md = '- [ ]\n- [ ] real';
+    expect(toggleTaskAtIndex(md, 0)).toBe('- [ ]\n- [x] real');
+  });
+
+  it('returns null for out-of-range indices', () => {
+    expect(toggleTaskAtIndex('- [ ] a', 1)).toBeNull();
+    expect(toggleTaskAtIndex('- [ ] a', -1)).toBeNull();
+    expect(toggleTaskAtIndex('no tasks', 0)).toBeNull();
+  });
+
+  it('returns null when the scan and marked disagree', () => {
+    // `- - [ ] x` is a nested list to marked (2 checkboxes) while the line
+    // scan sees only the outer marker (1) — the lexer cross-check bails
+    // instead of flipping the wrong line.
+    const md = '- - [ ] x\n- [ ] real';
+    expect(toggleTaskAtIndex(md, 0)).toBeNull();
+  });
+
+  it('keeps surrounding content untouched', () => {
+    const md = 'intro\n\n- [ ] a ==important==\n\noutro';
+    expect(toggleTaskAtIndex(md, 0)).toBe('intro\n\n- [x] a ==important==\n\noutro');
   });
 });

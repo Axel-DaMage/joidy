@@ -363,6 +363,22 @@
     }
   }
 
+  // Preview task-checkbox toggles (#2619): the preview hands back the full
+  // updated visible buffer, so this reuses the exact write-back path of
+  // typing — same hidden-slice recompose as applyVisibleValue — with the
+  // collab guard from handleWysiwygChange (a live Y.Doc owns content).
+  function handleTaskToggle(newVisible: string) {
+    scheduleSnapshot();
+    content = recomposeHiddenSlices(newVisible, {
+      tagsLine: $hideTagsLine && tags.length > 0 ? currentTagsLine : '',
+      frontmatter: !$showFrontmatter ? rawFrontmatter : '',
+    });
+    scheduleTagSync();
+    if (!isCollabLive && !hasCollabSynced) {
+      onContentChange();
+    }
+  }
+
   // Editor syntax highlight: update on the next animation frame instead of the
   // 300ms debounce. rAF coalesces multiple keystrokes into a single ~16ms
   // render, so typed characters are styled immediately without re-running the
@@ -413,7 +429,14 @@
   style="--editor-font-family: {FONT_STACKS[$editorPrefs.fontFamily]}; --editor-font-size: {$editorPrefs.fontSize}px; --editor-tab-size: {$editorPrefs.tabSize};"
 >
   {#if previewMode}
-    <NoteEditorPreview {visibleEditorContent} {tags} {backlinks} {similarNotes} bind:previewMode />
+    <NoteEditorPreview
+      {visibleEditorContent}
+      {tags}
+      {backlinks}
+      {similarNotes}
+      bind:previewMode
+      onTaskToggle={readOnly ? undefined : handleTaskToggle}
+    />
   {/if}
   {#if wysiwygMode}
     <div class={['wysiwyg-host', { hidden: previewMode, typewriter: $editorPrefs.typewriterMode }]}>
