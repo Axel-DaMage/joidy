@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy, tick } from 'svelte';
-  import { Send, Sparkles, Trash2, LoaderCircle, RotateCcw } from '$lib/icons';
+  import { Send, Sparkles, Trash2, LoaderCircle, RotateCcw, Brain, Wrench, Check } from '$lib/icons';
           import { Marked } from 'marked';
   import DOMPurify from 'dompurify';
   import { authorizeUploadUrls } from '$lib/utils/markdown';
@@ -15,9 +15,15 @@
     clearChat,
     abortChatStream,
     loadHistory,
+    agentMode,
+    type ChatMessage,
   } from '$lib/stores/chat';
+  import { api } from '$lib/api';
+  import { showNotification } from '$lib/stores/notifications';
+  import { logger } from '$lib/utils/logger';
   import { t } from 'svelte-i18n';
   import ConfirmDialog from './ConfirmDialog.svelte';
+  import AgentActionCard from './AgentActionCard.svelte';
 
   // Restore the persisted conversation from the backend (#1131).
   onMount(() => {
@@ -115,6 +121,48 @@
       handleSend();
     }
   }
+
+  // One-click approval for a whole agent turn (#2552): resolves every still-
+  // pending action in the message, then patches the store so the cards show
+  // the outcome without a reload.
+  let approvingAll = $state(false);
+
+  async function approveAll(msg: ChatMessage) {
+    const pending = (msg.pendingActions ?? []).filter((a) => a.status === 'pending');
+    if (!pending.length || approvingAll) return;
+    approvingAll = true;
+    try {
+      const res = await api.agentTools.confirm(pending.map((a) => a.id));
+      const byId = new Map(res.results.map((r) => [r.id, r]));
+      messages.update((list) =>
+        list.map((m) =>
+          m === msg
+            ? {
+                ...m,
+                pendingActions: m.pendingActions?.map((a) => {
+                  const r = byId.get(a.id);
+                  if (!r) return a;
+                  // Batch contract reports `already_resolved`/`error` too —
+                  // normalize to a card status.
+                  const resolved =
+                    r.status === 'already_resolved'
+                      ? ((r as { resolved_as?: string }).resolved_as ?? a.status)
+                      : r.status === 'error'
+                        ? 'failed'
+                        : r.status;
+                  return { ...a, status: resolved as typeof a.status, error: r.error ?? a.error };
+                }),
+              }
+            : m
+        )
+      );
+    } catch (err) {
+      logger.warn('Batch approve failed:', err);
+      showNotification($t('chat.agent.actionFailed'), 'error');
+    } finally {
+      approvingAll = false;
+    }
+  }
 </script>
 
 <div class="chat">
@@ -123,6 +171,15 @@
       <Sparkles size={18} />
       <span>{$t('chat.assistantName')}</span>
     </div>
+    <button
+      class={['agent-toggle', { active: $agentMode }]}
+      onclick={() => agentMode.update((v) => !v)}
+      title={$t('chat.agentMode')}
+      aria-pressed={$agentMode}
+      aria-label={$t('chat.agentMode')}
+    >
+      <Brain size={15} />
+    </button>
     {#if !isEmpty}
       <button
         class="clear-btn"
@@ -176,6 +233,40 @@
               {#if msg.sources?.length}
                 <div class="sources">
                   {$t('chat.sourcesLabel')}: {msg.sources.join(', ')}
+                </div>
+              {/if}
+              {#if msg.toolCalls?.length}
+                <!-- Agent audit trail (#2552): name + outcome per call, digests
+                     only — raw args never cross the wire. -->
+                <div class="tool-calls">
+                  {#each msg.toolCalls as tc (tc.iteration)}
+                    <span
+                      class="tool-chip"
+                      data-status={tc.status}
+                      title={`${tc.tool} · ${tc.args_digest} · ${tc.duration_ms}ms`}
+                    >
+                      <Wrench size={11} />
+                      {tc.tool}
+                    </span>
+                  {/each}
+                </div>
+              {/if}
+              {#if msg.pendingActions?.length}
+                <div class="pending-actions">
+                  {#each msg.pendingActions as action (action.id)}
+                    <AgentActionCard {action} />
+                  {/each}
+                  {#if msg.pendingActions.filter((a) => a.status === 'pending').length > 1}
+                    <button
+                      class="approve-all"
+                      type="button"
+                      disabled={approvingAll}
+                      onclick={() => approveAll(msg)}
+                    >
+                      <Check size={13} />
+                      {$t('chat.agent.approveAll')}
+                    </button>
+                  {/if}
                 </div>
               {/if}
             {:else}
@@ -294,6 +385,77 @@
   .clear-btn:hover {
     color: var(--error, #ef4444);
     background: var(--hover, #1c1c1c);
+  }
+  .agent-toggle {
+    background: none;
+    border: 1px solid transparent;
+    color: var(--text-muted, #888);
+    cursor: pointer;
+    padding: var(--s1, 4px);
+    border-radius: var(--r, 4px);
+    display: flex;
+    align-items: center;
+    transition:
+      color var(--t-fast),
+      background var(--t-fast),
+      border-color var(--t-fast);
+  }
+  .agent-toggle:hover {
+    color: var(--text-primary, #fff);
+    background: var(--hover, #1c1c1c);
+  }
+  .agent-toggle.active {
+    color: var(--xp, #c8a96e);
+    border-color: var(--xp, #c8a96e);
+  }
+  .tool-calls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s1, 4px);
+    margin-top: var(--s2, 8px);
+  }
+  .tool-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s1, 4px);
+    font-size: 0.7rem;
+    font-family: var(--font-mono, monospace);
+    color: var(--text-muted, #888);
+    border: 1px solid var(--border, #262626);
+    border-radius: var(--r, 4px);
+    padding: 2px var(--s2, 8px);
+  }
+  .tool-chip[data-status='error'],
+  .tool-chip[data-status='failed'] {
+    color: var(--error, #ef4444);
+    border-color: var(--error, #ef4444);
+  }
+  .pending-actions {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s2, 8px);
+  }
+  .approve-all {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--s1, 4px);
+    min-height: 40px;
+    background: var(--xp, #c8a96e);
+    color: var(--xp-contrast-text, var(--bg));
+    border: none;
+    border-radius: var(--r, 4px);
+    padding: var(--s2, 8px) var(--s3, 12px);
+    font-size: 0.8rem;
+    cursor: pointer;
+    transition: opacity var(--t-fast);
+  }
+  .approve-all:hover:not(:disabled) {
+    opacity: 0.9;
+  }
+  .approve-all:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
   }
   .chat-messages {
     flex: 1;

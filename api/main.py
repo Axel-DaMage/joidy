@@ -21,6 +21,7 @@ from middleware.security_headers import SecurityHeadersMiddleware
 from routers import (
     achievements,
     agent_docs,
+    agent_tools,
     ai,
     analytics,
     auth,
@@ -605,6 +606,9 @@ app.include_router(planning.router, dependencies=[Depends(get_current_user)])
 app.include_router(ritual.router, dependencies=[Depends(get_current_user)])
 app.include_router(focus.router, dependencies=[Depends(get_current_user)])
 app.include_router(calendar_tasks.router, dependencies=[Depends(get_current_user)])
+# Agent write-tool settings, audit trail and confirmations (#2552) — user
+# side of the /internal/agent-tools execution boundary.
+app.include_router(agent_tools.router, dependencies=[Depends(get_current_user)])
 # /ritual/shortlist lives in its own router while routers/ritual.py (#1808)
 # is built in parallel — disjoint routes under the shared /ritual prefix.
 app.include_router(shortlist.router, dependencies=[Depends(get_current_user)])

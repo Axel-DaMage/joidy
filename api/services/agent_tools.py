@@ -1,26 +1,62 @@
 # SPDX-FileCopyrightText: 2025 D4MAG3_WIZ4RD and contributors
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-"""Agent tool execution for the ai-service agent layer (#2549).
+"""Agent tool execution for the ai-service agent layer (#2549, #2552).
 
 The ai-service agent loop calls back into the api's
-``/internal/agent-tools/{name}`` endpoints; every registered tool is a
-*read-only* DB query. No tool here writes to the DB or the vault — the agent
-layer gets observation, never mutation.
+``/internal/agent-tools/{name}`` endpoints; every registered tool executes
+here, inside the api, which owns all data access.
 
-Schemas mirror ``ai-service/tool_registry.py`` (the contract the model sees);
-the api re-validates arguments with per-tool pydantic models because the
-internal caller's input is still untrusted model output.
+Tool kinds:
+
+- ``read`` tools run immediately and return their payload — the agent can
+  observe without any user interaction.
+- ``write`` tools never mutate on the first call. They validate arguments,
+  build a *dry-run preview* and persist an ``AgentAction`` row in
+  ``pending`` state; the user-facing ``/agent-tools`` router confirms or
+  rejects it. Only tools in the ``auto_confirm`` allowlist (agent-tools
+  settings) execute writes directly — still fully audited.
+
+Safety rails (#2552):
+
+- Per-tool enable/disable + per-tool ``auto_confirm`` allowlist stored in
+  ``system_config`` (key ``agent_tools``) — disabled tools fail closed.
+- Every write lands an audit row: actor, tool, args *digest*, result.
+- Integration tools reuse the routers' own scope gating — a missing Gmail
+  or Google scope surfaces as ``reconsent_required``/403 and writes nothing.
+- Executors that call async router/service functions run under
+  ``asyncio.run`` — this module only ever executes inside the sync internal
+  endpoint (threadpool) or ``asyncio.to_thread`` from the confirm router.
+
+Schemas mirror ``ai-service/tool_registry.py`` (the contract the model
+sees); the api re-validates arguments with per-tool pydantic models because
+the internal caller's input is still untrusted model output.
 """
 
-from collections.abc import Callable
-from typing import Any
+from __future__ import annotations
 
-from models.goal import Goal, GoalState
+import asyncio
+import datetime as _dt
+import hashlib
+import inspect
+import json
+import logging
+from collections.abc import Callable
+from datetime import UTC, datetime, time, timedelta
+from typing import Any, cast
+
+from fastapi import HTTPException
+from models.agent_action import AgentAction
+from models.calendar_task import CalendarTask, CalendarTaskPriority
+from models.config import SystemConfig
+from models.goal import Goal, GoalState, GoalTemporality
 from models.note import Note, NoteTag
-from pydantic import BaseModel, Field
+from models.personal_streaks import PersonalStreak
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
+
+logger = logging.getLogger(__name__)
 
 # Result-size caps — the payload travels back into the model's context
 # window, so keep each tool answer small and predictable.
@@ -28,6 +64,20 @@ _SEARCH_SNIPPET_CHARS = 300
 _NOTE_CONTENT_CHARS = 4_000
 _MAX_SEARCH_LIMIT = 25
 _MAX_GOALS = 50
+_MAX_LIST_LIMIT = 50
+_MAX_TITLE = 500
+_MAX_BODY = 20_000
+_MAX_ID = 2**31 - 1
+_RESULT_SUMMARY_CHARS = 2_000
+
+# Pending confirmations expire — a stale dry-run must not execute days
+# later against changed state.
+PENDING_ACTION_TTL = timedelta(hours=24)
+
+_SETTINGS_KEY = "agent_tools"
+
+
+# ── Argument models ────────────────────────────────────────────────────────
 
 
 class SearchNotesArgs(BaseModel):
@@ -36,56 +86,700 @@ class SearchNotesArgs(BaseModel):
 
 
 class GetNoteArgs(BaseModel):
-    note_id: int = Field(ge=1)
+    note_id: int = Field(ge=1, le=_MAX_ID)
 
 
 class ListGoalsArgs(BaseModel):
     pass
 
 
+class SemanticSearchNotesArgs(BaseModel):
+    query: str = Field(min_length=1, max_length=500)
+    limit: int = Field(default=5, ge=1, le=_MAX_SEARCH_LIMIT)
+
+
+class GetGoalContentArgs(BaseModel):
+    goal_id: int = Field(ge=1, le=_MAX_ID)
+
+
+class ListStreaksArgs(BaseModel):
+    pass
+
+
+class ListCalendarTasksArgs(BaseModel):
+    # ``_dt.date`` — a field named ``date`` shadows the imported class in the
+    # class namespace pydantic evaluates annotations against.
+    date: _dt.date | None = None
+    include_done: bool = True
+    limit: int = Field(default=30, ge=1, le=_MAX_LIST_LIMIT)
+
+
+class GithubRepoArgs(BaseModel):
+    """``repo`` is the ``owner/name`` full name shown by github_list_repos."""
+
+    repo: str = Field(min_length=3, max_length=200, pattern=r"^[\w.-]+/[\w.-]+$")
+
+
+class GithubListReposArgs(BaseModel):
+    limit: int = Field(default=20, ge=1, le=50)
+
+
+class GithubListIssuesArgs(GithubRepoArgs):
+    state: str = Field(default="open", pattern="^(open|closed|all)$")
+    limit: int = Field(default=20, ge=1, le=50)
+
+
+class GithubActivityArgs(BaseModel):
+    pass
+
+
+class GithubCreateIssueArgs(GithubRepoArgs):
+    title: str = Field(min_length=1, max_length=500)
+    body: str | None = Field(default=None, max_length=_MAX_BODY)
+    labels: list[str] = Field(default_factory=list, max_length=20)
+
+
+class GithubCommentIssueArgs(GithubRepoArgs):
+    issue_number: int = Field(ge=1, le=_MAX_ID)
+    body: str = Field(min_length=1, max_length=_MAX_BODY)
+
+
+class GithubCloseIssueArgs(GithubRepoArgs):
+    issue_number: int = Field(ge=1, le=_MAX_ID)
+
+
+class GmailSearchArgs(BaseModel):
+    query: str = Field(min_length=1, max_length=2048)
+    max_results: int = Field(default=10, ge=1, le=50)
+    account_id: int | None = Field(default=None, ge=1)
+
+
+class GmailSendArgs(BaseModel):
+    to: str = Field(min_length=3, max_length=4000)
+    subject: str = Field(default="", max_length=500)
+    body: str = Field(min_length=1, max_length=_MAX_BODY)
+    cc: str | None = Field(default=None, max_length=4000)
+    account_id: int | None = Field(default=None, ge=1)
+
+
+class GmailArchiveArgs(BaseModel):
+    message_id: str = Field(min_length=1, max_length=128)
+    account_id: int | None = Field(default=None, ge=1)
+
+
+class GcalListEventsArgs(BaseModel):
+    start: datetime | None = None
+    end: datetime | None = None
+    calendar_id: str | None = Field(default=None, max_length=255)
+    limit: int = Field(default=20, ge=1, le=_MAX_LIST_LIMIT)
+
+
+class GcalCreateEventArgs(BaseModel):
+    summary: str = Field(min_length=1, max_length=500)
+    # ISO-8601 datetimes (``2026-01-05T09:00:00+01:00``) or dates for all-day.
+    start: str = Field(min_length=8, max_length=64)
+    end: str = Field(min_length=8, max_length=64)
+    description: str | None = Field(default=None, max_length=5000)
+    location: str | None = Field(default=None, max_length=500)
+    calendar_id: str = Field(default="primary", max_length=255)
+
+
+class GcalUpdateEventArgs(BaseModel):
+    google_event_id: str = Field(min_length=1, max_length=255)
+    calendar_id: str = Field(default="primary", max_length=255)
+    summary: str | None = Field(default=None, min_length=1, max_length=500)
+    start: str | None = Field(default=None, min_length=8, max_length=64)
+    end: str | None = Field(default=None, min_length=8, max_length=64)
+    description: str | None = Field(default=None, max_length=5000)
+    location: str | None = Field(default=None, max_length=500)
+
+
+class GcalDeleteEventArgs(BaseModel):
+    google_event_id: str = Field(min_length=1, max_length=255)
+    calendar_id: str = Field(default="primary", max_length=255)
+
+
+class ContactsListArgs(BaseModel):
+    query: str | None = Field(default=None, max_length=256)
+    limit: int = Field(default=20, ge=1, le=50)
+
+
+class ContactWriteArgs(BaseModel):
+    given_name: str | None = Field(default=None, max_length=256)
+    family_name: str | None = Field(default=None, max_length=256)
+    unstructured_name: str | None = Field(default=None, max_length=512)
+    email: str | None = Field(default=None, max_length=320)
+    phone: str | None = Field(default=None, max_length=64)
+
+
+class ContactsCreateArgs(ContactWriteArgs):
+    pass
+
+
+class ContactsUpdateArgs(ContactWriteArgs):
+    resource_name: str = Field(min_length=1, max_length=512)
+    etag: str | None = Field(default=None, max_length=256)
+
+
+class ContactsDeleteArgs(BaseModel):
+    resource_name: str = Field(min_length=1, max_length=512)
+
+
+class CreateNoteArgs(BaseModel):
+    title: str = Field(min_length=1, max_length=_MAX_TITLE)
+    content: str = Field(default="", max_length=_MAX_BODY)
+    tags: list[str] = Field(default_factory=list, max_length=20)
+
+
+class UpdateNoteArgs(BaseModel):
+    note_id: int = Field(ge=1, le=_MAX_ID)
+    title: str | None = Field(default=None, min_length=1, max_length=_MAX_TITLE)
+    content: str | None = Field(default=None, max_length=_MAX_BODY)
+    tags: list[str] | None = Field(default=None, max_length=20)
+
+
+class CreateGoalArgs(BaseModel):
+    title: str = Field(min_length=1, max_length=_MAX_TITLE)
+    description: str = Field(default="", max_length=_MAX_BODY)
+    target_value: float = Field(default=1.0, gt=0)
+    temporality: str = Field(
+        default="ONEOFF",
+        pattern="^(DAILY|WEEKLY|MONTHLY|ANNUAL|ONEOFF)$",
+    )
+
+
+class UpdateGoalArgs(BaseModel):
+    goal_id: int = Field(ge=1, le=_MAX_ID)
+    title: str | None = Field(default=None, min_length=1, max_length=_MAX_TITLE)
+    description: str | None = Field(default=None, max_length=_MAX_BODY)
+    target_value: float | None = Field(default=None, gt=0)
+    content: str | None = Field(default=None, max_length=_MAX_BODY)
+
+
+class SetGoalStateArgs(BaseModel):
+    goal_id: int = Field(ge=1, le=_MAX_ID)
+    action: str = Field(pattern="^(complete|pause|resume|cancel)$")
+
+
+class CheckinStreakArgs(BaseModel):
+    streak_id: int = Field(ge=1, le=_MAX_ID)
+    note: str = Field(default="", max_length=500)
+
+
+class FreezeStreakArgs(BaseModel):
+    streak_id: int = Field(ge=1, le=_MAX_ID)
+
+
+class CreateCalendarTaskArgs(BaseModel):
+    title: str = Field(min_length=1, max_length=_MAX_TITLE)
+    date: _dt.date | None = None
+    start_time: time | None = None
+    end_time: time | None = None
+    priority: str = Field(default="MEDIUM", pattern="^(LOW|MEDIUM|HIGH|URGENT)$")
+    goal_id: int | None = Field(default=None, ge=1, le=_MAX_ID)
+    description: str | None = Field(default=None, max_length=5000)
+
+
+class CompleteCalendarTaskArgs(BaseModel):
+    task_id: int = Field(ge=1, le=_MAX_ID)
+
+
+# ── Tool registry ──────────────────────────────────────────────────────────
+# TOOL_SPECS mirrors ai-service/tool_registry.py — keep both in sync.
+
+
+def _obj(properties: dict[str, Any], required: list[str] | None = None) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": required or [],
+        "additionalProperties": False,
+    }
+
+
+_ID_PROP = {"type": "integer", "minimum": 1, "maximum": _MAX_ID}
+
 TOOL_SPECS: dict[str, dict[str, Any]] = {
+    # ── Domain reads (#2549, #2552) ──
     "search_notes": {
+        "kind": "read",
         "description": (
             "Search the user's notes by title/content substring. "
             "Returns matching note ids, titles, short snippets and tags."
         ),
-        "parameters": {
-            "type": "object",
-            "properties": {
+        "parameters": _obj(
+            {
                 "query": {"type": "string", "minLength": 1, "maxLength": 300},
                 "limit": {"type": "integer", "minimum": 1, "maximum": _MAX_SEARCH_LIMIT},
             },
-            "required": ["query"],
-            "additionalProperties": False,
-        },
+            ["query"],
+        ),
         "args_model": SearchNotesArgs,
     },
     "get_note": {
+        "kind": "read",
         "description": "Fetch a single note by id: title, (truncated) content and tags.",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "note_id": {"type": "integer", "minimum": 1},
-            },
-            "required": ["note_id"],
-            "additionalProperties": False,
-        },
+        "parameters": _obj({"note_id": _ID_PROP}, ["note_id"]),
         "args_model": GetNoteArgs,
     },
+    "semantic_search_notes": {
+        "kind": "read",
+        "description": (
+            "Semantic search over the user's notes (embeddings, pgvector). "
+            "Use for conceptual queries where keyword search fails."
+        ),
+        "parameters": _obj(
+            {
+                "query": {"type": "string", "minLength": 1, "maxLength": 500},
+                "limit": {"type": "integer", "minimum": 1, "maximum": _MAX_SEARCH_LIMIT},
+            },
+            ["query"],
+        ),
+        "args_model": SemanticSearchNotesArgs,
+    },
     "list_goals": {
+        "kind": "read",
         "description": "List the user's goals (id, title, state, progress). No arguments.",
-        "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+        "parameters": _obj({}),
         "args_model": ListGoalsArgs,
+    },
+    "get_goal_content": {
+        "kind": "read",
+        "description": "Read a goal's linked note/content document by goal id.",
+        "parameters": _obj({"goal_id": _ID_PROP}, ["goal_id"]),
+        "args_model": GetGoalContentArgs,
+    },
+    "list_streaks": {
+        "kind": "read",
+        "description": "List personal streaks with current/best counts and freeze balance.",
+        "parameters": _obj({}),
+        "args_model": ListStreaksArgs,
+    },
+    "list_calendar_tasks": {
+        "kind": "read",
+        "description": "List calendar/planner tasks, optionally for one date (YYYY-MM-DD).",
+        "parameters": _obj(
+            {
+                "date": {"type": "string", "format": "date"},
+                "include_done": {"type": "boolean"},
+                "limit": {"type": "integer", "minimum": 1, "maximum": _MAX_LIST_LIMIT},
+            }
+        ),
+        "args_model": ListCalendarTasksArgs,
+    },
+    # ── Integration reads (#2552) ──
+    "github_list_repos": {
+        "kind": "read",
+        "description": "List the user's GitHub repositories (full_name for other github_* tools).",
+        "parameters": _obj({"limit": {"type": "integer", "minimum": 1, "maximum": 50}}),
+        "args_model": GithubListReposArgs,
+    },
+    "github_list_issues": {
+        "kind": "read",
+        "description": "List issues of a GitHub repo (owner/name).",
+        "parameters": _obj(
+            {
+                "repo": {"type": "string", "minLength": 3, "maxLength": 200},
+                "state": {"type": "string", "enum": ["open", "closed", "all"]},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 50},
+            },
+            ["repo"],
+        ),
+        "args_model": GithubListIssuesArgs,
+    },
+    "github_activity": {
+        "kind": "read",
+        "description": "Summarize the user's recent GitHub activity (weekly contributions).",
+        "parameters": _obj({}),
+        "args_model": GithubActivityArgs,
+    },
+    "gmail_search": {
+        "kind": "read",
+        "description": "Search Gmail messages (Gmail query syntax). Returns ids, subjects, snippets.",
+        "parameters": _obj(
+            {
+                "query": {"type": "string", "minLength": 1, "maxLength": 2048},
+                "max_results": {"type": "integer", "minimum": 1, "maximum": 50},
+                "account_id": _ID_PROP,
+            },
+            ["query"],
+        ),
+        "args_model": GmailSearchArgs,
+    },
+    "gcal_list_events": {
+        "kind": "read",
+        "description": "List Google Calendar events in a window (ISO-8601 start/end).",
+        "parameters": _obj(
+            {
+                "start": {"type": "string"},
+                "end": {"type": "string"},
+                "calendar_id": {"type": "string", "maxLength": 255},
+                "limit": {"type": "integer", "minimum": 1, "maximum": _MAX_LIST_LIMIT},
+            }
+        ),
+        "args_model": GcalListEventsArgs,
+    },
+    "contacts_list": {
+        "kind": "read",
+        "description": "List or search Google Contacts.",
+        "parameters": _obj(
+            {
+                "query": {"type": "string", "maxLength": 256},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 50},
+            }
+        ),
+        "args_model": ContactsListArgs,
+    },
+    # ── Domain writes (#2552) — dry-run + user confirmation ──
+    "create_note": {
+        "kind": "write",
+        "description": ("Create a note in the user's vault. Requires user confirmation before anything is written."),
+        "parameters": _obj(
+            {
+                "title": {"type": "string", "minLength": 1, "maxLength": _MAX_TITLE},
+                "content": {"type": "string", "maxLength": _MAX_BODY},
+                "tags": {"type": "array", "items": {"type": "string"}, "maxItems": 20},
+            },
+            ["title"],
+        ),
+        "args_model": CreateNoteArgs,
+    },
+    "update_note": {
+        "kind": "write",
+        "description": "Update a note's title, content and/or tags. Requires user confirmation.",
+        "parameters": _obj(
+            {
+                "note_id": _ID_PROP,
+                "title": {"type": "string", "minLength": 1, "maxLength": _MAX_TITLE},
+                "content": {"type": "string", "maxLength": _MAX_BODY},
+                "tags": {"type": "array", "items": {"type": "string"}, "maxItems": 20},
+            },
+            ["note_id"],
+        ),
+        "args_model": UpdateNoteArgs,
+    },
+    "create_goal": {
+        "kind": "write",
+        "description": ("Create a goal/objective (with its linked note). Requires user confirmation."),
+        "parameters": _obj(
+            {
+                "title": {"type": "string", "minLength": 1, "maxLength": _MAX_TITLE},
+                "description": {"type": "string", "maxLength": _MAX_BODY},
+                "target_value": {"type": "number", "exclusiveMinimum": 0},
+                "temporality": {
+                    "type": "string",
+                    "enum": ["DAILY", "WEEKLY", "MONTHLY", "ANNUAL", "ONEOFF"],
+                },
+            },
+            ["title"],
+        ),
+        "args_model": CreateGoalArgs,
+    },
+    "update_goal": {
+        "kind": "write",
+        "description": ("Update a goal's fields or rewrite its content document. Requires user confirmation."),
+        "parameters": _obj(
+            {
+                "goal_id": _ID_PROP,
+                "title": {"type": "string", "minLength": 1, "maxLength": _MAX_TITLE},
+                "description": {"type": "string", "maxLength": _MAX_BODY},
+                "target_value": {"type": "number", "exclusiveMinimum": 0},
+                "content": {"type": "string", "maxLength": _MAX_BODY},
+            },
+            ["goal_id"],
+        ),
+        "args_model": UpdateGoalArgs,
+    },
+    "set_goal_state": {
+        "kind": "write",
+        "description": ("Transition a goal: complete | pause | resume | cancel. Requires user confirmation."),
+        "parameters": _obj(
+            {
+                "goal_id": _ID_PROP,
+                "action": {"type": "string", "enum": ["complete", "pause", "resume", "cancel"]},
+            },
+            ["goal_id", "action"],
+        ),
+        "args_model": SetGoalStateArgs,
+    },
+    "checkin_streak": {
+        "kind": "write",
+        "description": "Record today's check-in for a personal streak. Requires user confirmation.",
+        "parameters": _obj(
+            {
+                "streak_id": _ID_PROP,
+                "note": {"type": "string", "maxLength": 500},
+            },
+            ["streak_id"],
+        ),
+        "args_model": CheckinStreakArgs,
+    },
+    "freeze_streak": {
+        "kind": "write",
+        "description": "Consume a streak freeze to protect today. Requires user confirmation.",
+        "parameters": _obj({"streak_id": _ID_PROP}, ["streak_id"]),
+        "args_model": FreezeStreakArgs,
+    },
+    "create_calendar_task": {
+        "kind": "write",
+        "description": ("Create a calendar/planner task (schedule focus time). Requires user confirmation."),
+        "parameters": _obj(
+            {
+                "title": {"type": "string", "minLength": 1, "maxLength": _MAX_TITLE},
+                "date": {"type": "string", "format": "date"},
+                "start_time": {"type": "string", "description": "HH:MM local time"},
+                "end_time": {"type": "string", "description": "HH:MM local time"},
+                "priority": {"type": "string", "enum": ["LOW", "MEDIUM", "HIGH", "URGENT"]},
+                "goal_id": _ID_PROP,
+                "description": {"type": "string", "maxLength": 5000},
+            },
+            ["title"],
+        ),
+        "args_model": CreateCalendarTaskArgs,
+    },
+    "complete_calendar_task": {
+        "kind": "write",
+        "description": "Mark a calendar task done. Requires user confirmation.",
+        "parameters": _obj({"task_id": _ID_PROP}, ["task_id"]),
+        "args_model": CompleteCalendarTaskArgs,
+    },
+    # ── Integration writes (#2552) — scope-gated + confirmation ──
+    "github_create_issue": {
+        "kind": "write",
+        "description": "Create a GitHub issue in owner/name. Requires user confirmation.",
+        "parameters": _obj(
+            {
+                "repo": {"type": "string", "minLength": 3, "maxLength": 200},
+                "title": {"type": "string", "minLength": 1, "maxLength": 500},
+                "body": {"type": "string", "maxLength": _MAX_BODY},
+                "labels": {"type": "array", "items": {"type": "string"}, "maxItems": 20},
+            },
+            ["repo", "title"],
+        ),
+        "args_model": GithubCreateIssueArgs,
+    },
+    "github_comment_issue": {
+        "kind": "write",
+        "description": "Comment on a GitHub issue. Requires user confirmation.",
+        "parameters": _obj(
+            {
+                "repo": {"type": "string", "minLength": 3, "maxLength": 200},
+                "issue_number": _ID_PROP,
+                "body": {"type": "string", "minLength": 1, "maxLength": _MAX_BODY},
+            },
+            ["repo", "issue_number", "body"],
+        ),
+        "args_model": GithubCommentIssueArgs,
+    },
+    "github_close_issue": {
+        "kind": "write",
+        "description": "Close a GitHub issue. Requires user confirmation.",
+        "parameters": _obj(
+            {
+                "repo": {"type": "string", "minLength": 3, "maxLength": 200},
+                "issue_number": _ID_PROP,
+            },
+            ["repo", "issue_number"],
+        ),
+        "args_model": GithubCloseIssueArgs,
+    },
+    "gmail_send": {
+        "kind": "write",
+        "description": (
+            "Send an email via Gmail. Requires user confirmation; fails "
+            "closed when the send scope is missing (reconsent required)."
+        ),
+        "parameters": _obj(
+            {
+                "to": {"type": "string", "minLength": 3, "maxLength": 4000},
+                "subject": {"type": "string", "maxLength": 500},
+                "body": {"type": "string", "minLength": 1, "maxLength": _MAX_BODY},
+                "cc": {"type": "string", "maxLength": 4000},
+                "account_id": _ID_PROP,
+            },
+            ["to", "body"],
+        ),
+        "args_model": GmailSendArgs,
+    },
+    "gmail_archive": {
+        "kind": "write",
+        "description": "Archive a Gmail message (remove INBOX). Requires user confirmation.",
+        "parameters": _obj(
+            {
+                "message_id": {"type": "string", "minLength": 1, "maxLength": 128},
+                "account_id": _ID_PROP,
+            },
+            ["message_id"],
+        ),
+        "args_model": GmailArchiveArgs,
+    },
+    "gcal_create_event": {
+        "kind": "write",
+        "description": (
+            "Create a Google Calendar event. start/end are ISO-8601 "
+            "datetimes (or YYYY-MM-DD for all-day). Requires user confirmation."
+        ),
+        "parameters": _obj(
+            {
+                "summary": {"type": "string", "minLength": 1, "maxLength": 500},
+                "start": {"type": "string", "minLength": 8, "maxLength": 64},
+                "end": {"type": "string", "minLength": 8, "maxLength": 64},
+                "description": {"type": "string", "maxLength": 5000},
+                "location": {"type": "string", "maxLength": 500},
+                "calendar_id": {"type": "string", "maxLength": 255},
+            },
+            ["summary", "start", "end"],
+        ),
+        "args_model": GcalCreateEventArgs,
+    },
+    "gcal_update_event": {
+        "kind": "write",
+        "description": "Patch a Google Calendar event. Requires user confirmation.",
+        "parameters": _obj(
+            {
+                "google_event_id": {"type": "string", "minLength": 1, "maxLength": 255},
+                "calendar_id": {"type": "string", "maxLength": 255},
+                "summary": {"type": "string", "minLength": 1, "maxLength": 500},
+                "start": {"type": "string", "minLength": 8, "maxLength": 64},
+                "end": {"type": "string", "minLength": 8, "maxLength": 64},
+                "description": {"type": "string", "maxLength": 5000},
+                "location": {"type": "string", "maxLength": 500},
+            },
+            ["google_event_id"],
+        ),
+        "args_model": GcalUpdateEventArgs,
+    },
+    "gcal_delete_event": {
+        "kind": "write",
+        "description": "Delete a Google Calendar event. Requires user confirmation.",
+        "parameters": _obj(
+            {
+                "google_event_id": {"type": "string", "minLength": 1, "maxLength": 255},
+                "calendar_id": {"type": "string", "maxLength": 255},
+            },
+            ["google_event_id"],
+        ),
+        "args_model": GcalDeleteEventArgs,
+    },
+    "contacts_create": {
+        "kind": "write",
+        "description": "Create a Google contact. Requires user confirmation.",
+        "parameters": _obj(
+            {
+                "given_name": {"type": "string", "maxLength": 256},
+                "family_name": {"type": "string", "maxLength": 256},
+                "unstructured_name": {"type": "string", "maxLength": 512},
+                "email": {"type": "string", "maxLength": 320},
+                "phone": {"type": "string", "maxLength": 64},
+            }
+        ),
+        "args_model": ContactsCreateArgs,
+    },
+    "contacts_update": {
+        "kind": "write",
+        "description": (
+            "Update a Google contact (resource_name like 'people/c123'). "
+            "Provided fields fully replace stored ones. Requires user confirmation."
+        ),
+        "parameters": _obj(
+            {
+                "resource_name": {"type": "string", "minLength": 1, "maxLength": 512},
+                "given_name": {"type": "string", "maxLength": 256},
+                "family_name": {"type": "string", "maxLength": 256},
+                "unstructured_name": {"type": "string", "maxLength": 512},
+                "email": {"type": "string", "maxLength": 320},
+                "phone": {"type": "string", "maxLength": 64},
+                "etag": {"type": "string", "maxLength": 256},
+            },
+            ["resource_name"],
+        ),
+        "args_model": ContactsUpdateArgs,
+    },
+    "contacts_delete": {
+        "kind": "write",
+        "description": "Delete a Google contact. Requires user confirmation.",
+        "parameters": _obj(
+            {"resource_name": {"type": "string", "minLength": 1, "maxLength": 512}},
+            ["resource_name"],
+        ),
+        "args_model": ContactsDeleteArgs,
     },
 }
 
 
 def list_tool_specs() -> list[dict[str, Any]]:
-    """Tool specs in canonical {name, description, parameters} form."""
+    """Tool specs in canonical {name, kind, description, parameters} form."""
     return [
-        {"name": name, "description": spec["description"], "parameters": spec["parameters"]}
+        {
+            "name": name,
+            "kind": spec["kind"],
+            "description": spec["description"],
+            "parameters": spec["parameters"],
+        }
         for name, spec in TOOL_SPECS.items()
     ]
+
+
+# ── Settings (per-tool enable/disable + auto-confirm allowlist) ────────────
+
+
+def _load_settings_row(db: Session) -> dict[str, Any]:
+    row = db.query(SystemConfig).filter(SystemConfig.key == _SETTINGS_KEY).first()
+    if row is None or not row.value:
+        return {}
+    try:
+        data = json.loads(row.value)
+    except (TypeError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def get_tool_settings(db: Session) -> dict[str, Any]:
+    """Stored agent-tool settings: ``enabled`` map + ``auto_confirm`` list."""
+    data = _load_settings_row(db)
+    raw_enabled = data.get("enabled")
+    raw_auto = data.get("auto_confirm")
+    enabled = raw_enabled if isinstance(raw_enabled, dict) else {}
+    auto = raw_auto if isinstance(raw_auto, list) else []
+    return {"enabled": enabled, "auto_confirm": [n for n in auto if n in TOOL_SPECS]}
+
+
+def save_tool_settings(
+    db: Session,
+    *,
+    enabled: dict[str, bool] | None = None,
+    auto_confirm: list[str] | None = None,
+) -> dict[str, Any]:
+    """Merge validated settings into the ``agent_tools`` system_config row."""
+    data = _load_settings_row(db)
+    if enabled is not None:
+        raw = data.get("enabled")
+        merged = dict(raw) if isinstance(raw, dict) else {}
+        merged.update({k: bool(v) for k, v in enabled.items() if k in TOOL_SPECS})
+        data["enabled"] = merged
+    if auto_confirm is not None:
+        # Only *write* tools can be auto-confirmed — reads never gate anyway.
+        data["auto_confirm"] = [n for n in dict.fromkeys(auto_confirm) if TOOL_SPECS.get(n, {}).get("kind") == "write"]
+    row = db.query(SystemConfig).filter(SystemConfig.key == _SETTINGS_KEY).first()
+    if row is None:
+        row = SystemConfig(key=_SETTINGS_KEY)
+        db.add(row)
+    row.value = json.dumps(data, ensure_ascii=False)
+    db.commit()
+    return get_tool_settings(db)
+
+
+def is_tool_enabled(db: Session, name: str) -> bool:
+    """Tools are enabled unless explicitly disabled — but a missing/unknown
+    tool was already rejected upstream, so this only gates registered ones."""
+    return bool(get_tool_settings(db)["enabled"].get(name, True))
+
+
+def is_auto_confirmed(db: Session, name: str) -> bool:
+    return name in get_tool_settings(db)["auto_confirm"]
+
+
+# ── Shared helpers ─────────────────────────────────────────────────────────
 
 
 def _escape_like(value: str) -> str:
@@ -105,6 +799,67 @@ def _snippet(content: str, query: str) -> str:
         return text[:_SEARCH_SNIPPET_CHARS]
     start = max(0, idx - 60)
     return text[start : start + _SEARCH_SNIPPET_CHARS].strip()
+
+
+def _jsonable(value: Any) -> Any:
+    """Force a payload into JSON-safe types (dates, pydantic models, enums)."""
+    if isinstance(value, BaseModel):
+        return value.model_dump(mode="json")
+    return json.loads(json.dumps(value, ensure_ascii=False, default=str))
+
+
+def args_digest(args: dict[str, Any]) -> str:
+    """SHA-256 (truncated) of canonical args — same scheme as ai-service."""
+    try:
+        canonical = json.dumps(args, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    except (TypeError, ValueError):
+        canonical = repr(args)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
+
+
+def _repo_parts(full_name: str) -> tuple[str, str]:
+    owner, _, repo = full_name.partition("/")
+    return owner, repo
+
+
+def _run_executor(fn: Callable, db: Session, args: BaseModel) -> dict[str, Any]:
+    """Run an executor; async router/service calls get a private event loop.
+
+    Callers are always sync contexts (threadpool endpoint or
+    ``asyncio.to_thread``), so ``asyncio.run`` cannot collide with a running
+    loop. HTTPException / reconsent errors map to closed error payloads —
+    the write path must fail closed, never raise through.
+    """
+    try:
+        result = fn(db, args)
+        if inspect.isawaitable(result):
+
+            async def _resolve() -> Any:
+                return await result
+
+            result = asyncio.run(_resolve())
+    except HTTPException as exc:
+        detail = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
+        payload: dict[str, Any] = {"status": "error", "error": detail, "code": exc.status_code}
+        if exc.status_code == 403:
+            # Integration routers answer 403 exactly for missing OAuth scopes
+            # (GmailReconsentRequired / *ReconsentRequired mapped upstream).
+            payload["reconsent_required"] = True
+        return payload
+    except Exception as exc:  # noqa: BLE001 — fail closed into a tool error
+        logger.exception("[agent-tools] executor for args %s failed", type(args).__name__)
+        return {"status": "error", "error": f"{type(exc).__name__}: {exc}"}
+    return _jsonable(result) if isinstance(result, (BaseModel, dict)) else {"result": result}
+
+
+def _result(value: Any) -> dict[str, Any]:
+    """Coerce a router-endpoint return (pydantic model/dict) into the
+    ``dict[str, Any]`` tool-result contract — endpoint handlers are typed to
+    their response models, so the cast stays in one place."""
+    return cast(dict[str, Any], _jsonable(value))
+
+
+# ── Read executors ─────────────────────────────────────────────────────────
 
 
 def _tool_search_notes(db: Session, args: SearchNotesArgs) -> dict[str, Any]:
@@ -146,6 +901,25 @@ def _tool_get_note(db: Session, args: GetNoteArgs) -> dict[str, Any]:
     }
 
 
+async def _tool_semantic_search_notes(db: Session, args: SemanticSearchNotesArgs) -> dict[str, Any]:
+    """Embed the query via ai-service and run the pgvector scan (#353)."""
+    from config import settings
+    from routers.notes import _semantic_search_db
+    from services.http_client import http_client, internal_headers
+
+    async with http_client(timeout=30.0) as client:
+        resp = await client.post(
+            f"{settings.ai_service_url}/embed",
+            json={"note_id": 0, "content": args.query, "include_vector": True, "persist": False},
+            headers=internal_headers(),
+        )
+        resp.raise_for_status()
+        embedding = resp.json().get("embedding")
+    if not embedding:
+        return {"results": [], "count": 0}
+    return _semantic_search_db(db, embedding, 0.3, args.limit)
+
+
 def _tool_list_goals(db: Session, args: ListGoalsArgs) -> dict[str, Any]:
     goals = db.query(Goal).order_by(Goal.created_at.desc()).limit(_MAX_GOALS).all()
     return {
@@ -163,17 +937,792 @@ def _tool_list_goals(db: Session, args: ListGoalsArgs) -> dict[str, Any]:
     }
 
 
+def _tool_get_goal_content(db: Session, args: GetGoalContentArgs) -> dict[str, Any]:
+    from routers.goals import get_goal_content
+
+    try:
+        return _result(get_goal_content(args.goal_id, db))
+    except HTTPException:
+        return {"error": "goal not found", "goal_id": args.goal_id}
+
+
+def _tool_list_streaks(db: Session, args: ListStreaksArgs) -> dict[str, Any]:
+    from routers.personal_streaks import _streak_to_dict
+
+    streaks = db.query(PersonalStreak).order_by(PersonalStreak.id.asc()).limit(_MAX_LIST_LIMIT).all()
+    out = []
+    for s in streaks:
+        full = _streak_to_dict(s)
+        out.append(
+            {
+                "id": s.id,
+                "name": full.get("name"),
+                "icon": full.get("icon"),
+                "frequency": full.get("frequency"),
+                "current_streak": full.get("current_streak"),
+                "best_streak": full.get("best_streak"),
+                "total_checkins": full.get("total_checkins"),
+                "freeze_count": full.get("freeze_count"),
+                "freeze_used": full.get("freeze_used"),
+                "is_system": bool(getattr(s, "is_system", False)),
+            }
+        )
+    return {"streaks": out, "count": len(out)}
+
+
+def _tool_list_calendar_tasks(db: Session, args: ListCalendarTasksArgs) -> dict[str, Any]:
+    from routers.calendar_tasks import _task_out
+
+    query = db.query(CalendarTask).order_by(CalendarTask.date.asc().nulls_last(), CalendarTask.id.asc())
+    if args.date is not None:
+        query = query.filter(CalendarTask.date == args.date)
+    if not args.include_done:
+        query = query.filter(CalendarTask.done.is_(False))
+    tasks = query.limit(args.limit).all()
+    return {"tasks": [_jsonable(_task_out(t)) for t in tasks], "count": len(tasks)}
+
+
+async def _tool_github_list_repos(db: Session, args: GithubListReposArgs) -> dict[str, Any]:
+    from routers.integrations.github import list_repos
+
+    return _result(await list_repos(per_page=args.limit))
+
+
+async def _tool_github_list_issues(db: Session, args: GithubListIssuesArgs) -> dict[str, Any]:
+    from routers.integrations.github import get_repo_issues
+
+    owner, repo = _repo_parts(args.repo)
+    return _result(await get_repo_issues(owner, repo, state=args.state, per_page=args.limit))
+
+
+async def _tool_github_activity(db: Session, args: GithubActivityArgs) -> dict[str, Any]:
+    from services.github_activity import fetch_weekly_activity
+
+    data = await fetch_weekly_activity()
+    if data is None:
+        return {"status": "unavailable", "error": "GitHub is not configured or unreachable"}
+    # Keep the payload small for the context window.
+    return {
+        "login": data.get("login"),
+        "weeks": (data.get("weeks") or [])[-4:],
+        "extras": data.get("extras"),
+    }
+
+
+async def _tool_gmail_search(db: Session, args: GmailSearchArgs) -> dict[str, Any]:
+    from routers.integrations.gmail import list_gmail_messages
+
+    return _result(
+        await list_gmail_messages(
+            q=args.query,
+            max_results=args.max_results,
+            account_id=args.account_id,
+            db=db,
+            user=1,
+        )
+    )
+
+
+def _tool_gcal_list_events(db: Session, args: GcalListEventsArgs) -> dict[str, Any]:
+    from services.google_calendar_service import get_cached_events
+
+    events = get_cached_events(db, start=args.start, end=args.end, calendar_id=args.calendar_id)
+    events = events[: args.limit]
+    return {
+        "events": [
+            {
+                "google_id": e.google_id,
+                "calendar_id": e.calendar_id,
+                "summary": e.summary,
+                "start": e.start_at.isoformat() if e.start_at else None,
+                "end": e.end_at.isoformat() if e.end_at else None,
+                "all_day": e.all_day,
+                "status": e.status,
+                "location": e.location,
+            }
+            for e in events
+        ],
+        "count": len(events),
+    }
+
+
+async def _tool_contacts_list(db: Session, args: ContactsListArgs) -> dict[str, Any]:
+    from routers.integrations.contacts import list_contacts
+
+    return _result(
+        await list_contacts(
+            q=args.query,
+            page_size=args.limit,
+            db=db,
+            user={"id": 1},
+        )
+    )
+
+
+# ── Write executors ────────────────────────────────────────────────────────
+# Each returns a compact result dict; previews live in _PREVIEW_BUILDERS.
+
+
+def _tool_create_note(db: Session, args: CreateNoteArgs) -> dict[str, Any]:
+    from services.note_service import create_note
+
+    note, _gami = create_note(
+        db,
+        title=args.title,
+        content=args.content,
+        tags=args.tags,
+        source="joidy",
+        source_path=None,
+    )
+    return {"note_id": note.id, "title": note.title}
+
+
+def _tool_update_note(db: Session, args: UpdateNoteArgs) -> dict[str, Any]:
+    from services.note_service import update_note
+
+    note, _gami = update_note(
+        db,
+        args.note_id,
+        title=args.title,
+        content=args.content,
+        tags=args.tags,
+    )
+    if note is None:
+        return {"status": "error", "error": "note not found", "note_id": args.note_id}
+    return {"note_id": note.id, "title": note.title, "updated": True}
+
+
+def _tool_create_goal(db: Session, args: CreateGoalArgs) -> dict[str, Any]:
+    from routers.goals import GoalCreate, create_goal
+
+    result = create_goal(
+        GoalCreate(
+            title=args.title,
+            description=args.description,
+            target_value=args.target_value,
+            temporality=GoalTemporality(args.temporality),
+        ),
+        db,
+    )
+    return {"goal_id": result.get("id"), "title": result.get("title"), "state": result.get("state")}
+
+
+def _tool_update_goal(db: Session, args: UpdateGoalArgs) -> dict[str, Any]:
+    from routers.goals import GoalUpdate, update_goal
+
+    result = update_goal(
+        args.goal_id,
+        GoalUpdate(
+            title=args.title,
+            description=args.description,
+            target_value=args.target_value,
+            content=args.content,
+        ),
+        db,
+    )
+    return {"goal_id": result.get("id"), "title": result.get("title"), "updated": True}
+
+
+def _tool_set_goal_state(db: Session, args: SetGoalStateArgs) -> dict[str, Any]:
+    from fastapi import BackgroundTasks
+    from routers.goals import GoalUpdate, complete_goal, pause_goal, resume_goal, update_goal
+
+    if args.action == "complete":
+        result = complete_goal(args.goal_id, BackgroundTasks(), db)
+        goal = result.get("goal") or {}
+    elif args.action == "pause":
+        goal = pause_goal(args.goal_id, db)
+    elif args.action == "resume":
+        goal = resume_goal(args.goal_id, db)
+    else:  # cancel
+        goal = update_goal(args.goal_id, GoalUpdate(state=GoalState.CANCELLED), db)
+    return {"goal_id": args.goal_id, "state": goal.get("state"), "action": args.action}
+
+
+def _tool_checkin_streak(db: Session, args: CheckinStreakArgs) -> dict[str, Any]:
+    from routers.personal_streaks import CheckInData, checkin
+
+    result = checkin(args.streak_id, CheckInData(note=args.note), db)
+    return {
+        "streak_id": args.streak_id,
+        "current_streak": result.get("current_streak"),
+        "checked_in": True,
+    }
+
+
+def _tool_freeze_streak(db: Session, args: FreezeStreakArgs) -> dict[str, Any]:
+    from routers.personal_streaks import use_freeze
+
+    result = use_freeze(args.streak_id, db)
+    return {
+        "streak_id": args.streak_id,
+        "freeze_used": result.get("freeze_used"),
+        "freeze_count": result.get("freeze_count"),
+    }
+
+
+def _tool_create_calendar_task(db: Session, args: CreateCalendarTaskArgs) -> dict[str, Any]:
+    from routers.calendar_tasks import CalendarTaskCreate, create_task
+
+    result = create_task(
+        CalendarTaskCreate(
+            title=args.title,
+            date=args.date,
+            start_time=args.start_time,
+            end_time=args.end_time,
+            priority=CalendarTaskPriority(args.priority),
+            goal_id=args.goal_id,
+            description=args.description,
+        ),
+        db,
+    )
+    return _result(result)
+
+
+def _tool_complete_calendar_task(db: Session, args: CompleteCalendarTaskArgs) -> dict[str, Any]:
+    from routers.calendar_tasks import _get_or_404, toggle_done
+
+    task = _get_or_404(db, args.task_id)
+    if not task.done:  # already-done → leave it done (idempotent)
+        result = toggle_done(args.task_id, db)
+    else:
+        from routers.calendar_tasks import _task_out
+
+        result = _task_out(task)
+    return _result(result)
+
+
+async def _tool_github_create_issue(db: Session, args: GithubCreateIssueArgs) -> dict[str, Any]:
+    from routers.integrations.github import CreateIssueRequest, create_issue
+
+    owner, repo = _repo_parts(args.repo)
+    return _result(
+        await create_issue(
+            owner,
+            repo,
+            CreateIssueRequest(title=args.title, body=args.body, labels=args.labels),
+        )
+    )
+
+
+async def _tool_github_comment_issue(db: Session, args: GithubCommentIssueArgs) -> dict[str, Any]:
+    from routers.integrations.github import CreateCommentRequest, add_comment
+
+    owner, repo = _repo_parts(args.repo)
+    return _result(await add_comment(owner, repo, args.issue_number, CreateCommentRequest(body=args.body)))
+
+
+async def _tool_github_close_issue(db: Session, args: GithubCloseIssueArgs) -> dict[str, Any]:
+    from routers.integrations.github import close_issue
+
+    owner, repo = _repo_parts(args.repo)
+    return _result(await close_issue(owner, repo, args.issue_number))
+
+
+async def _tool_gmail_send(db: Session, args: GmailSendArgs) -> dict[str, Any]:
+    from routers.integrations.gmail import GmailSendIn, send_gmail_message
+
+    return _result(
+        await send_gmail_message(
+            GmailSendIn(to=args.to, subject=args.subject, body=args.body, cc=args.cc),
+            account_id=args.account_id,
+            db=db,
+            user=1,
+        )
+    )
+
+
+async def _tool_gmail_archive(db: Session, args: GmailArchiveArgs) -> dict[str, Any]:
+    from routers.integrations.gmail import archive_gmail_message
+
+    return _result(await archive_gmail_message(args.message_id, account_id=args.account_id, db=db, user=1))
+
+
+async def _tool_gcal_create_event(db: Session, args: GcalCreateEventArgs) -> dict[str, Any]:
+    from routers.integrations.google import GoogleEventWriteIn, google_calendar_create_event
+
+    def _point(value: str) -> dict[str, str]:
+        # Date-only → Google all-day shape; otherwise dateTime.
+        return {"date": value} if len(value) == 10 else {"dateTime": value}
+
+    return _result(
+        await google_calendar_create_event(
+            GoogleEventWriteIn(
+                summary=args.summary,
+                start=_point(args.start),
+                end=_point(args.end),
+                description=args.description,
+                location=args.location,
+                calendar_id=args.calendar_id,
+            ),
+            db=db,
+            user={"id": 1},
+        )
+    )
+
+
+async def _tool_gcal_update_event(db: Session, args: GcalUpdateEventArgs) -> dict[str, Any]:
+    from routers.integrations.google import GoogleEventPatchIn, google_calendar_update_event
+
+    patch: dict[str, Any] = {}
+    if args.summary is not None:
+        patch["summary"] = args.summary
+    if args.start is not None:
+        patch["start"] = {"date": args.start} if len(args.start) == 10 else {"dateTime": args.start}
+    if args.end is not None:
+        patch["end"] = {"date": args.end} if len(args.end) == 10 else {"dateTime": args.end}
+    if args.description is not None:
+        patch["description"] = args.description
+    if args.location is not None:
+        patch["location"] = args.location
+    return _result(
+        await google_calendar_update_event(
+            args.google_event_id,
+            GoogleEventPatchIn(**patch),
+            calendar_id=args.calendar_id,
+            db=db,
+            user={"id": 1},
+        )
+    )
+
+
+async def _tool_gcal_delete_event(db: Session, args: GcalDeleteEventArgs) -> dict[str, Any]:
+    from routers.integrations.google import google_calendar_delete_event
+
+    return _result(
+        await google_calendar_delete_event(args.google_event_id, calendar_id=args.calendar_id, db=db, user={"id": 1})
+    )
+
+
+def _contact_write_in(args: ContactWriteArgs) -> Any:
+    """Map flat agent args onto the router's ContactWriteIn model."""
+    from routers.integrations.contacts import ContactEmailIn, ContactPhoneIn, ContactWriteIn
+
+    emails = [ContactEmailIn(value=args.email)] if args.email else []
+    phones = [ContactPhoneIn(value=args.phone)] if args.phone else []
+    return ContactWriteIn(
+        given_name=args.given_name,
+        family_name=args.family_name,
+        unstructured_name=args.unstructured_name,
+        emails=emails,
+        phones=phones,
+        etag=getattr(args, "etag", None),
+    )
+
+
+async def _tool_contacts_create(db: Session, args: ContactsCreateArgs) -> dict[str, Any]:
+    from routers.integrations.contacts import create_contact
+
+    return _result(await create_contact(_contact_write_in(args), db=db, user={"id": 1}))
+
+
+async def _tool_contacts_update(db: Session, args: ContactsUpdateArgs) -> dict[str, Any]:
+    from routers.integrations.contacts import update_contact
+
+    return _result(await update_contact(args.resource_name, _contact_write_in(args), db=db, user={"id": 1}))
+
+
+async def _tool_contacts_delete(db: Session, args: ContactsDeleteArgs) -> dict[str, Any]:
+    from routers.integrations.contacts import delete_contact
+
+    return _result(await delete_contact(args.resource_name, db=db, user={"id": 1}))
+
+
 ToolExecutor = Callable[[Session, Any], dict[str, Any]]
 
-_TOOL_EXECUTORS: dict[str, ToolExecutor] = {
+_TOOL_EXECUTORS: dict[str, Callable[..., Any]] = {
     "search_notes": _tool_search_notes,
     "get_note": _tool_get_note,
+    "semantic_search_notes": _tool_semantic_search_notes,
     "list_goals": _tool_list_goals,
+    "get_goal_content": _tool_get_goal_content,
+    "list_streaks": _tool_list_streaks,
+    "list_calendar_tasks": _tool_list_calendar_tasks,
+    "github_list_repos": _tool_github_list_repos,
+    "github_list_issues": _tool_github_list_issues,
+    "github_activity": _tool_github_activity,
+    "gmail_search": _tool_gmail_search,
+    "gcal_list_events": _tool_gcal_list_events,
+    "contacts_list": _tool_contacts_list,
+    "create_note": _tool_create_note,
+    "update_note": _tool_update_note,
+    "create_goal": _tool_create_goal,
+    "update_goal": _tool_update_goal,
+    "set_goal_state": _tool_set_goal_state,
+    "checkin_streak": _tool_checkin_streak,
+    "freeze_streak": _tool_freeze_streak,
+    "create_calendar_task": _tool_create_calendar_task,
+    "complete_calendar_task": _tool_complete_calendar_task,
+    "github_create_issue": _tool_github_create_issue,
+    "github_comment_issue": _tool_github_comment_issue,
+    "github_close_issue": _tool_github_close_issue,
+    "gmail_send": _tool_gmail_send,
+    "gmail_archive": _tool_gmail_archive,
+    "gcal_create_event": _tool_gcal_create_event,
+    "gcal_update_event": _tool_gcal_update_event,
+    "gcal_delete_event": _tool_gcal_delete_event,
+    "contacts_create": _tool_contacts_create,
+    "contacts_update": _tool_contacts_update,
+    "contacts_delete": _tool_contacts_delete,
 }
 
 
+# ── Dry-run previews ───────────────────────────────────────────────────────
+# What the confirmation card shows: a compact, human-readable description of
+# the pending mutation. Previews only read — they never call external APIs.
+
+
+def _preview_generic(args: BaseModel, summary: str) -> dict[str, Any]:
+    return {"summary": summary, "arguments": _jsonable(args)}
+
+
+def _preview_create_note(db: Session, args: CreateNoteArgs) -> dict[str, Any]:
+    return _preview_generic(args, f"Create note “{args.title}” ({len(args.content)} chars)")
+
+
+def _preview_update_note(db: Session, args: UpdateNoteArgs) -> dict[str, Any]:
+    note = db.query(Note).filter(Note.id == args.note_id).first()
+    if note is None:
+        raise HTTPException(status_code=404, detail="note not found")
+    changed = [k for k in ("title", "content", "tags") if getattr(args, k) is not None]
+    return {
+        "summary": f"Update note #{note.id} “{note.title}” — fields: {', '.join(changed)}",
+        "note_id": note.id,
+        "current_title": note.title,
+        "arguments": _jsonable(args),
+    }
+
+
+def _preview_create_goal(db: Session, args: CreateGoalArgs) -> dict[str, Any]:
+    return _preview_generic(args, f"Create goal “{args.title}” (target {args.target_value:g}, {args.temporality})")
+
+
+def _goal_or_404(db: Session, goal_id: int) -> Goal:
+    goal = db.query(Goal).filter(Goal.id == goal_id).first()
+    if goal is None:
+        raise HTTPException(status_code=404, detail="goal not found")
+    return goal
+
+
+def _preview_update_goal(db: Session, args: UpdateGoalArgs) -> dict[str, Any]:
+    goal = _goal_or_404(db, args.goal_id)
+    changed = [k for k in ("title", "description", "target_value", "content") if getattr(args, k) is not None]
+    return {
+        "summary": f"Update goal #{goal.id} “{goal.title}” — fields: {', '.join(changed)}",
+        "goal_id": goal.id,
+        "current_title": goal.title,
+        "arguments": _jsonable(args),
+    }
+
+
+def _preview_set_goal_state(db: Session, args: SetGoalStateArgs) -> dict[str, Any]:
+    goal = _goal_or_404(db, args.goal_id)
+    return {
+        "summary": f"{args.action.capitalize()} goal #{goal.id} “{goal.title}”",
+        "goal_id": goal.id,
+        "current_state": str(goal.state),
+        "arguments": _jsonable(args),
+    }
+
+
+def _streak_or_404(db: Session, streak_id: int) -> PersonalStreak:
+    streak = db.query(PersonalStreak).filter(PersonalStreak.id == streak_id).first()
+    if streak is None:
+        raise HTTPException(status_code=404, detail="streak not found")
+    return streak
+
+
+def _preview_checkin_streak(db: Session, args: CheckinStreakArgs) -> dict[str, Any]:
+    streak = _streak_or_404(db, args.streak_id)
+    return {
+        "summary": f"Check in streak #{streak.id} “{streak.name}” for today",
+        "streak_id": streak.id,
+        "arguments": _jsonable(args),
+    }
+
+
+def _preview_freeze_streak(db: Session, args: FreezeStreakArgs) -> dict[str, Any]:
+    streak = _streak_or_404(db, args.streak_id)
+    return {
+        "summary": f"Use a freeze on streak #{streak.id} “{streak.name}”",
+        "streak_id": streak.id,
+        "freezes_available": (streak.freeze_count or 0) - (streak.freeze_used or 0),
+        "arguments": _jsonable(args),
+    }
+
+
+def _preview_create_calendar_task(db: Session, args: CreateCalendarTaskArgs) -> dict[str, Any]:
+    when = args.date.isoformat() if args.date else "unscheduled"
+    if args.start_time:
+        when += f" {args.start_time.strftime('%H:%M')}"
+    return _preview_generic(args, f"Create task “{args.title}” — {when}")
+
+
+def _preview_complete_calendar_task(db: Session, args: CompleteCalendarTaskArgs) -> dict[str, Any]:
+    task = db.query(CalendarTask).filter(CalendarTask.id == args.task_id).first()
+    if task is None:
+        raise HTTPException(status_code=404, detail="task not found")
+    return {
+        "summary": f"Complete task #{task.id} “{task.title}”",
+        "task_id": task.id,
+        "arguments": _jsonable(args),
+    }
+
+
+def _preview_github_create_issue(db: Session, args: GithubCreateIssueArgs) -> dict[str, Any]:
+    return _preview_generic(args, f"Create GitHub issue in {args.repo}: “{args.title}”")
+
+
+def _preview_github_comment_issue(db: Session, args: GithubCommentIssueArgs) -> dict[str, Any]:
+    return _preview_generic(args, f"Comment on {args.repo}#{args.issue_number}")
+
+
+def _preview_github_close_issue(db: Session, args: GithubCloseIssueArgs) -> dict[str, Any]:
+    return _preview_generic(args, f"Close {args.repo}#{args.issue_number}")
+
+
+def _preview_gmail_send(db: Session, args: GmailSendArgs) -> dict[str, Any]:
+    return _preview_generic(args, f"Send email to {args.to} — “{args.subject}”")
+
+
+def _preview_gmail_archive(db: Session, args: GmailArchiveArgs) -> dict[str, Any]:
+    return _preview_generic(args, f"Archive Gmail message {args.message_id}")
+
+
+def _preview_gcal_create(db: Session, args: GcalCreateEventArgs) -> dict[str, Any]:
+    return _preview_generic(args, f"Create calendar event “{args.summary}” {args.start} → {args.end}")
+
+
+def _preview_gcal_update(db: Session, args: GcalUpdateEventArgs) -> dict[str, Any]:
+    return _preview_generic(args, f"Update calendar event {args.google_event_id}")
+
+
+def _preview_gcal_delete(db: Session, args: GcalDeleteEventArgs) -> dict[str, Any]:
+    return _preview_generic(args, f"Delete calendar event {args.google_event_id}")
+
+
+def _preview_contacts_create(db: Session, args: ContactsCreateArgs) -> dict[str, Any]:
+    name = args.unstructured_name or " ".join(p for p in (args.given_name, args.family_name) if p)
+    return _preview_generic(args, f"Create contact “{name or args.email or '?'}”")
+
+
+def _preview_contacts_update(db: Session, args: ContactsUpdateArgs) -> dict[str, Any]:
+    return _preview_generic(args, f"Update contact {args.resource_name}")
+
+
+def _preview_contacts_delete(db: Session, args: ContactsDeleteArgs) -> dict[str, Any]:
+    return _preview_generic(args, f"Delete contact {args.resource_name}")
+
+
+_PREVIEW_BUILDERS: dict[str, Callable[[Session, Any], dict[str, Any]]] = {
+    "create_note": _preview_create_note,
+    "update_note": _preview_update_note,
+    "create_goal": _preview_create_goal,
+    "update_goal": _preview_update_goal,
+    "set_goal_state": _preview_set_goal_state,
+    "checkin_streak": _preview_checkin_streak,
+    "freeze_streak": _preview_freeze_streak,
+    "create_calendar_task": _preview_create_calendar_task,
+    "complete_calendar_task": _preview_complete_calendar_task,
+    "github_create_issue": _preview_github_create_issue,
+    "github_comment_issue": _preview_github_comment_issue,
+    "github_close_issue": _preview_github_close_issue,
+    "gmail_send": _preview_gmail_send,
+    "gmail_archive": _preview_gmail_archive,
+    "gcal_create_event": _preview_gcal_create,
+    "gcal_update_event": _preview_gcal_update,
+    "gcal_delete_event": _preview_gcal_delete,
+    "contacts_create": _preview_contacts_create,
+    "contacts_update": _preview_contacts_update,
+    "contacts_delete": _preview_contacts_delete,
+}
+
+
+# ── Pending-action lifecycle (#2552) ───────────────────────────────────────
+
+
+def _request_id() -> str | None:
+    try:
+        from middleware.correlation_id import get_correlation_id
+
+        return get_correlation_id() or None
+    except Exception:
+        return None
+
+
+def serialize_action(row: AgentAction) -> dict[str, Any]:
+    """Public shape of an AgentAction — audit listing + confirmation cards."""
+    return {
+        "id": row.id,
+        "tool": row.tool,
+        "args_digest": row.args_digest,
+        "preview": row.preview,
+        "status": row.status,
+        "auto_confirmed": row.auto_confirmed,
+        "result_summary": row.result_summary,
+        "error": row.error,
+        "actor": row.actor,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "resolved_at": row.resolved_at.isoformat() if row.resolved_at else None,
+    }
+
+
+def list_actions(db: Session, status: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+    query = db.query(AgentAction).order_by(AgentAction.created_at.desc(), AgentAction.id.desc())
+    if status:
+        query = query.filter(AgentAction.status == status)
+    return [serialize_action(r) for r in query.limit(max(1, min(limit, 200))).all()]
+
+
+def pending_actions(db: Session) -> list[dict[str, Any]]:
+    return list_actions(db, status=AgentAction.STATUS_PENDING)
+
+
+def _find_pending_duplicate(db: Session, tool: str, digest: str) -> AgentAction | None:
+    """Same tool + same args already awaiting confirmation → reuse its row."""
+    return (
+        db.query(AgentAction)
+        .filter(
+            AgentAction.tool == tool,
+            AgentAction.args_digest == digest,
+            AgentAction.status == AgentAction.STATUS_PENDING,
+        )
+        .order_by(AgentAction.id.desc())
+        .first()
+    )
+
+
+def _create_pending(db: Session, name: str, parsed_args: BaseModel, preview: dict[str, Any]) -> AgentAction:
+    raw_args = _jsonable(parsed_args)
+    digest = args_digest(raw_args)
+    existing = _find_pending_duplicate(db, name, digest)
+    if existing is not None:
+        return existing
+    row = AgentAction(
+        tool=name,
+        arguments=raw_args,
+        args_digest=digest,
+        preview=preview,
+        status=AgentAction.STATUS_PENDING,
+        actor="agent",
+        request_id=_request_id(),
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def _summarize(result: dict[str, Any]) -> str:
+    text = json.dumps(result, ensure_ascii=False, default=str)
+    return text[:_RESULT_SUMMARY_CHARS]
+
+
+def _execute_write(db: Session, name: str, parsed_args: BaseModel) -> dict[str, Any]:
+    return _run_executor(_TOOL_EXECUTORS[name], db, parsed_args)
+
+
+def confirm_actions(
+    db: Session,
+    action_ids: list[int],
+    *,
+    actor: str = "user",
+) -> list[dict[str, Any]]:
+    """Execute pending actions in id order — one user confirmation can batch
+    several writes ("create goal + schedule focus time" = one approval).
+
+    Each action resolves independently: expired/rejected/already-done rows are
+    reported, never re-executed.
+    """
+    results: list[dict[str, Any]] = []
+    for action_id in action_ids:
+        row = db.query(AgentAction).filter(AgentAction.id == action_id).first()
+        if row is None:
+            results.append({"id": action_id, "status": "error", "error": "not_found"})
+            continue
+        if row.status != AgentAction.STATUS_PENDING:
+            results.append({"id": action_id, "status": "already_resolved", "resolved_as": row.status})
+            continue
+        # Lazy expiry — a stale preview must not mutate current state.
+        if row.created_at and datetime.now(UTC) - row.created_at.replace(tzinfo=UTC) > PENDING_ACTION_TTL:
+            row.status = AgentAction.STATUS_EXPIRED
+            row.resolved_at = datetime.now(UTC)
+            row.error = "confirmation window expired"
+            db.commit()
+            results.append({"id": action_id, "status": "error", "error": "expired"})
+            continue
+
+        name = row.tool
+        spec = TOOL_SPECS.get(name)
+        if spec is None or spec["kind"] != "write":
+            row.status = AgentAction.STATUS_FAILED
+            row.error = "unknown or non-write tool"
+            row.resolved_at = datetime.now(UTC)
+            db.commit()
+            results.append({"id": action_id, "status": "error", "error": "unknown_tool"})
+            continue
+        if not is_tool_enabled(db, name):
+            row.status = AgentAction.STATUS_FAILED
+            row.error = "tool disabled"
+            row.resolved_at = datetime.now(UTC)
+            db.commit()
+            results.append({"id": action_id, "status": "error", "error": "tool_disabled"})
+            continue
+        try:
+            parsed = spec["args_model"].model_validate(row.arguments or {})
+        except ValidationError as exc:
+            row.status = AgentAction.STATUS_FAILED
+            row.error = "stored arguments no longer validate"
+            row.resolved_at = datetime.now(UTC)
+            db.commit()
+            results.append(
+                {
+                    "id": action_id,
+                    "status": "error",
+                    "error": "invalid_args",
+                    "details": exc.errors(include_url=False)[:5],
+                }
+            )
+            continue
+
+        row.actor = actor
+        result = _execute_write(db, name, parsed)
+        if isinstance(result, dict) and result.get("status") == "error":
+            row.status = AgentAction.STATUS_FAILED
+            row.error = str(result.get("error") or "execution failed")[:2000]
+            row.resolved_at = datetime.now(UTC)
+            db.commit()
+            results.append({"id": action_id, "status": "error", **result})
+            continue
+        row.status = AgentAction.STATUS_EXECUTED
+        row.result_summary = _summarize(result)
+        row.resolved_at = datetime.now(UTC)
+        db.commit()
+        results.append({"id": action_id, "status": "executed", "result": result})
+    return results
+
+
+def reject_action(db: Session, action_id: int, *, actor: str = "user") -> dict[str, Any] | None:
+    row = db.query(AgentAction).filter(AgentAction.id == action_id).first()
+    if row is None:
+        return None
+    if row.status == AgentAction.STATUS_PENDING:
+        row.status = AgentAction.STATUS_REJECTED
+        row.actor = actor
+        row.resolved_at = datetime.now(UTC)
+        db.commit()
+    return serialize_action(row)
+
+
+# ── Entry point (internal endpoint) ────────────────────────────────────────
+
+
 def execute_tool(db: Session, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
-    """Validate arguments and run a registered read tool.
+    """Validate arguments and run a registered tool.
+
+    Read tools execute immediately. Write tools dry-run into a pending
+    ``AgentAction`` (or execute directly when allowlisted via
+    ``auto_confirm``).
 
     Raises ``KeyError`` for an unregistered name (router → 404) and
     ``pydantic.ValidationError`` for bad arguments (router → 422) so the
@@ -181,4 +1730,47 @@ def execute_tool(db: Session, name: str, arguments: dict[str, Any]) -> dict[str,
     """
     spec = TOOL_SPECS[name]
     parsed_args = spec["args_model"].model_validate(arguments)
-    return _TOOL_EXECUTORS[name](db, parsed_args)
+
+    if not is_tool_enabled(db, name):
+        return {"status": "error", "error": "tool disabled by settings", "tool": name, "code": 403}
+
+    if spec["kind"] == "read":
+        return _run_executor(_TOOL_EXECUTORS[name], db, parsed_args)
+
+    # Write path — auto-confirm allowlist executes directly (still audited).
+    if is_auto_confirmed(db, name):
+        result = _execute_write(db, name, parsed_args)
+        row = AgentAction(
+            tool=name,
+            arguments=_jsonable(parsed_args),
+            args_digest=args_digest(_jsonable(parsed_args)),
+            status=(
+                AgentAction.STATUS_EXECUTED
+                if not (isinstance(result, dict) and result.get("status") == "error")
+                else AgentAction.STATUS_FAILED
+            ),
+            auto_confirmed=True,
+            actor="agent(auto-confirm)",
+            request_id=_request_id(),
+            resolved_at=datetime.now(UTC),
+        )
+        if row.status == AgentAction.STATUS_FAILED:
+            row.error = str(result.get("error"))[:2000]
+        else:
+            row.result_summary = _summarize(result)
+        db.add(row)
+        db.commit()
+        return {"status": "executed", "action_id": row.id, "auto_confirmed": True, "result": result}
+
+    # Default: dry-run + pending confirmation.
+    try:
+        preview = _PREVIEW_BUILDERS[name](db, parsed_args)
+    except HTTPException as exc:
+        return {"status": "error", "error": str(exc.detail), "code": exc.status_code, "tool": name}
+    row = _create_pending(db, name, parsed_args, preview)
+    return {
+        "status": "pending_confirmation",
+        "action_id": row.id,
+        "tool": name,
+        "preview": preview,
+    }

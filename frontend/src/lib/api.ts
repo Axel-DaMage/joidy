@@ -561,6 +561,47 @@ export interface ChatJsonResult {
   session_id?: number | null;
 }
 
+/** One audited tool call from an agent run (#2552). */
+export interface AgentToolCallAudit {
+  iteration: number;
+  tool: string;
+  args_digest: string;
+  status: string;
+  duration_ms: number;
+}
+
+/** Pending/resolved agent write action — the confirmation card payload. */
+export interface AgentActionView {
+  id: number;
+  tool: string;
+  args_digest: string;
+  preview?: { summary?: string; arguments?: Record<string, unknown> } | null;
+  status: 'pending' | 'executed' | 'rejected' | 'failed' | 'expired' | (string & {});
+  auto_confirmed: boolean;
+  result_summary?: string | null;
+  error?: string | null;
+  actor: string;
+  created_at?: string | null;
+  resolved_at?: string | null;
+}
+
+/** Result of POST /agent-tools/chat (agent loop, non-streaming). */
+export interface AgentChatResult extends ChatJsonResult {
+  tool_calls?: AgentToolCallAudit[];
+  pending_actions?: AgentActionView[];
+  terminated_by?: string;
+}
+
+/** Per-tool state for the agent-tools settings surface. */
+export interface AgentToolInfo {
+  name: string;
+  kind: 'read' | 'write' | (string & {});
+  description: string;
+  parameters: Record<string, unknown>;
+  enabled: boolean;
+  auto_confirm: boolean;
+}
+
 /** Parse one SSE event block and dispatch it to the matching handler. */
 function _dispatchChatSse(event: string, data: string, handlers: ChatStreamHandlers): void {
   let parsed: Record<string, unknown> = {};
@@ -2081,6 +2122,18 @@ export const api = {
       }>('POST', `/ai/cluster?eps=${eps}&min_samples=${minSamples}&max_notes=${maxNotes}`),
     chat: (messages: ChatWireMessage[], sessionId?: number | null) =>
       req<ChatJsonResult>('POST', '/ai/chat', { messages, session_id: sessionId ?? null }, { silent: true }),
+    /**
+     * Agent chat (#2552): runs the bounded tool-calling loop in ai-service
+     * via POST /agent-tools/chat. Non-streaming — the response carries the
+     * tool-call audit trail plus write actions awaiting user confirmation.
+     */
+    agentChat: (messages: ChatWireMessage[], sessionId?: number | null) =>
+      req<AgentChatResult>(
+        'POST',
+        '/agent-tools/chat',
+        { messages, session_id: sessionId ?? null },
+        { silent: true }
+      ),
     chatHistory: () =>
       req<{ session_id: number | null; messages: ChatHistoryMessage[] }>(
         'GET',
@@ -2171,6 +2224,33 @@ export const api = {
       timezone: string;
       context_hint?: string | null;
     }) => req<PlanSuggestResponse>('POST', '/ai/plan-suggest', input, { silent: true }),
+  },
+
+  agentTools: {
+    list: () => req<{ tools: AgentToolInfo[] }>('GET', '/agent-tools', undefined, { silent: true }),
+    actions: (status?: string, limit = 50) =>
+      req<{ actions: AgentActionView[] }>(
+        'GET',
+        `/agent-tools/actions${status ? `?status=${status}&limit=${limit}` : `?limit=${limit}`}`,
+        undefined,
+        { silent: true }
+      ),
+    /** Batch-approve pending writes — one click can resolve a whole turn. */
+    confirm: (ids: number[]) =>
+      req<{ results: ({ id: number; status: string; resolved_as?: string; result?: Record<string, unknown>; error?: string })[] }>(
+        'POST',
+        '/agent-tools/actions/confirm',
+        { ids }
+      ),
+    reject: (id: number) =>
+      req<{ action: AgentActionView }>('POST', `/agent-tools/actions/${id}/reject`),
+    settings: () =>
+      req<{ enabled: Record<string, boolean>; auto_confirm: string[] }>(
+        'GET',
+        '/agent-tools/settings',
+        undefined,
+        { silent: true }
+      ),
   },
 
   github: {
