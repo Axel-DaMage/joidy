@@ -48,13 +48,13 @@ def store_tokens(
     expires_in: int,
     token_type: str = "Bearer",  # noqa: S107 — OAuth2 token-type label default, not a password
     scope: str | None = None,
+    user_id: int = 1,
 ) -> GoogleToken:
     """Store or update Google OAuth tokens in the database."""
-    global _grant_revoked
-    _grant_revoked = False  # A fresh grant clears the dead-grant latch (#2483).
-    row = db.query(GoogleToken).filter(GoogleToken.user_id == 1).first()
+    _grant_revoked.discard(user_id)  # A fresh grant clears the dead-grant latch (#2483).
+    row = db.query(GoogleToken).filter(GoogleToken.user_id == user_id).first()
     if not row:
-        row = GoogleToken(user_id=1)
+        row = GoogleToken(user_id=user_id)
         db.add(row)
 
     row.access_token = access_token
@@ -68,50 +68,55 @@ def store_tokens(
     return row
 
 
-def get_stored_token(db: Session) -> GoogleToken | None:
-    return db.query(GoogleToken).filter(GoogleToken.user_id == 1).first()
+def get_stored_token(db: Session, user_id: int = 1) -> GoogleToken | None:
+    return db.query(GoogleToken).filter(GoogleToken.user_id == user_id).first()
 
 
-def is_connected(db: Session) -> bool:
-    return has_usable_refresh_token(get_stored_token(db))
+def is_connected(db: Session, user_id: int = 1) -> bool:
+    return has_usable_refresh_token(get_stored_token(db, user_id))
 
 
-def clear_tokens(db: Session) -> None:
-    global _grant_revoked
-    _grant_revoked = False  # An intentional disconnect is not a dead grant.
-    row = get_stored_token(db)
+def clear_tokens(db: Session, user_id: int = 1) -> None:
+    _grant_revoked.discard(user_id)  # An intentional disconnect is not a dead grant.
+    row = get_stored_token(db, user_id)
     if row:
         db.delete(row)
         db.commit()
 
 
-# Serializes check → refresh → persist on the single ``google_tokens`` row
+# Serializes check → refresh → persist on each user's ``google_tokens`` row
 # (#2272, like ``_provider_lock`` in ``integration_token_service``/#2143):
 # two concurrent callers with an expired token must not both hit Google's
 # token endpoint and race commits — the loser could persist a superseded
-# access token last. A ``threading.Lock`` (acquired via ``to_thread``) is
-# used instead of ``asyncio.Lock`` because this path runs on two different
-# loops inside the same process — the request loop and task_google_sync's
-# dedicated background loop — and asyncio waiters cannot span loops.
-_grant_lock = threading.Lock()
+# access token last. Keyed per user (#2594): different users' grants are
+# independent rows and never need to serialize against each other. A
+# ``threading.Lock`` (acquired via ``to_thread``) is used instead of
+# ``asyncio.Lock`` because this path runs on two different loops inside the
+# same process — the request loop and task_google_sync's dedicated
+# background loop — and asyncio waiters cannot span loops.
+_grant_locks: dict[int, threading.Lock] = {}
 
 
-# True once Google answered ``invalid_grant`` for the shared grant (#2483):
-# the refresh token is revoked/expired and can never produce an access token
+def _grant_lock(user_id: int) -> threading.Lock:
+    return _grant_locks.setdefault(user_id, threading.Lock())
+
+
+# User ids whose grant Google answered ``invalid_grant`` for (#2483): the
+# refresh token is revoked/expired and can never produce an access token
 # again, so ``get_valid_access_token`` stops hammering the token endpoint
 # (a 400 on every call) until ``store_tokens`` installs a fresh grant. This
 # is process-local by design — after a restart the first expired-token
 # refresh re-detects the dead grant within one status poll.
-_grant_revoked = False
+_grant_revoked: set[int] = set()
 
 
-def grant_needs_reauth() -> bool:
-    """True when the shared grant is known-dead (Google ``invalid_grant``).
+def grant_needs_reauth(user_id: int = 1) -> bool:
+    """True when ``user_id``'s grant is known-dead (Google ``invalid_grant``).
 
     Status endpoints surface this so the UI can offer a reconnect instead of
     a bare "disconnected" that looks like it was never set up.
     """
-    return _grant_revoked
+    return user_id in _grant_revoked
 
 
 async def _refresh_grant(refresh_token: str) -> tuple[dict[str, Any] | None, str | None]:
@@ -178,13 +183,12 @@ async def refresh_access_token(refresh_token: str) -> dict[str, Any] | None:
     return data
 
 
-async def get_valid_access_token(db: Session) -> str | None:
+async def get_valid_access_token(db: Session, user_id: int = 1) -> str | None:
     """Return a valid access token, refreshing if necessary.
 
     Returns None if not connected or refresh fails.
     """
-    global _grant_revoked
-    row = await asyncio.to_thread(get_stored_token, db)
+    row = await asyncio.to_thread(get_stored_token, db, user_id)
     if not row or not row.refresh_token_encrypted:
         return None
 
@@ -195,14 +199,15 @@ async def get_valid_access_token(db: Session) -> str | None:
     # The grant is already known-dead: refreshing would only 400 again
     # (#2483). A new grant arrives through store_tokens, which clears the
     # latch.
-    if _grant_revoked:
+    if user_id in _grant_revoked:
         return None
 
-    # Refresh under the process-wide grant lock (#2272): a sibling request —
+    # Refresh under the per-user grant lock (#2272): a sibling request —
     # or the Google-sync loop — holding it refreshes + commits first, so the
     # re-read below usually finds a fresh access token and no second
     # provider call happens.
-    await asyncio.to_thread(_grant_lock.acquire)
+    lock = _grant_lock(user_id)
+    await asyncio.to_thread(lock.acquire)
     try:
         # Re-read the row inside the lock before writing: the stored blob
         # may have moved on while we waited, and committing a stale
@@ -214,7 +219,7 @@ async def get_valid_access_token(db: Session) -> str | None:
                 return None  # row deleted by a concurrent disconnect
         if access_token_fresh(row.access_token, row.expires_at):
             return row.access_token
-        if _grant_revoked:
+        if user_id in _grant_revoked:
             return None
 
         refresh_token = decrypt_token(row.refresh_token_encrypted)
@@ -223,11 +228,11 @@ async def get_valid_access_token(db: Session) -> str | None:
 
         data, error = await _refresh_grant(refresh_token)
         if error == "invalid_grant":
-            _grant_revoked = True
+            _grant_revoked.add(user_id)
             return None
         if not data:
             return None
-        _grant_revoked = False
+        _grant_revoked.discard(user_id)
 
         new_access: str = data.get("access_token", "")
         expires_in = data.get("expires_in", 3600)
@@ -238,10 +243,10 @@ async def get_valid_access_token(db: Session) -> str | None:
 
         return new_access
     finally:
-        _grant_lock.release()
+        lock.release()
 
 
-async def has_valid_connection(db: Session) -> bool:
+async def has_valid_connection(db: Session, user_id: int = 1) -> bool:
     """Return True only when the stored grant can produce a usable access token.
 
     ``is_connected`` is intentionally a cheap storage-level predicate used by
@@ -251,4 +256,4 @@ async def has_valid_connection(db: Session) -> bool:
     positive. When the cached access token has expired this refreshes it through
     Google; a refresh failure therefore correctly surfaces as disconnected.
     """
-    return await get_valid_access_token(db) is not None
+    return await get_valid_access_token(db, user_id) is not None

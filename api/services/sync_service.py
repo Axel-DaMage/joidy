@@ -71,11 +71,16 @@ def detect_conflict(
 
 
 def list_conflicts(db: Session, user_id: int = 1) -> list[dict]:
-    """Return up to ``MAX_LISTED_CONFLICTS`` notes with unresolved sync conflicts."""
+    """Return up to ``MAX_LISTED_CONFLICTS`` notes with unresolved sync conflicts.
+
+    Scoping rides the denormalized ``SyncState.user_id`` (#2594) so the
+    listing never depends on whichever tenancy column the notes domain
+    carries.
+    """
     rows = (
         db.query(SyncState, Note)
         .join(Note, SyncState.note_id == Note.id)
-        .filter(Note.user_id == user_id, SyncState.conflict.is_(True))
+        .filter(SyncState.conflict.is_(True), SyncState.user_id == user_id)
         .order_by(Note.id)
         .limit(MAX_LISTED_CONFLICTS)
         .all()
@@ -111,7 +116,10 @@ def resolve_conflict(
     Returns:
         Dict with resolution status.
     """
-    sync = db.query(SyncState).filter(SyncState.note_id == note_id).first()
+    # Scope on the denormalized owner (#2594): a conflict row from another
+    # tenant resolves as "not found", never as writable. The note lookup
+    # stays owner-scoped too — either miss is a "not found".
+    sync = db.query(SyncState).filter(SyncState.note_id == note_id, SyncState.user_id == user_id).first()
     note = db.query(Note).filter(Note.id == note_id, Note.user_id == user_id).first()
 
     if sync is None or note is None:
@@ -189,14 +197,23 @@ def resolve_conflict(
     return {"status": "ok", "note_id": note_id, "resolution": resolution}
 
 
-def update_local_mtime(db: Session, note_id: int) -> None:
+def _note_owner(db: Session, note_id: int) -> int:
+    """Owner of ``note_id`` — falls back to 1 (the bootstrap tenant) when the
+    note is gone or the column is unset."""
+    return db.query(Note.user_id).filter(Note.id == note_id).scalar() or 1
+
+
+def update_local_mtime(db: Session, note_id: int, user_id: int | None = None) -> None:
     """Record the current time as local_mtime for a note.
 
     Called when a note is created or updated from Joidy (not from vault).
+    ``user_id`` stamps the denormalized owner on newly created rows (#2594);
+    when omitted it is read back from the note.
     """
     sync = db.query(SyncState).filter(SyncState.note_id == note_id).first()
     if not sync:
-        sync = SyncState(note_id=note_id)
+        owner = user_id if user_id is not None else _note_owner(db, note_id)
+        sync = SyncState(note_id=note_id, user_id=owner)
         db.add(sync)
     sync.local_mtime = to_utc_naive(datetime.now(UTC))
     db.flush()

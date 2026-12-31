@@ -15,6 +15,9 @@ class SyncState(Base):
     __tablename__ = "sync_state"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    # Denormalized note owner so conflict listings/deletes never join back
+    # to ``notes`` (#2594).
+    user_id: Mapped[int] = mapped_column(Integer, default=1, nullable=False, index=True)
     note_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("notes.id", ondelete="CASCADE"), unique=True, nullable=False
     )

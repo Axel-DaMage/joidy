@@ -79,14 +79,14 @@ def get_sync_status(db: Session = Depends(get_db), user_id: int = Depends(get_cu
     """Return the current vault sync status (#73).
 
     Provides the last sync time, the number of pending conflicts, and the
-    total number of notes synced from the vault. The frontend polls this on
-    load to display a sync status indicator.
+    total number of notes synced from the vault — scoped to the caller's
+    tenancy (#2594). The frontend polls this on load to display a sync
+    status indicator.
     """
     # Most recent successful sync across the user's notes.
     last_sync_row = (
         db.query(SyncState.last_synced_at)
-        .join(Note, SyncState.note_id == Note.id)
-        .filter(Note.user_id == user_id, SyncState.last_synced_at.isnot(None))
+        .filter(SyncState.last_synced_at.isnot(None), SyncState.user_id == user_id)
         .order_by(SyncState.last_synced_at.desc())
         .first()
     )
@@ -94,13 +94,9 @@ def get_sync_status(db: Session = Depends(get_db), user_id: int = Depends(get_cu
     if last_sync_row and last_sync_row[0] is not None:
         last_sync_time = last_sync_row[0].isoformat() + "Z"
 
-    # Pending (unresolved) conflicts.
-    pending_conflicts = (
-        db.query(SyncState)
-        .join(Note, SyncState.note_id == Note.id)
-        .filter(Note.user_id == user_id, SyncState.conflict.is_(True))
-        .count()
-    )
+    # Pending (unresolved) conflicts for the user — rides the denormalized
+    # SyncState.user_id owner column (#2594).
+    pending_conflicts = db.query(SyncState).filter(SyncState.conflict.is_(True), SyncState.user_id == user_id).count()
 
     # Total notes synced from the vault.
     total_synced = db.query(Note).filter(Note.user_id == user_id, Note.source == "obsidian").count()

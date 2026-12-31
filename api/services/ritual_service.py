@@ -32,7 +32,7 @@ from models.daily_session import (
 )
 from models.gamification import XPEvent
 from models.goal import Goal, GoalState
-from repositories import ConfigRepository
+from services import kv_settings
 from services import personal_streak_service as _streak_service
 from services.exceptions import (
     RitualFutureDayCloseError,
@@ -531,15 +531,16 @@ def cutoff_hour() -> int:
     return get_ritual_cutoff_hour()
 
 
-def startup_lock_enabled(db: Session) -> bool:
+def startup_lock_enabled(db: Session, user_id: int = 1) -> bool:
     """Whether the Startup lock preference is on — default True (#1819).
 
-    Reads ``user_settings:ritual_startup_lock`` from ``system_config`` (the
-    same namespaced JSON store ``shortlist_service`` uses). The lock fails
-    closed: unset, malformed or non-boolean values all resolve to True, so a
-    corrupt blob can never leave the app unlocked.
+    Reads the user's ``ritual_startup_lock`` blob from the per-user KV
+    namespace (#2594); user 1 still resolves the legacy
+    ``user_settings:ritual_startup_lock`` row. The lock fails closed:
+    unset, malformed or non-boolean values all resolve to True, so a corrupt
+    blob can never leave the app unlocked.
     """
-    raw = ConfigRepository(db).get(STARTUP_LOCK_STORAGE_KEY)
+    raw = kv_settings.get(db, user_id, kv_settings.legacy_key(STARTUP_LOCK_STORAGE_KEY))
     if raw is None:
         return True
     try:

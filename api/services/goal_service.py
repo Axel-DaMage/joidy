@@ -12,7 +12,8 @@ from models.goal import (
     GoalTemporality,
 )
 from models.note import Note, NoteTag
-from repositories import ConfigRepository, GoalRepository
+from repositories import GoalRepository
+from services import kv_settings
 from services.exceptions import (
     GoalNotFound,
     GoalParentCycleError,
@@ -533,9 +534,9 @@ _DEFAULT_REVIEW_STATE: dict[str, Any] = {
 }
 
 
-def get_goal_review_state(db: Session) -> dict[str, Any]:
+def get_goal_review_state(db: Session, user_id: int = 1) -> dict[str, Any]:
     """Return the persisted review blob merged over the defaults."""
-    raw = ConfigRepository(db).get(GOAL_REVIEW_SETTINGS_KEY)
+    raw = kv_settings.get(db, user_id, kv_settings.legacy_key(GOAL_REVIEW_SETTINGS_KEY))
     state = dict(_DEFAULT_REVIEW_STATE)
     if raw:
         try:
@@ -552,8 +553,8 @@ def get_goal_review_state(db: Session) -> dict[str, Any]:
     return state
 
 
-def _save_goal_review_state(db: Session, state: dict[str, Any]) -> None:
-    ConfigRepository(db).set(GOAL_REVIEW_SETTINGS_KEY, json.dumps(state))
+def _save_goal_review_state(db: Session, state: dict[str, Any], user_id: int = 1) -> None:
+    kv_settings.set(db, user_id, kv_settings.legacy_key(GOAL_REVIEW_SETTINGS_KEY), json.dumps(state))
 
 
 def _scheduled_review_date(review_weekday: int, today: date) -> date:
@@ -573,11 +574,10 @@ def _parse_review_ts(raw: Any) -> datetime | None:
 def get_goal_review_status(db: Session, user_id: int = 1) -> dict[str, Any]:
     """Computed review status: due-ness, schedule and active-vs-cap counts.
 
-    The goal counts are scoped to ``user_id`` (#2592). The scheduling blob
-    itself lives in the shared ``user_settings:`` KV — per-user keying is
-    tracked with the system_config tenancy slice (#2594).
+    The goal counts are scoped to ``user_id`` (#2592) and the scheduling
+    blob rides the per-user ``user_settings:`` KV keying (#2594).
     """
-    state = get_goal_review_state(db)
+    state = get_goal_review_state(db, user_id)
     today = get_local_today()
     scheduled = _scheduled_review_date(state["review_weekday"], today)
 
@@ -621,14 +621,14 @@ def record_goal_review_decision(db: Session, goal_id: int, user_id: int = 1) -> 
     if goal is None:
         raise GoalNotFound()
 
-    state = get_goal_review_state(db)
+    state = get_goal_review_state(db, user_id)
     scheduled = _scheduled_review_date(state["review_weekday"], get_local_today())
     if state["review_cycle"] != scheduled.isoformat():
         state["review_cycle"] = scheduled.isoformat()
         state["decided_ids"] = []
     if goal_id not in state["decided_ids"]:
         state["decided_ids"].append(goal_id)
-    _save_goal_review_state(db, state)
+    _save_goal_review_state(db, state, user_id)
     return get_goal_review_status(db, user_id)
 
 
@@ -638,10 +638,10 @@ def mark_goal_review_done(db: Session, skipped: bool = False, user_id: int = 1) 
     Skipping is a first-class outcome — it clears ``due`` exactly like a
     completed review and carries no penalty (#1817 acceptance criteria).
     """
-    state = get_goal_review_state(db)
+    state = get_goal_review_state(db, user_id)
     state["last_weekly_review_at"] = get_local_now().isoformat()
     state["decided_ids"] = []
-    _save_goal_review_state(db, state)
+    _save_goal_review_state(db, state, user_id)
     status = get_goal_review_status(db, user_id)
     status["skipped"] = skipped
     return status
@@ -655,10 +655,10 @@ def update_goal_review_settings(
     user_id: int = 1,
 ) -> dict[str, Any]:
     """Update the configurable parts of the review schedule."""
-    state = get_goal_review_state(db)
+    state = get_goal_review_state(db, user_id)
     if review_weekday is not None:
         state["review_weekday"] = review_weekday
     if ritual_active_goal_cap is not None:
         state["ritual_active_goal_cap"] = ritual_active_goal_cap
-    _save_goal_review_state(db, state)
+    _save_goal_review_state(db, state, user_id)
     return get_goal_review_status(db, user_id)

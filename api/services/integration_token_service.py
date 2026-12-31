@@ -1,10 +1,12 @@
 """Provider-agnostic OAuth token storage and refresh (#44).
 
-One ``integration_tokens`` row per provider holds the access token
-(encrypted at rest via ``EncryptedText``) and the refresh token (explicit
-``encrypt_str`` — same Fernet scheme as ``google_token_service``/#1286).
-Adding a provider (Spotify, #45) only takes a new ``provider`` key plus a
-provider-specific refresh callable — no schema change.
+One ``integration_tokens`` row per ``(user_id, provider)`` holds the access
+token (encrypted at rest via ``EncryptedText``) and the refresh token
+(explicit ``encrypt_str`` — same Fernet scheme as
+``google_token_service``/#1286). Adding a provider (Spotify #45, GitHub
+#2594) only takes a new ``provider`` key plus a provider-specific refresh
+callable — no schema change. ``user_id`` defaults to 1 everywhere so
+single-tenant callers keep working unchanged.
 
 ``get_valid_access_token`` refreshes transparently near expiry. Providers
 that rotate refresh tokens (Strava does on every refresh) must return the
@@ -40,6 +42,7 @@ logger = logging.getLogger(__name__)
 # keep call sites typo-proof.
 PROVIDER_STRAVA = "strava"
 PROVIDER_SPOTIFY = "spotify"
+PROVIDER_GITHUB = "github"
 
 # A refresher takes the decrypted refresh token and returns a normalized
 # token payload::
@@ -54,19 +57,20 @@ PROVIDER_SPOTIFY = "spotify"
 #     }
 Refresher = Callable[[str], Awaitable[dict[str, Any]]]
 
-# Per-provider locks serialize check → refresh → persist inside a worker
-# (#2143): providers that rotate refresh tokens (Strava rotates on EVERY
-# refresh) break when two concurrent requests refresh the same expired
+# Per-(user, provider) locks serialize check → refresh → persist inside a
+# worker (#2143): providers that rotate refresh tokens (Strava rotates on
+# EVERY refresh) break when two concurrent requests refresh the same expired
 # token — the loser either gets an invalid-token error (false "reconnect
 # required") or, worse interleavings, commits a superseded refresh_token
 # last and permanently breaks refresh. Holding the lock across the whole
 # sequence makes the second caller observe the fresh row and skip the
-# refresh entirely.
-_provider_locks: dict[str, asyncio.Lock] = {}
+# refresh entirely. Keyed by user too (#2594) — two users' grants are
+# independent rows and never need to serialize against each other.
+_provider_locks: dict[tuple[int, str], asyncio.Lock] = {}
 
 
-def _provider_lock(provider: str) -> asyncio.Lock:
-    return _provider_locks.setdefault(provider, asyncio.Lock())
+def _provider_lock(provider: str, user_id: int = 1) -> asyncio.Lock:
+    return _provider_locks.setdefault((user_id, provider), asyncio.Lock())
 
 
 def store_tokens(
@@ -80,11 +84,12 @@ def store_tokens(
     token_type: str = "Bearer",  # noqa: S107 — OAuth2 token-type label default, not a password
     scope: str | None = None,
     account_id: str | None = None,
+    user_id: int = 1,
 ) -> IntegrationToken:
-    """Store or update the OAuth tokens for ``provider`` (one row per provider)."""
-    row = get_stored_token(db, provider)
+    """Store or update the OAuth tokens for ``provider`` owned by ``user_id``."""
+    row = get_stored_token(db, provider, user_id)
     if not row:
-        row = IntegrationToken(provider=provider)
+        row = IntegrationToken(provider=provider, user_id=user_id)
         db.add(row)
 
     row.access_token = access_token
@@ -101,23 +106,41 @@ def store_tokens(
     return row
 
 
-def get_stored_token(db: Session, provider: str) -> IntegrationToken | None:
-    return db.query(IntegrationToken).filter(IntegrationToken.provider == provider).first()
+def get_stored_token(db: Session, provider: str, user_id: int = 1) -> IntegrationToken | None:
+    return (
+        db.query(IntegrationToken)
+        .filter(IntegrationToken.provider == provider, IntegrationToken.user_id == user_id)
+        .first()
+    )
 
 
-def is_connected(db: Session, provider: str) -> bool:
-    """True when a usable refresh token exists for ``provider``."""
-    return has_usable_refresh_token(get_stored_token(db, provider))
+def get_token_by_account(db: Session, provider: str, account_id: str | int) -> IntegrationToken | None:
+    """Resolve a token row by its provider-side account id.
+
+    Webhook handlers only learn the *provider-side* identity (e.g. the
+    Strava ``owner_id``); mapping it back to the owning user is how inbound
+    webhooks find which tenant's grant to use (#2594).
+    """
+    return (
+        db.query(IntegrationToken)
+        .filter(IntegrationToken.provider == provider, IntegrationToken.account_id == str(account_id))
+        .first()
+    )
 
 
-def clear_tokens(db: Session, provider: str) -> None:
-    row = get_stored_token(db, provider)
+def is_connected(db: Session, provider: str, user_id: int = 1) -> bool:
+    """True when a usable refresh token exists for ``provider``/``user_id``."""
+    return has_usable_refresh_token(get_stored_token(db, provider, user_id))
+
+
+def clear_tokens(db: Session, provider: str, user_id: int = 1) -> None:
+    row = get_stored_token(db, provider, user_id)
     if row:
         db.delete(row)
         db.commit()
 
 
-async def get_valid_access_token(db: Session, provider: str, refresher: Refresher) -> str | None:
+async def get_valid_access_token(db: Session, provider: str, refresher: Refresher, user_id: int = 1) -> str | None:
     """Return a valid access token for ``provider``, refreshing if needed.
 
     ``refresher`` is the provider-specific token-endpoint call (e.g.
@@ -128,8 +151,8 @@ async def get_valid_access_token(db: Session, provider: str, refresher: Refreshe
     The check → refresh → persist sequence runs under a per-provider lock
     (#2143) so concurrent callers never race a rotating refresh token.
     """
-    async with _provider_lock(provider):
-        row = await asyncio.to_thread(get_stored_token, db, provider)
+    async with _provider_lock(provider, user_id):
+        row = await asyncio.to_thread(get_stored_token, db, provider, user_id)
         if not row or not row.refresh_token_encrypted:
             return None
 
