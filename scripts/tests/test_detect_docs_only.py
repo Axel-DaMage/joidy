@@ -89,7 +89,6 @@ class TestDetectDocsOnly(unittest.TestCase):
             ".pre-commit-config.yaml",
             "REUSE.toml",
             ".reuse/dep5",
-            "aur/PKGBUILD",
         ):
             with self.subTest(path=path):
                 self.assertEqual(self._detect([path])["docs_only"], "true")
@@ -103,6 +102,8 @@ class TestDetectDocsOnly(unittest.TestCase):
             ".env.example",
             ".github/dependabot.yml",
             ".github/workflows/ci.yml",
+            # Distribution artifact, not docs — dist-smoke.yml is the gate (#2327).
+            "aur/PKGBUILD",
             ".github/workflows/README.md",
             ".github/actions/detect-docs-only/detect.sh",
         ):

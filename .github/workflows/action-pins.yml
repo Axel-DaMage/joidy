@@ -15,6 +15,12 @@ on:
   pull_request:
     branches: [main, development]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # Same pattern as ci.yml (#2327): PR runs cancel stale in-flight runs;
+  # push runs serialize so every merged commit keeps its signal.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 

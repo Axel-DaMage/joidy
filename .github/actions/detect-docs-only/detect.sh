@@ -5,7 +5,10 @@
 set -uo pipefail
 
 # Paths that cannot affect the app. Anything unlisted keeps full CI.
-DOCS_RE='^(docs/|\.reuse/|aur/|LICENSE|NOTICE|CHANGELOG|(\.github/|docs/)?CODEOWNERS$|\.gitignore$|\.gitattributes$|\.mailmap$|\.editorconfig$|\.trivyignore$|\.pre-commit-config\.yaml$|REUSE\.toml$)|\.(md|markdown)$'
+# aur/ is deliberately NOT listed (#2327): the PKGBUILD is a distribution
+# artifact gated by dist-smoke.yml, not documentation — a docs_only PR
+# touching it must not skip the sbom/security legs.
+DOCS_RE='^(docs/|\.reuse/|LICENSE|NOTICE|CHANGELOG|(\.github/|docs/)?CODEOWNERS$|\.gitignore$|\.gitattributes$|\.mailmap$|\.editorconfig$|\.trivyignore$|\.pre-commit-config\.yaml$|REUSE\.toml$)|\.(md|markdown)$'
 # CI definitions are never docs, whatever their extension.
 CI_RE='^\.github/(workflows|actions)/'
 
