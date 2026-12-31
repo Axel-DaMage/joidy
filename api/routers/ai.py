@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 from services.ai_status import ai_module_available
 from services.auth_service import get_current_user
 from services.http_client import http_client, internal_headers
+from services.locale_service import get_user_locale, tr
 from services.timezone_utils import get_local_today, get_user_tz, to_utc_datetime
 from services.usage_service import EVENT_FEATURE_USE, track_event
 from sqlalchemy import func, or_
@@ -102,7 +103,37 @@ async def classify(req: ClassifyRequest) -> Any:
             return {"status": "unavailable", "note_id": req.note_id, "suggestions": []}
 
 
-def _derive_ai_status(health: dict) -> tuple[str, str | None]:
+# ``ai_status_detail`` strings are surfaced verbatim in the UI — localize
+# them against the user's stored UI locale (#2571).
+_AI_STATUS_MESSAGES: dict[str, dict[str, str]] = {
+    "no_provider": {
+        "es": "No hay proveedor de IA configurado",
+        "en": "No AI provider configured",
+    },
+    "primary_llm_down": {
+        "es": "proveedor LLM principal inaccesible — fallback '{active}' activo",
+        "en": "primary LLM provider unreachable — '{active}' fallback active",
+    },
+    "embedding_down": {
+        "es": "proveedor de embeddings inaccesible (RAG degradado)",
+        "en": "embedding provider unreachable (RAG degraded)",
+    },
+    "embedding_fallback": {
+        "es": "fallback de embeddings activo",
+        "en": "embedding fallback active",
+    },
+    "degraded_generic": {
+        "es": "Uno o más proveedores configurados no están accesibles",
+        "en": "One or more configured providers are unreachable",
+    },
+    "unavailable_generic": {
+        "es": "Ningún proveedor LLM accesible",
+        "en": "No reachable LLM provider",
+    },
+}
+
+
+def _derive_ai_status(health: dict, locale: str | None = None) -> tuple[str, str | None]:
     """Map the ai-service /health body to the /ai/usage ``ai_status`` contract (#1460).
 
     - ``disabled``    — AI not configured (no provider keys at ai-service).
@@ -112,7 +143,7 @@ def _derive_ai_status(health: dict) -> tuple[str, str | None]:
     - ``ok``          — configured providers healthy.
     """
     if not health.get("ai_enabled"):
-        return "disabled", "No AI provider configured"
+        return "disabled", tr(locale, _AI_STATUS_MESSAGES["no_provider"])
     status = health.get("status")
     if status == "ok":
         return "ok", None
@@ -125,26 +156,33 @@ def _derive_ai_status(health: dict) -> tuple[str, str | None]:
     emb = reach.get("embedding") or {}
     parts: list[str] = []
     if llm.get("configured") and not llm.get("primary_ok") and llm.get("active"):
-        parts.append(f"primary LLM provider unreachable — '{llm['active']}' fallback active")
+        parts.append(tr(locale, _AI_STATUS_MESSAGES["primary_llm_down"]).format(active=llm["active"]))
     if emb.get("configured") and not emb.get("available"):
-        parts.append("embedding provider unreachable (RAG degraded)")
+        parts.append(tr(locale, _AI_STATUS_MESSAGES["embedding_down"]))
     elif emb.get("configured") and not emb.get("primary_ok"):
-        parts.append("embedding fallback active")
+        parts.append(tr(locale, _AI_STATUS_MESSAGES["embedding_fallback"]))
 
     if status == "degraded":
-        return "degraded", "; ".join(parts) or "One or more configured providers are unreachable"
+        return "degraded", "; ".join(parts) or tr(locale, _AI_STATUS_MESSAGES["degraded_generic"])
     # "unavailable" or anything unexpected → cannot serve chat at all.
-    return "unavailable", "; ".join(parts) or "No reachable LLM provider"
+    return "unavailable", "; ".join(parts) or tr(locale, _AI_STATUS_MESSAGES["unavailable_generic"])
 
 
 @router.get("/usage")
-async def usage() -> Any:
+async def usage(db: Session = Depends(get_db)) -> Any:
+    user_locale = await asyncio.to_thread(get_user_locale, db)
     if not await ai_module_available():
         return {
             **_ai_disabled_response("usage"),
             "estimated_cost_usd": 0,
             "ai_status": "disabled",
-            "ai_status_detail": "AI service disabled (AI_SERVICE_ENABLED=false)",
+            "ai_status_detail": tr(
+                user_locale,
+                {
+                    "es": "Servicio de IA deshabilitado (AI_SERVICE_ENABLED=false)",
+                    "en": "AI service disabled (AI_SERVICE_ENABLED=false)",
+                },
+            ),
         }
     async with http_client(timeout=10.0) as client:
         headers = internal_headers()
@@ -159,17 +197,32 @@ async def usage() -> Any:
                 "estimated_cost_usd": 0,
                 "error": "AI service unreachable",
                 "ai_status": "unavailable",
-                "ai_status_detail": f"ai-service unreachable ({type(exc).__name__})",
+                "ai_status_detail": tr(
+                    user_locale,
+                    {
+                        "es": f"servicio de IA inaccesible ({type(exc).__name__})",
+                        "en": f"ai-service unreachable ({type(exc).__name__})",
+                    },
+                ),
             }
         # Probe /health (real provider reachability, #1460) to derive the
         # ai_status contract consumed by the frontend.
         try:
             hr = await client.get(f"{settings.ai_service_url}/health", headers=headers)
             hr.raise_for_status()
-            ai_status, ai_status_detail = _derive_ai_status(hr.json())
+            ai_status, ai_status_detail = _derive_ai_status(hr.json(), user_locale)
         except httpx.HTTPError as exc:
             _record_ai_service_failure("health", exc)
-            ai_status, ai_status_detail = "unavailable", f"ai-service /health unreachable ({type(exc).__name__})"
+            ai_status, ai_status_detail = (
+                "unavailable",
+                tr(
+                    user_locale,
+                    {
+                        "es": f"servicio de IA /health inaccesible ({type(exc).__name__})",
+                        "en": f"ai-service /health unreachable ({type(exc).__name__})",
+                    },
+                ),
+            )
         data["ai_status"] = ai_status
         data["ai_status_detail"] = ai_status_detail
         return data
@@ -239,12 +292,20 @@ async def daily_recap(
     """Generate an AI daily recap from the day's activity (#354).
 
     Gathers notes created, XP gained, goals completed, and focus time,
-    then asks the ai-service to generate a natural-language summary.
+    then asks the ai-service to generate a natural-language summary in the
+    user's UI locale (#2571).
     """
+    user_locale = await asyncio.to_thread(get_user_locale, db)
     if not await ai_module_available():
         return {
             **_ai_disabled_response("daily-recap"),
-            "recap": "El servicio de IA está deshabilitado.",
+            "recap": tr(
+                user_locale,
+                {
+                    "es": "El servicio de IA está deshabilitado.",
+                    "en": "The AI service is disabled.",
+                },
+            ),
             "suggestions": [],
         }
     if target_date is None:
@@ -263,6 +324,7 @@ async def daily_recap(
 
     # Sync DB aggregation runs off the event loop (``asyncio.to_thread``).
     payload = await asyncio.to_thread(_recap_db_payload, db, target_date, start, end)
+    payload["locale"] = user_locale
 
     async with http_client(timeout=60.0) as client:
         try:
@@ -277,7 +339,13 @@ async def daily_recap(
             _record_ai_service_failure("daily-recap", exc)
             return {
                 "status": "unavailable",
-                "recap": "No se pudo generar el resumen diario. El servicio de IA no está disponible.",
+                "recap": tr(
+                    user_locale,
+                    {
+                        "es": "No se pudo generar el resumen diario. El servicio de IA no está disponible.",
+                        "en": "Could not generate the daily recap. The AI service is unavailable.",
+                    },
+                ),
                 "suggestions": [],
             }
 
@@ -323,8 +391,11 @@ def _get_or_create_session(db: Session, user_id: int, session_id: int | None) ->
 # Content + JSON marker for the synthetic assistant reply persisted when the
 # AI exchange fails upstream (#1460): the user turn no longer dangles in the
 # session, and the UI can render the ``error`` flag as a failed reply instead
-# of a normal assistant bubble.
-_CHAT_ERROR_MESSAGE = "El asistente no está disponible en este momento. Inténtalo de nuevo en unos minutos."
+# of a normal assistant bubble. Localized per the user's UI pref (#2571).
+_CHAT_ERROR_MESSAGE = {
+    "es": "El asistente no está disponible en este momento. Inténtalo de nuevo en unos minutos.",
+    "en": "The assistant is unavailable right now. Please try again in a few minutes.",
+}
 
 
 def _append_message(
@@ -531,10 +602,17 @@ async def chat(
     The exchange is persisted in ``chat_sessions`` and tracked in
     ``usage_events``.
     """
+    user_locale = await asyncio.to_thread(get_user_locale, db)
     if not await ai_module_available():
         return {
             **_ai_disabled_response("chat"),
-            "response": "El asistente de IA está deshabilitado en este modo.",
+            "response": tr(
+                user_locale,
+                {
+                    "es": "El asistente de IA está deshabilitado en este modo.",
+                    "en": "The AI assistant is disabled in this mode.",
+                },
+            ),
             "suggestions": [],
         }
     _validate_chat_messages(req)
@@ -550,6 +628,7 @@ async def chat(
                 json={
                     "messages": [m.model_dump() for m in req.messages],
                     "context": context,
+                    "locale": user_locale,
                 },
                 headers=internal_headers(),
             )
@@ -564,14 +643,18 @@ async def chat(
                 _persist_chat_reply,
                 db,
                 session,
-                _CHAT_ERROR_MESSAGE,
+                tr(user_locale, _CHAT_ERROR_MESSAGE),
                 {"error": True, "status": "unavailable"},
             )
             return {
                 "status": "unavailable",
-                "response": (
-                    "El asistente no está disponible en este momento. "
-                    "Verifica la configuración de IA e inténtalo de nuevo."
+                "response": tr(
+                    user_locale,
+                    {
+                        "es": "El asistente no está disponible en este momento. "
+                        "Verifica la configuración de IA e inténtalo de nuevo.",
+                        "en": "The assistant is unavailable right now. Check the AI configuration and try again.",
+                    },
                 ),
                 "error": upstream_detail or type(exc).__name__,
                 "suggestions": [],
@@ -590,7 +673,7 @@ async def chat(
             _persist_chat_reply,
             db,
             session,
-            answer or _CHAT_ERROR_MESSAGE,
+            answer or tr(user_locale, _CHAT_ERROR_MESSAGE),
             {"error": True, "status": data.get("status") or "error"},
         )
     return {**data, "session_id": session.id}
@@ -609,10 +692,17 @@ async def chat_stream(
     frames verbatim. The accumulated assistant reply is persisted in
     ``chat_sessions`` once the stream completes.
     """
+    user_locale = await asyncio.to_thread(get_user_locale, db)
     if not await ai_module_available():
         return {
             **_ai_disabled_response("chat"),
-            "response": "El asistente de IA está deshabilitado en este modo.",
+            "response": tr(
+                user_locale,
+                {
+                    "es": "El asistente de IA está deshabilitado en este modo.",
+                    "en": "The AI assistant is disabled in this mode.",
+                },
+            ),
             "suggestions": [],
         }
     _validate_chat_messages(req)
@@ -625,6 +715,7 @@ async def chat_stream(
         "messages": [m.model_dump() for m in req.messages],
         "context": context,
         "stream": True,
+        "locale": user_locale,
     }
     headers = internal_headers()
 
@@ -655,7 +746,13 @@ async def chat_stream(
                         yield _sse(
                             "error",
                             {
-                                "message": "El servicio de IA no está disponible.",
+                                "message": tr(
+                                    user_locale,
+                                    {
+                                        "es": "El servicio de IA no está disponible.",
+                                        "en": "The AI service is unavailable.",
+                                    },
+                                ),
                                 "status": "unavailable",
                                 "error_class": f"HTTP {r.status_code}",
                                 "detail": upstream_detail,
@@ -687,7 +784,13 @@ async def chat_stream(
             yield _sse(
                 "error",
                 {
-                    "message": "El asistente no está disponible en este momento.",
+                    "message": tr(
+                        user_locale,
+                        {
+                            "es": "El asistente no está disponible en este momento.",
+                            "en": "The assistant is unavailable right now.",
+                        },
+                    ),
                     "status": "unavailable",
                     "error_class": type(exc).__name__,
                     "detail": upstream_detail,
@@ -705,7 +808,7 @@ async def chat_stream(
                 db,
                 session_id,
                 user_id,
-                _CHAT_ERROR_MESSAGE,
+                tr(user_locale, _CHAT_ERROR_MESSAGE),
                 extra={"error": True, "status": "unavailable"},
             )
 
@@ -785,9 +888,11 @@ def _plan_suggest_db(
     week_end: date,
     tz: ZoneInfo,
     user_id: int,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str]:
     """Load open tasks + busy blocks for /plan-suggest — runs off the event
-    loop (``asyncio.to_thread``). Returns ``(tasks_payload, busy_blocks)``."""
+    loop (``asyncio.to_thread``). Returns ``(tasks_payload, busy_blocks,
+    user_locale)`` — the UI locale rides along so the ai-service writes
+    rationales in the user's language (#2571)."""
     open_tasks = (
         db.query(CalendarTask)
         .filter(
@@ -840,7 +945,7 @@ def _plan_suggest_db(
                 {"start": _aware_utc(e.start_at).isoformat(), "end": _aware_utc(e.end_at or e.start_at).isoformat()}
             )
 
-    return tasks_payload, busy_blocks
+    return tasks_payload, busy_blocks, get_user_locale(db)
 
 
 @router.post("/plan-suggest")
@@ -876,7 +981,9 @@ async def plan_suggest(
         tz = get_user_tz()
 
     # Sync DB reads run off the event loop (``asyncio.to_thread``).
-    tasks_payload, busy_blocks = await asyncio.to_thread(_plan_suggest_db, db, week_start, week_end, tz, user_id)
+    tasks_payload, busy_blocks, user_locale = await asyncio.to_thread(
+        _plan_suggest_db, db, week_start, week_end, tz, user_id
+    )
 
     payload = {
         "tasks": tasks_payload,
@@ -885,6 +992,7 @@ async def plan_suggest(
         "week_end": week_end.isoformat(),
         "timezone": req.timezone,
         "context_hint": req.context_hint,
+        "locale": user_locale,
     }
 
     async with http_client(timeout=60.0) as client:

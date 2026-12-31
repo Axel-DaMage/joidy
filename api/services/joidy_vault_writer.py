@@ -22,6 +22,7 @@ from models.gamification import StreakRecord, UserStats
 from models.goal import Goal
 from models.note import NoteTag, Tag
 from models.skill import Skill
+from services.locale_service import get_user_locale
 from services.timezone_utils import get_logical_today
 from services.vault_paths import resolve_confined_source_path
 from sqlalchemy.orm import Session
@@ -76,6 +77,124 @@ def daily_note_date_patterns() -> tuple[str, str]:
 # per row on the request path. Rows beyond the cap are picked up by the next
 # scheduled/triggered write.
 _VAULT_WRITE_BATCH_LIMIT = 500
+
+# Generated-file copy follows the user's UI locale at write time (#2571) —
+# ``es`` is the historical hardcoded text. Resolved per write via
+# ``get_user_locale(db)``; already-written files are not re-localized.
+_VAULT_STRINGS: dict[str, dict[str, str]] = {
+    "es": {
+        "goal_unavailable": "- Objetivo #{goal_id} (no disponible)",
+        "goal_ref": "Objetivo #{goal_id}",
+        "no_primary": "- (sin objetivo principal)",
+        "no_secondary": "- (sin secundarios)",
+        "all_day": "todo el día",
+        "no_light_tasks": "- (sin tareas ligeras)",
+        "no_blocks": "- (sin bloques agendados)",
+        "not_recorded": "sin registrar",
+        "sec_status": "### Estado",
+        "mood": "- Ánimo: **{value}**",
+        "energy": "- Energía: **{value}**",
+        "sec_primary": "### Objetivo principal",
+        "sec_secondary": "### Secundarios",
+        "sec_light": "### Tareas ligeras",
+        "sec_blocks": "### Bloques de tiempo",
+        "startup_pending": "Startup aún no iniciado.",
+        "startup_skipped": "Startup marcado como omitido; puede completarse más tarde hoy.",
+        "startup_in_progress": "Startup en curso.",
+        "plan_goals_done": "- Objetivos del plan completados: **{done}/{total}**",
+        "no_plan": "- Sin plan registrado todavía",
+        "pomodoros": "- Pomodoros completados: **{count}**",
+        "focus_minutes": "- Minutos de foco: **{minutes}**",
+        "sec_completed": "### Completados",
+        "close_label": "- Cierre: **{mode}**",
+        "close_manual": "manual",
+        "close_auto": "automático",
+        "day_xp": "- XP del día: **{xp}**",
+        "retro": "- Retrospectiva: {line}",
+        "sec_done": "### Hechos",
+        "sec_carried": "### Arrastrados",
+        "sec_dropped": "### Descartados",
+        "day_open": "- Día abierto — el resultado se sella al cerrar el día.",
+        "xp_earned": "- XP ganado: **{xp}**",
+        "streak": "- Racha: **{days} días**",
+        "xp_total": "- XP total: **{xp}**",
+        "sec_notes_today": "### Notas creadas hoy",
+        "sec_top_tags": "### Tags más activos esta semana",
+        "no_notes_today": "- (ninguna nota creada hoy)",
+        "no_week_activity": "- (sin actividad esta semana)",
+        "none": "- (ninguno)",
+        "notes_fraction": " ({count}/{target} notas)",
+        "skill_notes": "{count} notas",
+        "no_skills": "Sin habilidades aún. Crea notas y agrega tags para comenzar.",
+        "skills_title": "Árbol de Habilidades",
+        "sec_plan": "## Plan",
+        "sec_progress": "## Progreso",
+        "sec_activity": "## Actividad de hoy",
+        "sec_result": "## Resultado",
+    },
+    "en": {
+        "goal_unavailable": "- Goal #{goal_id} (unavailable)",
+        "goal_ref": "Goal #{goal_id}",
+        "no_primary": "- (no primary objective)",
+        "no_secondary": "- (no secondary goals)",
+        "all_day": "all day",
+        "no_light_tasks": "- (no light tasks)",
+        "no_blocks": "- (no scheduled blocks)",
+        "not_recorded": "not recorded",
+        "sec_status": "### Status",
+        "mood": "- Mood: **{value}**",
+        "energy": "- Energy: **{value}**",
+        "sec_primary": "### Primary objective",
+        "sec_secondary": "### Secondary goals",
+        "sec_light": "### Light tasks",
+        "sec_blocks": "### Time blocks",
+        "startup_pending": "Startup not started yet.",
+        "startup_skipped": "Startup marked as skipped; it can still be completed later today.",
+        "startup_in_progress": "Startup in progress.",
+        "plan_goals_done": "- Planned goals completed: **{done}/{total}**",
+        "no_plan": "- No plan recorded yet",
+        "pomodoros": "- Pomodoros completed: **{count}**",
+        "focus_minutes": "- Focus minutes: **{minutes}**",
+        "sec_completed": "### Completed",
+        "close_label": "- Close: **{mode}**",
+        "close_manual": "manual",
+        "close_auto": "automatic",
+        "day_xp": "- Day XP: **{xp}**",
+        "retro": "- Retrospective: {line}",
+        "sec_done": "### Done",
+        "sec_carried": "### Carried over",
+        "sec_dropped": "### Dropped",
+        "day_open": "- Day still open — the result is sealed when the day is closed.",
+        "xp_earned": "- XP earned: **{xp}**",
+        "streak": "- Streak: **{days} days**",
+        "xp_total": "- Total XP: **{xp}**",
+        "sec_notes_today": "### Notes created today",
+        "sec_top_tags": "### Most active tags this week",
+        "no_notes_today": "- (no notes created today)",
+        "no_week_activity": "- (no activity this week)",
+        "none": "- (none)",
+        "notes_fraction": " ({count}/{target} notes)",
+        "skill_notes": "{count} notes",
+        "no_skills": "No skills yet. Create notes and add tags to get started.",
+        "skills_title": "Skill Tree",
+        "sec_plan": "## Plan",
+        "sec_progress": "## Progress",
+        "sec_activity": "## Today's activity",
+        "sec_result": "## Result",
+    },
+}
+
+# Skill level names — same per-locale treatment as the vault strings.
+_LEVEL_NAMES: dict[str, dict[str, str]] = {
+    "es": {"apprentice": "Aprendiz", "journeyman": "Oficial", "expert": "Experto", "master": "Maestro"},
+    "en": {"apprentice": "Apprentice", "journeyman": "Journeyman", "expert": "Expert", "master": "Master"},
+}
+
+
+def _vs(locale: str) -> dict[str, str]:
+    """Vault string catalog for ``locale`` (already normalized)."""
+    return _VAULT_STRINGS.get(locale, _VAULT_STRINGS["es"])
+
 
 _INVALID_FOLDER_CHARS = re.compile(r'[\\/:*?"<>|]')
 _DRIVE_ABSOLUTE = re.compile(r"^[A-Za-z]:[/\\]")
@@ -583,6 +702,9 @@ def write_daily(db: Session, target_date: date | None = None) -> bool:
     if not daily_dir:
         return False
 
+    # Generated copy follows the user's UI locale at write time (#2571).
+    S = _vs(get_user_locale(db))
+
     # The daily note belongs to the logical (cutoff-aware) day (#1818) —
     # same definition of "today" as XP, streaks, mood and the ritual.
     today = target_date or get_logical_today()
@@ -620,13 +742,13 @@ def write_daily(db: Session, target_date: date | None = None) -> bool:
     def goal_line(goal_id: int) -> str:
         goal = goals.get(goal_id)
         if goal is None:
-            return f"- Objetivo #{goal_id} (no disponible)"
+            return S["goal_unavailable"].format(goal_id=goal_id)
         mark = "x" if goal.is_completed else " "
         return f"- [{mark}] {goal.title}"
 
     primary_id = plan.get("primary_goal_id")
-    primary_lines = [goal_line(primary_id)] if isinstance(primary_id, int) else ["- (sin objetivo principal)"]
-    secondary_lines = [goal_line(gid) for gid in plan.get("secondary_goal_ids") or []] or ["- (sin secundarios)"]
+    primary_lines = [goal_line(primary_id)] if isinstance(primary_id, int) else [S["no_primary"]]
+    secondary_lines = [goal_line(gid) for gid in plan.get("secondary_goal_ids") or []] or [S["no_secondary"]]
 
     light_task_ids = [gid for gid in plan.get("light_task_ids") or [] if isinstance(gid, int)]
     if light_task_ids:
@@ -649,7 +771,7 @@ def write_daily(db: Session, target_date: date | None = None) -> bool:
             end = f"–{task.end_time.strftime('%H:%M')}" if task.end_time else ""
             when = f"{task.start_time.strftime('%H:%M')}{end}"
         else:
-            when = "todo el día"
+            when = S["all_day"]
         return f"- [{mark}] {when} — {task.title}"
 
     light_lines = []
@@ -657,46 +779,46 @@ def write_daily(db: Session, target_date: date | None = None) -> bool:
         task = tasks_by_id.get(task_id)
         light_lines.append(task_text(task) if task is not None else goal_line(task_id))
     if not light_lines:
-        light_lines = ["- (sin tareas ligeras)"]
-    block_lines = [task_text(task) for task in calendar_tasks] or ["- (sin bloques agendados)"]
+        light_lines = [S["no_light_tasks"]]
+    block_lines = [task_text(task) for task in calendar_tasks] or [S["no_blocks"]]
 
     mood_entry = None
     if session is not None:
         mood_entry = (
             db.query(MoodEntry).filter(MoodEntry.user_id == session.user_id, MoodEntry.entry_date == today).first()
         )
-    mood_text = f"{mood_entry.score}/5" if mood_entry is not None else "sin registrar"
+    mood_text = f"{mood_entry.score}/5" if mood_entry is not None else S["not_recorded"]
     # Check-in energy rides in ``plan_json["checkin"]["energy"]`` (step data,
     # #1809). Only a sane 1-5 integer renders — anything else stays unlogged.
     checkin = plan.get("checkin")
     energy = checkin.get("energy") if isinstance(checkin, dict) else None
     energy_valid = isinstance(energy, int) and not isinstance(energy, bool) and 1 <= energy <= 5
-    energy_text = f"{energy}/5" if energy_valid else "sin registrar"
+    energy_text = f"{energy}/5" if energy_valid else S["not_recorded"]
     plan_text = "\n".join(
         [
-            "### Estado",
-            f"- Ánimo: **{mood_text}**",
-            f"- Energía: **{energy_text}**",
+            S["sec_status"],
+            S["mood"].format(value=mood_text),
+            S["energy"].format(value=energy_text),
             "",
-            "### Objetivo principal",
+            S["sec_primary"],
             *primary_lines,
             "",
-            "### Secundarios",
+            S["sec_secondary"],
             *secondary_lines,
             "",
-            "### Tareas ligeras",
+            S["sec_light"],
             *light_lines,
             "",
-            "### Bloques de tiempo",
+            S["sec_blocks"],
             *block_lines,
         ]
     )
     if session is None:
-        plan_text += "\n\nStartup aún no iniciado."
+        plan_text += f"\n\n{S['startup_pending']}"
     elif session.startup_status == STARTUP_SKIPPED:
-        plan_text += "\n\nStartup marcado como omitido; puede completarse más tarde hoy."
+        plan_text += f"\n\n{S['startup_skipped']}"
     elif session.startup_status != STARTUP_COMPLETED:
-        plan_text += "\n\nStartup en curso."
+        plan_text += f"\n\n{S['startup_in_progress']}"
 
     # Progress is derived from current goal state and pomodoro XP events whose
     # UTC timestamps map onto this cutoff-aware ritual day. The day filter
@@ -727,14 +849,12 @@ def write_daily(db: Session, target_date: date | None = None) -> bool:
         except (ValueError, TypeError):
             pass
     progress_lines = [
-        f"- Objetivos del plan completados: **{len(done_goals)}/{len(planned_goals)}**"
-        if planned_goals
-        else "- Sin plan registrado todavía",
-        f"- Pomodoros completados: **{pomodoro_count}**",
-        f"- Minutos de foco: **{focus_minutes}**",
+        S["plan_goals_done"].format(done=len(done_goals), total=len(planned_goals)) if planned_goals else S["no_plan"],
+        S["pomodoros"].format(count=pomodoro_count),
+        S["focus_minutes"].format(minutes=focus_minutes),
     ]
     if done_goals:
-        progress_lines.extend(["", "### Completados", *[f"- {g.title}" for g in done_goals]])
+        progress_lines.extend(["", S["sec_completed"], *[f"- {g.title}" for g in done_goals]])
     progress_text = "\n".join(progress_lines)
 
     carried = plan.get("carry_over_goal_ids") or []
@@ -742,24 +862,24 @@ def write_daily(db: Session, target_date: date | None = None) -> bool:
 
     def planned_goal_title(goal_id: int) -> str:
         goal = goals.get(goal_id)
-        return goal.title if goal is not None else f"Objetivo #{goal_id}"
+        return goal.title if goal is not None else S["goal_ref"].format(goal_id=goal_id)
 
     if session is not None and session.closed_at is not None:
-        close_label = "manual" if session.close_mode == CLOSE_MODE_MANUAL else "automático"
+        close_label = S["close_manual"] if session.close_mode == CLOSE_MODE_MANUAL else S["close_auto"]
         result_lines = [
-            f"- Cierre: **{close_label}**",
-            f"- XP del día: **{xp_today}**",
-            f"- Minutos de foco: **{focus_minutes}**",
+            S["close_label"].format(mode=close_label),
+            S["day_xp"].format(xp=xp_today),
+            S["focus_minutes"].format(minutes=focus_minutes),
         ]
         if session.retro_line:
-            result_lines.append(f"- Retrospectiva: {session.retro_line}")
+            result_lines.append(S["retro"].format(line=session.retro_line))
         if done_goals:
-            result_lines.extend(["", "### Hechos", *[f"- {g.title}" for g in done_goals]])
+            result_lines.extend(["", S["sec_done"], *[f"- {g.title}" for g in done_goals]])
         if carried:
             result_lines.extend(
                 [
                     "",
-                    "### Arrastrados",
+                    S["sec_carried"],
                     *[f"- {planned_goal_title(gid)}" for gid in carried],
                 ]
             )
@@ -767,25 +887,25 @@ def write_daily(db: Session, target_date: date | None = None) -> bool:
             result_lines.extend(
                 [
                     "",
-                    "### Descartados",
+                    S["sec_dropped"],
                     *[f"- {planned_goal_title(gid)}" for gid in dropped],
                 ]
             )
     else:
-        result_lines = ["- Día abierto — el resultado se sella al cerrar el día."]
+        result_lines = [S["day_open"]]
     result_text = "\n".join(result_lines)
 
     activity_text = "\n".join(
         [
-            f"- XP ganado: **{xp_today}**",
-            f"- Racha: **{stats.current_streak if stats else 0} días**",
-            f"- XP total: **{stats.total_xp if stats else 0}**",
+            S["xp_earned"].format(xp=xp_today),
+            S["streak"].format(days=stats.current_streak if stats else 0),
+            S["xp_total"].format(xp=stats.total_xp if stats else 0),
             "",
-            "### Notas creadas hoy",
-            _format_note_list(notes_today),
+            S["sec_notes_today"],
+            _format_note_list(notes_today, S),
             "",
-            "### Tags más activos esta semana",
-            _format_tag_list(top_tags),
+            S["sec_top_tags"],
+            _format_tag_list(top_tags, S),
         ]
     )
 
@@ -805,10 +925,10 @@ def write_daily(db: Session, target_date: date | None = None) -> bool:
         title=f"Daily Journal — {today.strftime(title_pattern)}",
         frontmatter=frontmatter,
         sections={
-            "plan": f"## Plan\n\n{plan_text}",
-            "progress": f"## Progreso\n\n{progress_text}",
-            "activity": f"## Actividad de hoy\n\n{activity_text}",
-            "result": f"## Resultado\n\n{result_text}",
+            "plan": f"{S['sec_plan']}\n\n{plan_text}",
+            "progress": f"{S['sec_progress']}\n\n{progress_text}",
+            "activity": f"{S['sec_activity']}\n\n{activity_text}",
+            "result": f"{S['sec_result']}\n\n{result_text}",
         },
     )
 
@@ -888,6 +1008,8 @@ def write_skills(db: Session) -> bool:
     if not skills_dir:
         return False
     filepath = skills_dir / "skills.md"
+    locale = get_user_locale(db)
+    S = _vs(locale)
 
     # Bounded batch (#2275): top skills by note count, and only the tags the
     # tree actually renders — previously this hydrated the whole Tag table.
@@ -905,13 +1027,15 @@ def write_skills(db: Session) -> bool:
     root_skills = [s for s in skills if tags.get(s.tag_id) and tags[s.tag_id].parent_id is None]
     for skill in root_skills:
         tag = tags[skill.tag_id]
-        lines.append(f"## {tag.name} ({_level_display(skill.level)} — {skill.note_count} notas)")
-        _write_skill_children(skill.tag_id, skills, tags, lines, indent=1)
+        lines.append(
+            f"## {tag.name} ({_level_display(skill.level, locale)} — {S['skill_notes'].format(count=skill.note_count)})"
+        )
+        _write_skill_children(skill.tag_id, skills, tags, lines, S, locale, indent=1)
 
-    skills_text = "\n".join(lines) if lines else "Sin habilidades aún. Crea notas y agrega tags para comenzar."
+    skills_text = "\n".join(lines) if lines else S["no_skills"]
     return _write_generated_note(
         filepath,
-        title="Árbol de Habilidades",
+        title=S["skills_title"],
         frontmatter={"joidy_generated": True},
         sections={"skills": skills_text},
     )
@@ -945,49 +1069,58 @@ def _get_top_tags_week(db: Session) -> list:
     return results
 
 
-def _format_note_list(notes: list[Any]) -> str:
+def _format_note_list(notes: list[Any], S: dict[str, str] | None = None) -> str:
     if not notes:
-        return "- (ninguna nota creada hoy)"
+        return (S or _vs("es"))["no_notes_today"]
     return "\n".join(f"- {n.title}" for n in notes)
 
 
-def _format_tag_list(tags: list[tuple[str, Any]]) -> str:
+def _format_tag_list(tags: list[tuple[str, Any]], S: dict[str, str] | None = None) -> str:
     if not tags:
-        return "- (sin actividad esta semana)"
+        return (S or _vs("es"))["no_week_activity"]
     return "\n".join(f"- {name}" for name, _ in tags)
 
 
-def _format_goals(goals: list[Goal], db: Session, checked: bool) -> str:
+def _format_goals(goals: list[Goal], db: Session, checked: bool, S: dict[str, str] | None = None) -> str:
     if not goals:
-        return "- (ninguno)"
+        return (S or _vs("es"))["none"]
     check = "x" if checked else " "
     lines = []
     for g in goals:
-        progress = _goal_progress(g, db)
+        progress = _goal_progress(g, db, S)
         lines.append(f"- [{check}] {g.title}{progress}")
     return "\n".join(lines)
 
 
-def _goal_progress(goal: Goal, db: Session) -> str:
+def _goal_progress(goal: Goal, db: Session, S: dict[str, str] | None = None) -> str:
     if goal.tag_id:
         from models.note import NoteTag
 
         count = db.query(NoteTag).filter(NoteTag.tag_id == goal.tag_id).count()
-        return f" ({count}/{int(goal.target_value)} notas)"
+        return (S or _vs("es"))["notes_fraction"].format(count=count, target=int(goal.target_value))
     return ""
 
 
 def _write_skill_children(
-    parent_id: int, skills: list[Skill], tags: dict[int, Tag], lines: list[str], indent: int
+    parent_id: int,
+    skills: list[Skill],
+    tags: dict[int, Tag],
+    lines: list[str],
+    S: dict[str, str] | None = None,
+    locale: str = "es",
+    indent: int = 1,
 ) -> None:
+    S = S or _vs("es")
     children = [s for s in skills if tags.get(s.tag_id) and tags[s.tag_id].parent_id == parent_id]
     prefix = "  " * indent + "↳ "
     for skill in children:
         tag = tags[skill.tag_id]
-        lines.append(f"{prefix}{tag.name} ({_level_display(skill.level)} — {skill.note_count} notas)")
-        _write_skill_children(skill.tag_id, skills, tags, lines, indent + 1)
+        lines.append(
+            f"{prefix}{tag.name} "
+            f"({_level_display(skill.level, locale)} — {S['skill_notes'].format(count=skill.note_count)})"
+        )
+        _write_skill_children(skill.tag_id, skills, tags, lines, S, locale, indent + 1)
 
 
-def _level_display(level: str) -> str:
-    levels = {"apprentice": "Aprendiz", "journeyman": "Oficial", "expert": "Experto", "master": "Maestro"}
-    return levels.get(level, level.title())
+def _level_display(level: str, locale: str = "es") -> str:
+    return _LEVEL_NAMES.get(locale, _LEVEL_NAMES["es"]).get(level, level.title())

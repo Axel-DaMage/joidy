@@ -44,8 +44,16 @@ def _update(text: str, update_id: int | None = None, user_id: int = 42, chat_id:
     }
 
 
-def _handle(db_session: Session, update: dict) -> dict:
-    return asyncio.run(ts.handle_update(db_session, update))
+def _handle(db_session: Session, update: dict, locale: str = "en") -> dict:
+    """Run ``handle_update`` with the UI locale pinned (#2571).
+
+    Replies follow the synced ``appearance.locale`` pref; existing
+    assertions are English, so tests patch the resolver instead of
+    depending on ambient ``system_config`` state. Pass ``locale="es"``
+    (or call ``handle_update`` directly) to cover the Spanish catalog.
+    """
+    with mock.patch.object(ts, "get_user_locale", return_value=locale):
+        return asyncio.run(ts.handle_update(db_session, update))
 
 
 def _event(db_session: Session, update_id: int) -> TelegramEvent | None:
@@ -325,6 +333,36 @@ class TestAskCommand:
         with patcher:
             result = _handle(db_session, _update("/ask anything"))
         assert "No AI provider" in result["reply"]
+
+
+class TestLocaleReplies:
+    """#2571: bot replies follow the synced UI locale (default ``es``)."""
+
+    def test_default_resolution_is_spanish(self, db_session: Session):
+        """Unpatched ``handle_update`` resolves the pref → DEFAULT_LOCALE."""
+        result = asyncio.run(ts.handle_update(db_session, _update("/goal meta telegramtest")))
+        assert "Objetivo creado" in result["reply"]
+
+    def test_spanish_note_reply(self, db_session: Session, tmp_path: Path):
+        update = _update("/note una nota telegramtest")
+        with mock.patch.object(settings, "vault_path", str(tmp_path)):
+            result = _handle(db_session, update, locale="es")
+        assert "Nota guardada" in result["reply"]
+
+    def test_spanish_help_text(self, db_session: Session):
+        result = _handle(db_session, _update("/help"), locale="es")
+        assert "Bot de captura rápida" in result["reply"]
+
+    def test_spanish_status_labels(self, db_session: Session):
+        result = _handle(db_session, _update("/status"), locale="es")
+        assert "Racha:" in result["reply"]
+        assert "Ánimo hoy:" in result["reply"]
+
+    def test_ask_forwards_resolved_locale(self, db_session: Session):
+        patcher, client = _patch_ai({"status": "success", "answer": "42"})
+        with patcher:
+            _handle(db_session, _update("/ask algo"), locale="en")
+        assert client.requests[0]["json"]["locale"] == "en"
 
 
 # ── Update handling edge cases ────────────────────

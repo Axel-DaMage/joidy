@@ -42,6 +42,7 @@ from services.ai_status import ai_module_available
 from services.gamification_engine import get_plant_stages
 from services.goal_service import get_bulk_goal_progress
 from services.http_client import http_client, internal_headers
+from services.locale_service import get_user_locale, tr
 from services.mood_service import create_or_update_mood, get_today_mood
 from services.sanitizer import sanitize_title
 from services.timezone_utils import get_local_now
@@ -69,6 +70,115 @@ HELP_TEXT = (
     "/status — XP, streaks and today's goals\n"
     "/help — this message"
 )
+
+# Localized bot replies (#2571) — the resolved user locale comes from the
+# synced ``appearance.locale`` pref (``services.locale_service``). ``es`` is
+# the product default; ``en`` keeps the historical hardcoded text.
+_HELP_TEXT = {
+    "en": HELP_TEXT,
+    "es": (
+        "Bot de captura rápida de Joidy. Comandos:\n"
+        "/note <texto> — guarda una nota en tu vault\n"
+        "/goal <texto> — crea un objetivo\n"
+        "/checkin <1-5> [nota] — registra tu ánimo de hoy\n"
+        "/ask <pregunta> — pregunta a tus notas (RAG)\n"
+        "/status — XP, rachas y objetivos de hoy\n"
+        "/help — este mensaje"
+    ),
+}
+
+_STRINGS: dict[str, dict[str, str]] = {
+    "usage_prefix": {
+        "en": "Usage:",
+        "es": "Uso:",
+    },
+    "note_saved": {
+        "en": "Note saved: {title}",
+        "es": "Nota guardada: {title}",
+    },
+    "xp_suffix": {
+        "en": " (+{xp} XP)",
+        "es": " (+{xp} XP)",
+    },
+    "goal_created": {
+        "en": "Goal created: {title}",
+        "es": "Objetivo creado: {title}",
+    },
+    "checkin_range": {
+        "en": "Mood score must be between 1 and 5.",
+        "es": "El ánimo debe estar entre 1 y 5.",
+    },
+    "checkin_saved": {
+        "en": "Check-in saved: mood {score}/5 for today.",
+        "es": "Check-in guardado: ánimo {score}/5 para hoy.",
+    },
+    "ai_disabled": {
+        "en": "AI features are disabled (no AI provider configured or reachable).",
+        "es": "Las funciones de IA están deshabilitadas (sin proveedor de IA configurado o accesible).",
+    },
+    "ai_unavailable": {
+        "en": "The AI service is unavailable right now. Try again later.",
+        "es": "El servicio de IA no está disponible ahora. Inténtalo más tarde.",
+    },
+    "no_ai_provider": {
+        "en": "No AI provider is configured.",
+        "es": "No hay proveedor de IA configurado.",
+    },
+    "circuit_open": {
+        "en": "The AI provider is temporarily unavailable. Try again later.",
+        "es": "El proveedor de IA no está disponible temporalmente. Inténtalo más tarde.",
+    },
+    "no_answer": {
+        "en": "I could not generate an answer for that question.",
+        "es": "No pude generar una respuesta para esa pregunta.",
+    },
+    "status_header": {
+        "en": "Status",
+        "es": "Estado",
+    },
+    "status_xp": {
+        "en": "XP: {xp} (plant: {plant})",
+        "es": "XP: {xp} (planta: {plant})",
+    },
+    "status_streak": {
+        "en": "Streak: {current} day(s) — best: {longest}",
+        "es": "Racha: {current} día(s) — mejor: {longest}",
+    },
+    "mood_today": {
+        "en": "Mood today: {score}/5",
+        "es": "Ánimo hoy: {score}/5",
+    },
+    "mood_not_recorded": {
+        "en": "Mood today: not recorded — /checkin <1-5>",
+        "es": "Ánimo hoy: sin registrar — /checkin <1-5>",
+    },
+    "todays_goals": {
+        "en": "Today's goals:",
+        "es": "Objetivos de hoy:",
+    },
+    "no_daily_goals": {
+        "en": "No active daily goals.",
+        "es": "Sin objetivos diarios activos.",
+    },
+    "unknown_command": {
+        "en": "Unknown command /{command}. Try /help.",
+        "es": "Comando desconocido /{command}. Prueba /help.",
+    },
+    "commands_only": {
+        "en": "I only understand commands. Try /help.",
+        "es": "Solo entiendo comandos. Prueba /help.",
+    },
+    "command_error": {
+        "en": "Something went wrong processing that command.",
+        "es": "Algo salió mal procesando ese comando.",
+    },
+}
+
+
+def _t(locale: str, key: str, **kwargs: Any) -> str:
+    """Localized bot reply fragment — ``str.format`` interpolation."""
+    template = tr(locale, _STRINGS[key])
+    return template.format(**kwargs) if kwargs else template
 
 
 def is_configured() -> bool:
@@ -298,8 +408,8 @@ async def delete_webhook() -> dict[str, Any]:
 # ── Command handlers ──────────────────────────────
 
 
-def _usage(usage: str) -> str:
-    return f"Usage: {usage}\n\n{HELP_TEXT}"
+def _usage(usage: str, locale: str) -> str:
+    return f"{_t(locale, 'usage_prefix')} {usage}\n\n{tr(locale, _HELP_TEXT)}"
 
 
 def _note_source_path(title: str) -> str | None:
@@ -321,9 +431,9 @@ def _note_source_path(title: str) -> str | None:
     return f"{folder}/{now:%Y%m%d}-{now:%H%M%S}-{slug}.md"
 
 
-def _cmd_note(db: Session, args: str) -> str:
+def _cmd_note(db: Session, args: str, locale: str) -> str:
     if not args:
-        return _usage("/note <text>")
+        return _usage("/note <text>", locale)
     from services.note_service import create_note  # local import: avoid cycles
 
     title = args.splitlines()[0].strip()[:80] or "Telegram note"
@@ -335,15 +445,15 @@ def _cmd_note(db: Session, args: str) -> str:
         source="telegram",
         source_path=_note_source_path(title),
     )
-    reply = f"Note saved: {note.title}"
+    reply = _t(locale, "note_saved", title=note.title)
     if gami and gami.xp_awarded:
-        reply += f" (+{gami.xp_awarded} XP)"
+        reply += _t(locale, "xp_suffix", xp=gami.xp_awarded)
     return reply
 
 
-def _cmd_goal(db: Session, args: str) -> str:
+def _cmd_goal(db: Session, args: str, locale: str) -> str:
     if not args:
-        return _usage("/goal <text>")
+        return _usage("/goal <text>", locale)
     goal = Goal(
         title=sanitize_title(args[:500]),
         temporality=GoalTemporality.ONEOFF,
@@ -354,53 +464,53 @@ def _cmd_goal(db: Session, args: str) -> str:
     db.add(goal)
     db.commit()
     db.refresh(goal)
-    return f"Goal created: {goal.title}"
+    return _t(locale, "goal_created", title=goal.title)
 
 
-def _cmd_checkin(db: Session, args: str) -> str:
+def _cmd_checkin(db: Session, args: str, locale: str) -> str:
     if not args:
-        return _usage("/checkin <1-5> [note]")
+        return _usage("/checkin <1-5> [note]", locale)
     parts = args.split(None, 1)
     try:
         score = int(parts[0])
     except ValueError:
-        return _usage("/checkin <1-5> [note]")
+        return _usage("/checkin <1-5> [note]", locale)
     if score < 1 or score > 5:
-        return "Mood score must be between 1 and 5."
+        return _t(locale, "checkin_range")
     note = parts[1] if len(parts) > 1 else None
     create_or_update_mood(db, TELEGRAM_USER_ID, score, note)
-    return f"Check-in saved: mood {score}/5 for today."
+    return _t(locale, "checkin_saved", score=score)
 
 
-async def _cmd_ask(db: Session, args: str) -> str:
+async def _cmd_ask(db: Session, args: str, locale: str) -> str:
     if not args:
-        return _usage("/ask <question>")
+        return _usage("/ask <question>", locale)
     if not await ai_module_available():
-        return "AI features are disabled (no AI provider configured or reachable)."
+        return _t(locale, "ai_disabled")
     try:
         async with http_client(timeout=60.0) as client:
             r = await client.post(
                 f"{settings.ai_service_url}/rag",
-                json={"question": args[:1000], "top_k": 5},
+                json={"question": args[:1000], "top_k": 5, "locale": locale},
                 headers=internal_headers(),
             )
             r.raise_for_status()
             data = r.json()
     except httpx.HTTPError as exc:
         logger.warning("ai-service /rag call failed: %s", exc)
-        return "The AI service is unavailable right now. Try again later."
+        return _t(locale, "ai_unavailable")
 
     status = data.get("status")
     if status == "success" and data.get("answer"):
         return str(data["answer"])
     if status == "disabled":
-        return "No AI provider is configured."
+        return _t(locale, "no_ai_provider")
     if status == "circuit_open":
-        return "The AI provider is temporarily unavailable. Try again later."
-    return "I could not generate an answer for that question."
+        return _t(locale, "circuit_open")
+    return _t(locale, "no_answer")
 
 
-def _cmd_status(db: Session) -> str:
+def _cmd_status(db: Session, locale: str) -> str:
     stats = db.query(UserStats).filter(UserStats.id == 1).first()
     xp = stats.total_xp if stats else 0
     current_streak = stats.current_streak if stats else 0
@@ -412,13 +522,16 @@ def _cmd_status(db: Session) -> str:
     plant_name = stages[stage_idx][1] if stages else "semilla"
 
     lines = [
-        "Status",
-        f"XP: {xp} (plant: {plant_name})",
-        f"Streak: {current_streak} day(s) — best: {longest_streak}",
+        _t(locale, "status_header"),
+        _t(locale, "status_xp", xp=xp, plant=plant_name),
+        _t(locale, "status_streak", current=current_streak, longest=longest_streak),
     ]
 
     mood = get_today_mood(db, TELEGRAM_USER_ID)
-    lines.append(f"Mood today: {mood.score}/5" if mood else "Mood today: not recorded — /checkin <1-5>")
+    if mood:
+        lines.append(_t(locale, "mood_today", score=mood.score))
+    else:
+        lines.append(_t(locale, "mood_not_recorded"))
 
     daily_goals = (
         db.query(Goal)
@@ -429,30 +542,30 @@ def _cmd_status(db: Session) -> str:
     )
     if daily_goals:
         progress = get_bulk_goal_progress(daily_goals, db)
-        lines.append("Today's goals:")
+        lines.append(_t(locale, "todays_goals"))
         for goal in daily_goals:
             done = goal.is_completed or progress.get(goal.id, 0.0) >= goal.target_value
             mark = "[x]" if done else "[ ]"
             lines.append(f"  {mark} {goal.title} ({goal.current_value:g}/{goal.target_value:g})")
     else:
-        lines.append("No active daily goals.")
+        lines.append(_t(locale, "no_daily_goals"))
     return "\n".join(lines)
 
 
-async def _dispatch(db: Session, command: str, args: str) -> str:
+async def _dispatch(db: Session, command: str, args: str, locale: str) -> str:
     if command in ("start", "help"):
-        return HELP_TEXT
+        return tr(locale, _HELP_TEXT)
     if command == "note":
-        return await asyncio.to_thread(_cmd_note, db, args)
+        return await asyncio.to_thread(_cmd_note, db, args, locale)
     if command == "goal":
-        return await asyncio.to_thread(_cmd_goal, db, args)
+        return await asyncio.to_thread(_cmd_goal, db, args, locale)
     if command == "checkin":
-        return await asyncio.to_thread(_cmd_checkin, db, args)
+        return await asyncio.to_thread(_cmd_checkin, db, args, locale)
     if command == "ask":
-        return await _cmd_ask(db, args)
+        return await _cmd_ask(db, args, locale)
     if command == "status":
-        return await asyncio.to_thread(_cmd_status, db)
-    return f"Unknown command /{command}. Try /help."
+        return await asyncio.to_thread(_cmd_status, db, locale)
+    return _t(locale, "unknown_command", command=command)
 
 
 def _try_claim_update(db: Session, base: dict[str, Any]) -> TelegramEvent | None:
@@ -561,14 +674,18 @@ async def handle_update(db: Session, update: dict[str, Any]) -> dict[str, Any]:
         logger.info("Ignoring Telegram update from unauthorized user %s", base["telegram_user_id"])
         return {"handled": False, "reason": "unauthorized"}
 
+    # Replies follow the user's synced UI locale (#2571) — resolved once per
+    # delivery; defaults to the product default (es) when no pref is stored.
+    locale = await asyncio.to_thread(get_user_locale, db)
+
     parsed = parse_command(text)
     if parsed is None:
-        reply = "I only understand commands. Try /help."
+        reply = _t(locale, "commands_only")
         await asyncio.to_thread(_finish_event, db, claimed, base, command="message", status="processed", response=reply)
     else:
         command, args = parsed
         try:
-            reply = await _dispatch(db, command, args)
+            reply = await _dispatch(db, command, args, locale)
             await asyncio.to_thread(
                 _finish_event, db, claimed, base, command=command, status="processed", response=reply
             )
@@ -581,7 +698,7 @@ async def handle_update(db: Session, update: dict[str, Any]) -> dict[str, Any]:
                 logger.error("Telegram command /%s failed: %s", command, _describe_http_error(exc))
             else:
                 logger.exception("Telegram command /%s failed", command)
-            reply = "Something went wrong processing that command."
+            reply = _t(locale, "command_error")
             await asyncio.to_thread(
                 _finish_event,
                 db,

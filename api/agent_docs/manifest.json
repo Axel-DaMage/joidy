@@ -6,7 +6,7 @@
       "kind": "root",
       "path": "AGENTS.md",
       "source": "AGENTS.md",
-      "sha256": "76e39fd5f2e37964f6e6608d5af96cb5c4353b5c7fa42100c5b2da004b44adac",
+      "sha256": "316c0791ae230413fbf2b382b91580c95337efd1b464ac35ccf46c9aea4343e7",
       "bytes": 32625
     },
     {
@@ -94,8 +94,8 @@
       "kind": "doc",
       "path": "docs/I18N.md",
       "source": "docs/I18N.md",
-      "sha256": "e8237e8290a1cf47bd887bce3098b38ee67326cf836bbb45bb77cd14b339dc5d",
-      "bytes": 6506
+      "sha256": "54f1473da0f6b8bfe716c5c86d9ba609f49a9eceb5a58ad9725e74925bfd89f2",
+      "bytes": 8467
     },
     {
       "id": "docs/MONITORING",
@@ -158,7 +158,7 @@
       "kind": "doc",
       "path": "docs/architecture.md",
       "source": "docs/architecture.md",
-      "sha256": "099ae406e24e3fea866d6304fac6f0a821d1e0b8faacde6b319a1273f44b195c",
+      "sha256": "934d1e5ad79d8cd726baefc8f00de522f3f95591287472c1f8270f4b1a3a35f9",
       "bytes": 46692
     },
     {
