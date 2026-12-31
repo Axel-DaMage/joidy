@@ -150,10 +150,7 @@ def _tool_get_note(db: Session, args: GetNoteArgs, user_id: int = 1) -> dict[str
 
 
 def _tool_list_goals(db: Session, args: ListGoalsArgs, user_id: int = 1) -> dict[str, Any]:
-    goals = (
-        # Goals stay unscoped until #2592 adds Goal.user_id.
-        db.query(Goal).order_by(Goal.created_at.desc()).limit(_MAX_GOALS).all()
-    )
+    goals = db.query(Goal).filter(Goal.user_id == user_id).order_by(Goal.created_at.desc()).limit(_MAX_GOALS).all()
     return {
         "goals": [
             {

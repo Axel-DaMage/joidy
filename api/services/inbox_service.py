@@ -396,12 +396,16 @@ def _file_head(resolved: str) -> tuple[str, str]:
     return title, _excerpt(head)
 
 
-def list_inbox(db: Session) -> dict:
+def list_inbox(db: Session, user_id: int = 1) -> dict:
     """Merge the three inbox sources into a single item list (#1811).
 
     Every item is tagged with its origin(s); an item matching more than one
     source (e.g. an ``inbox``-tagged note whose file lives in the managed
     folder) appears once with both origins.
+
+    ``user_id`` (#2592) scopes the goal source. Note/file sources are
+    per-vault and per-note — their tenancy lands with the notes slice
+    (#2591) and vault paths slice (#2595).
     """
     vault = _vault_root()
     folder = get_inbox_folder(db)
@@ -425,8 +429,8 @@ def list_inbox(db: Session) -> dict:
             items.append(item)
             by_note_id[note.id] = item
 
-    # Source 2 — goals in INBOX state.
-    for goal in db.query(Goal).filter(Goal.state == GoalState.INBOX).all():
+    # Source 2 — goals in INBOX state (per tenant, #2592).
+    for goal in db.query(Goal).filter(Goal.user_id == user_id, Goal.state == GoalState.INBOX).all():
         items.append(
             {
                 "id": f"goal:{goal.id}",
@@ -615,6 +619,7 @@ def _create_goal_for_note(
     context: GoalContext,
     priority: int,
     today: bool,
+    user_id: int = 1,
 ) -> Goal:
     """Create an ACTIVE ONEOFF goal linked to ``note`` (#1811 triage).
 
@@ -623,6 +628,7 @@ def _create_goal_for_note(
     fails the triage (#1478).
     """
     goal = Goal(
+        user_id=user_id,
         title=note.title,
         description=note.content or "",
         temporality=GoalTemporality.ONEOFF,
@@ -658,12 +664,16 @@ def _assign_goal_to_today(db: Session, goal: Goal) -> None:
     today = get_local_today()
     exists = (
         db.query(PlanningAssignment)
-        .filter(PlanningAssignment.date == today, PlanningAssignment.goal_id == goal.id)
+        .filter(
+            PlanningAssignment.user_id == goal.user_id,
+            PlanningAssignment.date == today,
+            PlanningAssignment.goal_id == goal.id,
+        )
         .first()
     )
     if exists is None:
-        db.add(PlanningAssignment(date=today, goal_id=goal.id))
-    mirrored = _mirror_new_assignments_to_tasks(db, today, [goal.id]) or []
+        db.add(PlanningAssignment(user_id=goal.user_id, date=today, goal_id=goal.id))
+    mirrored = _mirror_new_assignments_to_tasks(db, today, [goal.id], goal.user_id) or []
     # #2356 — flag mirrors inside the assignment transaction (same commit).
     for task in mirrored:
         task_google_sync.queue_sync(db, task)
@@ -768,6 +778,7 @@ def triage_item(
     target_folder: str | None = None,
     context: GoalContext = GoalContext.ANY,
     priority: int = 0,
+    user_id: int = 1,
 ) -> dict:
     """Run one triage action on one inbox item (#1811).
 
@@ -787,9 +798,11 @@ def triage_item(
         note = db.get(Note, ref_id) if ref_id is not None else None
         if note is None:
             raise InboxNotFoundError("Note not found")
-        return _triage_note(db, note, action, target_folder=target_folder, context=context, priority=priority)
+        return _triage_note(
+            db, note, action, target_folder=target_folder, context=context, priority=priority, user_id=user_id
+        )
     if kind == "goal":
-        goal = db.get(Goal, ref_id) if ref_id is not None else None
+        goal = db.query(Goal).filter(Goal.id == ref_id, Goal.user_id == user_id).first() if ref_id is not None else None
         if goal is None:
             raise InboxNotFoundError("Goal not found")
         if goal.state != GoalState.INBOX:
@@ -805,6 +818,7 @@ def triage_item(
             target_folder=target_folder,
             context=context,
             priority=priority,
+            user_id=user_id,
         )
     raise InboxValidationError(f"Unknown inbox item kind: {kind!r}")
 
@@ -835,6 +849,7 @@ def _triage_note(
     target_folder: str | None,
     context: GoalContext,
     priority: int,
+    user_id: int = 1,
 ) -> dict:
     vault = _vault_root()
     inbox_dir = resolve_inbox_dir(db)
@@ -853,7 +868,9 @@ def _triage_note(
         return {"status": "ok", "action": "delete", "kind": "note", "note_id": note.id}
 
     if action in ("task_today", "goal"):
-        goal = _create_goal_for_note(db, note, context=context, priority=priority, today=action == "task_today")
+        goal = _create_goal_for_note(
+            db, note, context=context, priority=priority, today=action == "task_today", user_id=user_id
+        )
         _drop_inbox_tag(db, note)
         moved_to = _note_move_if_in_inbox(db, note, target_folder, vault, inbox_dir)
         return {
@@ -941,6 +958,7 @@ def _triage_file(
     target_folder: str | None,
     context: GoalContext,
     priority: int,
+    user_id: int = 1,
 ) -> dict:
     vault = _vault_root()
     if vault is None:
@@ -966,7 +984,9 @@ def _triage_file(
 
     if action in ("task_today", "goal"):
         note = _import_vault_file_as_note(db, resolved, rel_path)
-        goal = _create_goal_for_note(db, note, context=context, priority=priority, today=action == "task_today")
+        goal = _create_goal_for_note(
+            db, note, context=context, priority=priority, today=action == "task_today", user_id=user_id
+        )
         moved_to = _move_vault_file(db, resolved, target_folder, vault, note=note)
         return {
             "status": "ok",

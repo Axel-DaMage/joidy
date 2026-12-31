@@ -6,7 +6,7 @@
       "kind": "root",
       "path": "AGENTS.md",
       "source": "AGENTS.md",
-      "sha256": "0d85ea6d043b5fe93f975ba4061709bc6cbf41d7ca5875760347d2772586c628",
+      "sha256": "98a73887629f322d26afbf5259037ce5e36f3e2b847bcdef4630bcdc67edb10d",
       "bytes": 32652
     },
     {
@@ -214,8 +214,8 @@
       "kind": "doc",
       "path": "docs/gamification.md",
       "source": "docs/gamification.md",
-      "sha256": "9322ba2b04d8c1bdb4edfc0c8b225d6fa53c7a989ed37f6dd366aa5343363d3c",
-      "bytes": 19376
+      "sha256": "c3a18eb9489a75fb5f992744227a977a74ebae9223385d1fec10def791232cb7",
+      "bytes": 19501
     },
     {
       "id": "docs/i18n-status",
@@ -310,8 +310,8 @@
       "kind": "skill",
       "path": "skills/joidy-domain.md",
       "source": "ai-service/skills/packs/joidy-domain.md",
-      "sha256": "7b18a598c882a76696effb6e1c1931d7fb69b61bce933a58a0a767f5d6307d15",
-      "bytes": 8627
+      "sha256": "78d7c7bb52b2b7557c22bd7ff63e51f6fd7e7f6dbbad4447cfb8c56a10e40969",
+      "bytes": 8721
     },
     {
       "id": "skills/joidy-product",

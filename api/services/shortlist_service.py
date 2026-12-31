@@ -221,19 +221,28 @@ def _carry_over_goal_ids(db: Session, user_id: int, today: date) -> set[int]:
 # ─── Signal readers ──────────────────────────────────────────────────────────
 
 
-def _assigned_today_goal_ids(db: Session, today: date) -> set[int]:
+def _assigned_today_goal_ids(db: Session, user_id: int, today: date) -> set[int]:
     """Goals already assigned to today via planning or a calendar task."""
-    assigned = {r.goal_id for r in db.query(PlanningAssignment.goal_id).filter(PlanningAssignment.date == today).all()}
+    assigned = {
+        r.goal_id
+        for r in db.query(PlanningAssignment.goal_id)
+        .filter(PlanningAssignment.user_id == user_id, PlanningAssignment.date == today)
+        .all()
+    }
     assigned |= {
         r.goal_id
         for r in db.query(CalendarTask.goal_id)
-        .filter(CalendarTask.date == today, CalendarTask.goal_id.isnot(None))
+        .filter(
+            CalendarTask.user_id == user_id,
+            CalendarTask.date == today,
+            CalendarTask.goal_id.isnot(None),
+        )
         .all()
     }
     return assigned
 
 
-def _completion_rate(db: Session, today: date) -> tuple[float | None, int, int]:
+def _completion_rate(db: Session, user_id: int, today: date) -> tuple[float | None, int, int]:
     """(rate | None, chosen count, completed count) over the last 7 days.
 
     APPROXIMATION until daily_sessions land: "chosen" = goals assigned to a
@@ -245,7 +254,11 @@ def _completion_rate(db: Session, today: date) -> tuple[float | None, int, int]:
     chosen = {
         r.goal_id
         for r in db.query(PlanningAssignment.goal_id)
-        .filter(PlanningAssignment.date >= start, PlanningAssignment.date < today)
+        .filter(
+            PlanningAssignment.user_id == user_id,
+            PlanningAssignment.date >= start,
+            PlanningAssignment.date < today,
+        )
         .distinct()
         .all()
     }
@@ -256,6 +269,7 @@ def _completion_rate(db: Session, today: date) -> tuple[float | None, int, int]:
     completed = (
         db.query(Goal.id)
         .filter(
+            Goal.user_id == user_id,
             Goal.id.in_(chosen),
             Goal.completed_at.isnot(None),
             Goal.completed_at >= start_dt,
@@ -357,7 +371,11 @@ def _free_minutes_today(db: Session, user_id: int, today: date, now_local: datet
         if end > window_start and start < window_end:
             busy.append((max(start, window_start), min(end, window_end)))
 
-    for task in db.query(CalendarTask).filter(CalendarTask.date == today, CalendarTask.start_time.isnot(None)):
+    for task in db.query(CalendarTask).filter(
+        CalendarTask.user_id == user_id,
+        CalendarTask.date == today,
+        CalendarTask.start_time.isnot(None),
+    ):
         # start_time/end_time are Time columns — the model annotates them as
         # datetime, but the driver hands back ``time`` objects.
         task_start = cast("time", task.start_time)
@@ -444,9 +462,11 @@ def build_shortlist(
     resolved = _resolve_context(now_local, context)
 
     carry_ids = _carry_over_goal_ids(db, user_id, today)
-    assigned_ids = _assigned_today_goal_ids(db, today)
+    assigned_ids = _assigned_today_goal_ids(db, user_id, today)
 
-    active_q = db.query(Goal).filter(Goal.state == GoalState.ACTIVE, Goal.is_completed.is_(False))
+    active_q = db.query(Goal).filter(
+        Goal.user_id == user_id, Goal.state == GoalState.ACTIVE, Goal.is_completed.is_(False)
+    )
     active_count = active_q.count()
     # Candidate pool = the execution queue's pool: active, uncompleted goals
     # matching the resolved context (ANY goals appear in every queue).
@@ -459,6 +479,7 @@ def build_shortlist(
         pool += list(
             db.query(Goal)
             .filter(
+                Goal.user_id == user_id,
                 Goal.id.in_(missing_carry),
                 Goal.state.in_(_PLANNABLE_STATES),
                 Goal.is_completed.is_(False),
@@ -501,7 +522,7 @@ def build_shortlist(
     ranked = _rank_candidates(candidates)
     serialized = [_serialize_candidate(c) for c in ranked]
 
-    completion_rate, chosen_7d, completed_7d = _completion_rate(db, today)
+    completion_rate, chosen_7d, completed_7d = _completion_rate(db, user_id, today)
     capacity, free_minutes, pomodoro = _capacity_limit(db, user_id, today, now_local)
     limit, limit_source = resolve_secondary_limit(
         active_goal_count=active_count,

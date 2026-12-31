@@ -55,10 +55,15 @@ class GoalRepository(BaseRepository[Goal]):
         super().__init__(db, Goal)
 
     def get_active(self) -> list[Goal]:
+        # Cross-tenant on purpose: the periodic evaluator iterates every
+        # user's active goals (#2592). Request paths scope via user filters.
         return self._db.query(Goal).filter(Goal.state == GoalState.ACTIVE).all()
 
-    def get_by_note(self, note_id: int) -> list[Goal]:
-        return self._db.query(Goal).filter(Goal.note_id == note_id).all()
+    def get_by_note(self, note_id: int, user_id: int | None = None) -> list[Goal]:
+        query = self._db.query(Goal).filter(Goal.note_id == note_id)
+        if user_id is not None:
+            query = query.filter(Goal.user_id == user_id)
+        return query.all()
 
 
 # ─── Gamification ────────────────────────────────────────────────────────────

@@ -17,15 +17,17 @@ from sqlalchemy.orm import Session
 
 
 def get_system_stats(db: Session, user_id: int = 1) -> dict:
-    """System-wide counts plus XP/streak summary for the singleton user."""
+    """System-wide counts plus XP/streak summary for the singleton user.
+
+    ``goals`` is per-tenant (#2592); the remaining counts scope with the
+    notes/gamification tenancy slices (#2591/#2593).
+    """
     now = datetime.now(UTC)
     week_ago = now - timedelta(days=7)
 
     notes_count = db.query(Note).filter(Note.user_id == user_id).count()
     tags_count = db.query(TagModel).filter(TagModel.user_id == user_id).count()
-    # Goals stay unscoped until #2592 adds Goal.user_id — the column does not
-    # exist on this branch.
-    goals_count = db.query(Goal).count()
+    goals_count = db.query(Goal).filter(Goal.user_id == user_id).count()
     skills_count = db.query(Skill).count()
 
     stats = db.query(UserStats).first()

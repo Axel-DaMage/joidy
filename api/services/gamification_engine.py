@@ -873,9 +873,17 @@ def _ritual_day_str(ritual_day: date | str) -> str:
     return str(ritual_day)
 
 
-def ritual_dedup_key(event_type: str, ritual_day: date | str) -> str:
-    """Idempotency key for a ritual XP event: one award per event per ritual day."""
-    return f"ritual:{_ritual_day_str(ritual_day)}:{event_type}"
+def ritual_dedup_key(event_type: str, ritual_day: date | str, user_id: int | None = None) -> str:
+    """Idempotency key for a ritual XP event: one award per event per ritual day.
+
+    Per tenant (#2592): passing ``user_id`` scopes the key so two users
+    completing the same ritual day no longer starve each other's award.
+    ``None`` keeps the legacy global key for callers without user context.
+    """
+    day = _ritual_day_str(ritual_day)
+    if user_id is not None:
+        return f"ritual:{user_id}:{day}:{event_type}"
+    return f"ritual:{day}:{event_type}"
 
 
 def award_ritual_event(
@@ -883,6 +891,7 @@ def award_ritual_event(
     event_type: str,
     ritual_day: date | str,
     metadata: dict | None = None,
+    user_id: int | None = None,
 ) -> GamificationResult:
     """Award a daily-ritual XP event — at most once per ritual day (#1816).
 
@@ -894,6 +903,8 @@ def award_ritual_event(
     Idempotency is enforced by the (event_type, dedup_key) unique index on
     xp_events: retried requests, replays and second devices acting on the same
     ritual day collapse into a single award and return a zero-award result.
+    ``user_id`` embeds the tenant in the dedup key (#2592) — the dedup is
+    per (user, ritual day), not global.
     """
     if event_type not in RITUAL_EVENT_TYPES:
         raise ValueError(f"Not a ritual XP event: {event_type!r}")
@@ -902,5 +913,5 @@ def award_ritual_event(
         db,
         event_type,
         {**(metadata or {}), "ritual_day": day},
-        dedup_key=ritual_dedup_key(event_type, day),
+        dedup_key=ritual_dedup_key(event_type, day, user_id),
     )
