@@ -148,6 +148,20 @@ class TestLiteralAttrProse(unittest.TestCase):
         self._svelte('<Comp subtitle="Not An Aria Label" data-title="Skip me" />')
         self.assertEqual(check_i18n.find_literal_attr_prose(self.src), [])
 
+    def test_literal_alt_prose_is_flagged(self) -> None:
+        # #2448: `alt` is in the translatable-attribute set too.
+        self._svelte('<img src="a.png" alt="User profile photo" />')
+        findings = check_i18n.find_literal_attr_prose(self.src)
+        self.assertEqual(findings, [("x.svelte", 1, "alt", "User profile photo")])
+        self.assertEqual(self._run(), 1)
+
+    def test_empty_and_bound_alt_pass(self) -> None:
+        # alt="" is the correct pattern for decorative images; alt={expr}
+        # is dynamic. Neither is literal prose.
+        self._svelte('<img src="a.png" alt="" /><img src="b.png" alt={name} />')
+        self.assertEqual(check_i18n.find_literal_attr_prose(self.src), [])
+        self.assertEqual(self._run(), 0)
+
     def test_allowlisted_literal_passes(self) -> None:
         # Entity-encoded braces (&#123;&#123;date&#125;&#125;) are how the
         # real SettingsVaultGitConditions.svelte writes "{{date}}" — the raw
