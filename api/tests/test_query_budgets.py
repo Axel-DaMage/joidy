@@ -46,8 +46,12 @@ QUERY_BUDGETS: dict[str, int] = {
     "GET /personal-streaks/": 4,
     "GET /personal-streaks/stats": 2,
     # #2016 — write_daily + callers + indexed xp_events.note_id deletion
-    "POST /vault/write-daily": 7,
-    "POST /gamification/pomodoro": 26,
+    # #2571 — +1: get_user_locale resolves the tenant's synced ui-preferences
+    # blob (one IN lookup over the namespaced + legacy system_config keys).
+    "POST /vault/write-daily": 8,
+    # #2571 — +1: pomodoro completion calls write_daily, whose get_user_locale
+    # performs the same per-tenant ui-preferences lookup as write-daily.
+    "POST /gamification/pomodoro": 27,
     "POST /calendar/tasks/{id}/done": 32,
     "DELETE /notes/{id}": 17,
     "POST /notes/bulk-delete": 19,
@@ -70,7 +74,9 @@ QUERY_BUDGETS: dict[str, int] = {
     "GET /mood/stats": 2,
     "GET /sync/conflicts": 1,
     "POST /vault/write-objectives": 2,
-    "POST /vault/write-skills": 2,
+    # #2571 — +1: same per-tenant get_user_locale settings lookup as
+    # write-daily (localized skills.md generation).
+    "POST /vault/write-skills": 3,
     # #2335 — hot write paths and reads the harness did not cover.
     # Gamified writes are measured in the steady state seeded by
     # ``_seed_warm_gamification`` (one ``SELECT system_config`` per run is

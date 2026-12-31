@@ -6,8 +6,8 @@
       "kind": "root",
       "path": "AGENTS.md",
       "source": "AGENTS.md",
-      "sha256": "d9d7ba9b44d5a6defc3701671309194b05f4330cc62255dc0b2ab019b046ec4c",
-      "bytes": 32849
+      "sha256": "e937f6fc0999ce58d87b2ddae6856fb8af429512117b38f24bca54b3edea556d",
+      "bytes": 32870
     },
     {
       "id": "adr/0001-sveltekit-for-frontend",
@@ -94,8 +94,8 @@
       "kind": "doc",
       "path": "docs/I18N.md",
       "source": "docs/I18N.md",
-      "sha256": "417469d315d574c253507269439d8a1956cc2379a188339631193122e8693ef8",
-      "bytes": 9344
+      "sha256": "2c0c1d1501eb863fe22646bec190e634bda0e2ae06082dfcd01f0ba66eab0ed4",
+      "bytes": 11383
     },
     {
       "id": "docs/MONITORING",
@@ -158,7 +158,7 @@
       "kind": "doc",
       "path": "docs/architecture.md",
       "source": "docs/architecture.md",
-      "sha256": "b876114615fcc9cd81aa67249fb9e6f88bdc00df35ca58eb2fa247f8a6f17a31",
+      "sha256": "edac8c7ae7d8c17bb0c6610c9760ca952ce5b7f9a760a65a8f13e70c92168440",
       "bytes": 48321
     },
     {

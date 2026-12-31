@@ -506,10 +506,12 @@ def test_status_uses_per_user_stats_row(db_session):
     db_session.add(UserStats(user_id=2, total_xp=500, current_streak=7))
     db_session.commit()
 
-    reply2 = telegram_service._cmd_status(db_session, 2)
+    # locale="en" pins the reply language (#2571) — unset resolves to the
+    # product default (es) and these assertions check the English catalog.
+    reply2 = telegram_service._cmd_status(db_session, 2, locale="en")
     assert "XP: 500" in reply2
     assert "Streak: 7" in reply2
-    reply1 = telegram_service._cmd_status(db_session, 1)
+    reply1 = telegram_service._cmd_status(db_session, 1, locale="en")
     assert "XP: 100" in reply1
 
 
@@ -521,7 +523,7 @@ def test_status_user_without_stats_row_gets_zeros(db_session):
     db_session.add(stats)
     db_session.commit()
 
-    reply = telegram_service._cmd_status(db_session, 2)
+    reply = telegram_service._cmd_status(db_session, 2, locale="en")
     assert "XP: 0" in reply
     assert "Streak: 0" in reply
 
