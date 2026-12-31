@@ -615,7 +615,16 @@ export const VimKeymapExtension = Extension.create({
               }
               return false;
             }
-            return handleKey(view, event, st);
+            const handled = handleKey(view, event, st);
+            if (handled) {
+              // ProseMirror only preventDefaults consumed keys — it does not
+              // stop DOM propagation. Match the raw textarea vim host exactly:
+              // consumed vim keys must never reach window-level editor
+              // shortcuts (Escape would otherwise both leave INSERT mode and
+              // exit zen; user vim-scoped chords would double-fire, #2557/#2558).
+              event.stopPropagation();
+            }
+            return handled;
           },
         },
       }),

@@ -139,6 +139,20 @@ describe('tiptap vim keymap', () => {
     expect(get(vimEditorMode)).toBe('normal');
   });
 
+  it('stops DOM propagation for consumed vim keys', () => {
+    editor = createEditor('<p>ab</p>');
+    editor.commands.setTextSelection(2);
+    press(editor, 'i');
+    expect(get(vimEditorMode)).toBe('insert');
+
+    const plugin = vimPlugin(editor);
+    const handler = plugin.props.handleKeyDown;
+    const ev = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    const stop = vi.spyOn(ev, 'stopPropagation');
+    expect(handler!.call(plugin, editor.view, ev)).toBe(true);
+    expect(stop).toHaveBeenCalled();
+  });
+
   it('o opens a paragraph below and enters insert mode', () => {
     editor = createEditor('<p>one</p>');
     editor.commands.setTextSelection(1);
