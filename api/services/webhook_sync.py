@@ -72,6 +72,7 @@ def _update_sync_state(
     remote_mtime: datetime | None,
     *,
     allow_conflict_flag: bool = True,
+    user_id: int = 1,
 ) -> SyncState:
     """Create or update the SyncState record for a note.
 
@@ -79,10 +80,11 @@ def _update_sync_state(
     ``allow_conflict_flag`` is False the conflict flag is left untouched —
     callers that cannot prove the request carried the webhook secret must
     not arm a ``keep_remote`` vault read by forging a mtime (#1314).
+    ``user_id`` stamps the denormalized owner on new rows (#2594).
     """
     sync = db.query(SyncState).filter(SyncState.note_id == note_id).first()
     if not sync:
-        sync = SyncState(note_id=note_id)
+        sync = SyncState(note_id=note_id, user_id=user_id)
         db.add(sync)
 
     sync.remote_mtime = remote_mtime
@@ -186,7 +188,15 @@ def process_webhook_event(
     if note is None:
         raise RuntimeError(f"Note disappeared during webhook upsert for {path}")
 
-    sync = _update_sync_state(db, note.id, remote_mtime, allow_conflict_flag=allow_conflict_flag)
+    # The notes tenancy column (#2591) is part of this base — the SyncState
+    # owner is the note's real tenant.
+    sync = _update_sync_state(
+        db,
+        note.id,
+        remote_mtime,
+        allow_conflict_flag=allow_conflict_flag,
+        user_id=int(note.user_id or 1),
+    )
     db.commit()
 
     logger.info("[webhook] %s note %d for path %s", action, note.id, path)

@@ -214,32 +214,32 @@ class ContactsStatusOut(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-async def _read_token(db: Session) -> str:
-    """Resolve the stored/auto-refreshed Google token for read calls."""
+async def _read_token(db: Session, user_id: int) -> str:
+    """Resolve the caller's stored/auto-refreshed Google token for read calls."""
     return await oauth_flow.resolve_access_token(
         db,
-        get_stored=gts.get_valid_access_token,
+        get_stored=lambda d: gts.get_valid_access_token(d, user_id),
         not_connected_detail="Google no está conectado",
     )
 
 
-def _require_write_scope(db: Session) -> None:
+def _require_write_scope(db: Session, user_id: int) -> None:
     """403 when the stored Google grant is contacts-readonly — the client can
     then prompt a reconnect."""
     try:
-        gccs.require_write_scope(db)
+        gccs.require_write_scope(db, user_id)
     except gccs.ContactsReconsentRequired as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
 
 
-async def _write_token(db: Session) -> str:
+async def _write_token(db: Session, user_id: int) -> str:
     """Resolve the token for write calls — stored token only, plus a
     proactive scope check so readonly grants fail before hitting Google."""
     return await oauth_flow.resolve_access_token(
         db,
-        get_stored=gts.get_valid_access_token,
+        get_stored=lambda d: gts.get_valid_access_token(d, user_id),
         not_connected_detail="Google no está conectado",
-        check_capability=_require_write_scope,
+        check_capability=lambda d: _require_write_scope(d, user_id),
     )
 
 
@@ -295,9 +295,9 @@ async def contacts_status(
     user: dict = Depends(get_current_user),
 ) -> Any:
     """Connection state plus contacts read/write scope capability."""
-    can_read, can_write = await asyncio.to_thread(gccs.contacts_capabilities, db)
+    can_read, can_write = await asyncio.to_thread(gccs.contacts_capabilities, db, user)
     return {
-        "connected": await gts.has_valid_connection(db),
+        "connected": await gts.has_valid_connection(db, user),
         "contacts_read": can_read,
         "contacts_write": can_write,
     }
@@ -311,7 +311,7 @@ async def list_contact_groups(
     user: dict = Depends(get_current_user),
 ) -> Any:
     """List Google contact groups (``contactGroups/{id}`` resource names)."""
-    access_token = await _read_token(db)
+    access_token = await _read_token(db, user)
     try:
         return await gccs.list_contact_groups(access_token, page_size, page_token)
     except gccs.ContactsReconsentRequired as exc:
@@ -332,7 +332,7 @@ async def list_contacts(
     user: dict = Depends(get_current_user),
 ) -> Any:
     """List contacts, optionally filtered by search query or contact group."""
-    access_token = await _read_token(db)
+    access_token = await _read_token(db, user)
     search = (q or query or "").strip() or None
     try:
         return await gccs.list_contacts(
@@ -358,7 +358,7 @@ async def create_contact(
     user: dict = Depends(get_current_user),
 ) -> Any:
     """Create a Google contact (requires the ``contacts`` write scope)."""
-    access_token = await _write_token(db)
+    access_token = await _write_token(db, user)
     try:
         return await gccs.create_contact(access_token, _payload(body))
     except gccs.ContactsReconsentRequired as exc:
@@ -376,7 +376,7 @@ async def get_contact(
     user: dict = Depends(get_current_user),
 ) -> Any:
     """Contact detail. ``resource_name`` is ``people/{id}`` (URL-encoded path)."""
-    access_token = await _read_token(db)
+    access_token = await _read_token(db, user)
     try:
         return await gccs.get_contact(access_token, resource_name)
     except gccs.ContactsReconsentRequired as exc:
@@ -395,7 +395,7 @@ async def update_contact(
     user: dict = Depends(get_current_user),
 ) -> Any:
     """Update a contact — provided sections fully replace stored ones."""
-    access_token = await _write_token(db)
+    access_token = await _write_token(db, user)
     try:
         return await gccs.update_contact(access_token, resource_name, _payload(body), etag=body.etag)
     except gccs.ContactsReconsentRequired as exc:
@@ -413,7 +413,7 @@ async def delete_contact(
     user: dict = Depends(get_current_user),
 ) -> Any:
     """Delete a contact."""
-    access_token = await _write_token(db)
+    access_token = await _write_token(db, user)
     try:
         await gccs.delete_contact(access_token, resource_name)
     except gccs.ContactsReconsentRequired as exc:

@@ -411,17 +411,17 @@ class GooglePkceFlowParamsTest(OAuthFlowTestBase):
     def test_seal_open_roundtrip(self) -> None:
         from services import google_service as gs
 
-        sealed = gs.seal_flow_params("verifier-abc", "http://127.0.0.1:8000/integrations/google/callback")
+        sealed = gs.seal_flow_params("verifier-abc", "http://127.0.0.1:8000/integrations/google/callback", 7)
         self.assertNotIn("verifier-abc", sealed)  # ciphertext, not plaintext
         self.assertEqual(
             gs.open_flow_params(sealed),
-            ("verifier-abc", "http://127.0.0.1:8000/integrations/google/callback"),
+            ("verifier-abc", "http://127.0.0.1:8000/integrations/google/callback", 7),
         )
 
     def test_open_flow_params_rejects_garbage(self) -> None:
         from services import google_service as gs
 
-        self.assertEqual(gs.open_flow_params("not-a-fernet"), (None, None))
+        self.assertEqual(gs.open_flow_params("not-a-fernet"), (None, None, 1))
 
     def test_pkce_challenge_is_s256_of_verifier(self) -> None:
         import base64

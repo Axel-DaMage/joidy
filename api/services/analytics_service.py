@@ -63,7 +63,7 @@ def get_overview(db: Session, user_id: int, days: int = 180) -> dict:
         "mood_activity": _mood_activity(db, user_id, window_start, xp_map),
         "goals": _goals(db, user_id),
         "streaks": _streaks(db, stats, user_id),
-        "github": _github(db, today),
+        "github": _github(db, today, user_id),
         "summary": _summary(daily_activity, stats, days, prev),
     }
 
@@ -326,14 +326,20 @@ def _streaks(db: Session, stats: UserStats | None, user_id: int = 1) -> dict:
     }
 
 
-def _github(db: Session, today: date) -> dict:
+def _github(db: Session, today: date, user_id: int = 1) -> dict:
     """Last 12 ISO weeks of GitHub webhook activity, Monday-bucketed.
 
     ``available`` is true when any repo is ACTIVE or any event has been
-    received; when unavailable the weekly list is empty.
+    received; when unavailable the weekly list is empty. Scoped to the
+    requesting user (#2594).
     """
-    has_repo = db.query(GitHubRepo.id).filter(GitHubRepo.status == GitHubRepoStatus.ACTIVE).first() is not None
-    has_events = db.query(GitHubEvent.id).first() is not None
+    has_repo = (
+        db.query(GitHubRepo.id)
+        .filter(GitHubRepo.status == GitHubRepoStatus.ACTIVE, GitHubRepo.user_id == user_id)
+        .first()
+        is not None
+    )
+    has_events = db.query(GitHubEvent.id).filter(GitHubEvent.user_id == user_id).first() is not None
     if not (has_repo or has_events):
         return {"available": False, "weekly": []}
 
@@ -347,7 +353,7 @@ def _github(db: Session, today: date) -> dict:
             GitHubEvent.event_type.label("event_type"),
             func.count(GitHubEvent.id).label("c"),
         )
-        .filter(GitHubEvent.created_at >= window_start)
+        .filter(GitHubEvent.created_at >= window_start, GitHubEvent.user_id == user_id)
         .group_by(func.date(GitHubEvent.created_at), GitHubEvent.event_type)
         .all()
     )
@@ -378,9 +384,9 @@ def _github(db: Session, today: date) -> dict:
     return {"available": True, "weekly": weekly}
 
 
-def webhook_github_activity(db: Session) -> dict:
+def webhook_github_activity(db: Session, user_id: int = 1) -> dict:
     """Webhook-recorded GitHub activity (fallback when the API is unavailable)."""
-    return {**_github(db, datetime.now(UTC).date()), "source": "webhook"}
+    return {**_github(db, datetime.now(UTC).date(), user_id), "source": "webhook"}
 
 
 def _prev_window(db: Session, since: datetime, days: int, user_id: int = 1) -> dict:

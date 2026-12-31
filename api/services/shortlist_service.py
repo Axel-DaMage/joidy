@@ -37,8 +37,7 @@ from models.calendar_task import CalendarTask
 from models.goal import Goal, GoalContext, GoalState, GoalTemporality
 from models.google_calendar_event import GoogleCalendarEvent
 from models.planning import PlanningAssignment
-from repositories import ConfigRepository
-from services import google_token_service
+from services import google_token_service, kv_settings
 from services.timezone_utils import get_local_now, get_user_tz
 from sqlalchemy import MetaData, Table, inspect
 from sqlalchemy.exc import SQLAlchemyError
@@ -281,8 +280,10 @@ def _completion_rate(db: Session, user_id: int, today: date) -> tuple[float | No
     return completed / len(chosen), len(chosen), completed
 
 
-def _json_setting(db: Session, storage_key: str) -> Any:
-    raw = ConfigRepository(db).get(storage_key)
+def _json_setting(db: Session, user_id: int, storage_key: str) -> Any:
+    # ``storage_key`` constants keep the historical ``user_settings:<name>``
+    # shape; kv_settings resolves them per-user (#2594).
+    raw = kv_settings.get(db, user_id, kv_settings.legacy_key(storage_key))
     if raw is None:
         return None
     try:
@@ -291,7 +292,7 @@ def _json_setting(db: Session, storage_key: str) -> Any:
         return None
 
 
-def _manual_secondary_limit(db: Session) -> int | None:
+def _manual_secondary_limit(db: Session, user_id: int = 1) -> int | None:
     """Manual override from Settings, or None when unset/invalid.
 
     Stored via ``PUT /user-settings/ritual_secondary_limit``; accepts a bare
@@ -299,7 +300,7 @@ def _manual_secondary_limit(db: Session) -> int | None:
     anything outside [0, MANUAL_LIMIT_MAX] so a corrupt blob falls back to
     the computed limit rather than breaking the ritual.
     """
-    value = _json_setting(db, MANUAL_LIMIT_STORAGE_KEY)
+    value = _json_setting(db, user_id, MANUAL_LIMIT_STORAGE_KEY)
     if isinstance(value, dict):
         value = value.get("value", value.get("limit"))
     if isinstance(value, bool) or not isinstance(value, int | float):
@@ -308,9 +309,9 @@ def _manual_secondary_limit(db: Session) -> int | None:
     return n if 0 <= n <= MANUAL_LIMIT_MAX else None
 
 
-def _pomodoro_minutes(db: Session) -> int:
+def _pomodoro_minutes(db: Session, user_id: int = 1) -> int:
     """Work-block length from the pomodoro prefs blob, default 25."""
-    prefs = _json_setting(db, POMODORO_PREFS_STORAGE_KEY)
+    prefs = _json_setting(db, user_id, POMODORO_PREFS_STORAGE_KEY)
     if isinstance(prefs, dict):
         work = prefs.get("workMins")
         if isinstance(work, int | float) and not isinstance(work, bool) and 1 <= work <= 180:
@@ -401,10 +402,10 @@ def _capacity_limit(
     ``None`` limit when no calendar is connected — the capacity step does not
     apply and ``limit_source`` can never be ``capacity`` there.
     """
-    if not google_token_service.is_connected(db):
+    if not google_token_service.is_connected(db, user_id):
         return None, None, None
     free = _free_minutes_today(db, user_id, today, now_local)
-    pomodoro = _pomodoro_minutes(db)
+    pomodoro = _pomodoro_minutes(db, user_id)
     return free // pomodoro, free, pomodoro
 
 
@@ -526,7 +527,7 @@ def build_shortlist(
     capacity, free_minutes, pomodoro = _capacity_limit(db, user_id, today, now_local)
     limit, limit_source = resolve_secondary_limit(
         active_goal_count=active_count,
-        manual_override=_manual_secondary_limit(db),
+        manual_override=_manual_secondary_limit(db, user_id),
         completion_rate=completion_rate,
         capacity_limit=capacity,
     )

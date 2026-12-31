@@ -60,18 +60,18 @@ def _configured() -> bool:
     return bool(settings.strava_client_id and settings.strava_client_secret and settings.strava_redirect_uri)
 
 
-async def _strava_token(db: Session) -> str:
-    """Resolve the stored Strava access token with transparent refresh."""
+async def _strava_token(db: Session, user_id: int) -> str:
+    """Resolve the caller's stored Strava access token with transparent refresh."""
     return await oauth_flow.resolve_access_token(
         db,
-        get_stored=_stored_token,
+        get_stored=lambda d: _stored_token(d, user_id),
         not_connected_detail="Strava no está conectado o la sesión expiró — vuelve a conectar la integración",
     )
 
 
-async def _stored_token(db: Session) -> str | None:
+async def _stored_token(db: Session, user_id: int) -> str | None:
     """Stored Strava access token with transparent refresh."""
-    return await its.get_valid_access_token(db, PROVIDER, ss.refresh_tokens)
+    return await its.get_valid_access_token(db, PROVIDER, ss.refresh_tokens, user_id)
 
 
 def _map_strava_error(exc: httpx.HTTPStatusError) -> HTTPException:
@@ -96,11 +96,13 @@ def _map_strava_error(exc: httpx.HTTPStatusError) -> HTTPException:
 # ---------------------------------------------------------------------------
 
 
-@router.get("/auth", response_model=StravaAuthUrl, dependencies=[Depends(get_current_user)])
-def get_strava_auth_url() -> Any:
+@router.get("/auth", response_model=StravaAuthUrl)
+def get_strava_auth_url(user_id: int = Depends(get_current_user)) -> Any:
     """Return the Strava OAuth consent URL with a signed CSRF ``state`` (#1328)."""
     try:
-        state = oauth_state.generate_state("strava")
+        # The callback is an unauthenticated browser redirect, so the caller's
+        # tenancy travels inside the signed state (#2594).
+        state = oauth_state.generate_state("strava", extra=str(user_id))
         url = ss.get_auth_url(state=state)
     except RuntimeError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -120,6 +122,10 @@ async def strava_oauth_callback(
     persisted encrypted server-side; the response is a self-closing popup
     page, never the tokens themselves (#44).
     """
+    # Tenancy travels in the verified state segment (#2594); states minted
+    # before this field existed default to the bootstrap user.
+    extra = oauth_state.get_state_extra(state, "strava")
+    user_id = int(extra) if extra else 1
     return await oauth_flow.run_callback(
         provider="strava",
         provider_label="Strava",
@@ -128,11 +134,11 @@ async def strava_oauth_callback(
         state=state,
         db=db,
         exchange=ss.exchange_code,
-        persist=_persist_tokens,
+        persist=lambda d, t: _persist_tokens(d, t, user_id),
     )
 
 
-async def _persist_tokens(db: Session, tokens: dict[str, Any]) -> None:
+async def _persist_tokens(db: Session, tokens: dict[str, Any], user_id: int) -> None:
     """Persist the exchanged Strava tokens (encrypted) — the athlete id lands
     in ``account_id``; extracted from the callback for the shared OAuth flow
     (#1530)."""
@@ -148,6 +154,7 @@ async def _persist_tokens(db: Session, tokens: dict[str, Any]) -> None:
         expires_at=ss.expires_at_from(tokens),
         token_type=tokens.get("token_type", "Bearer"),
         account_id=str(athlete_id) if athlete_id is not None else None,
+        user_id=user_id,
     )
 
 
@@ -162,10 +169,10 @@ async def strava_status(
     user: dict = Depends(get_current_user),
 ) -> Any:
     """Connection status: configured flag, stored tokens, athlete summary."""
-    connected = await asyncio.to_thread(its.is_connected, db, PROVIDER)
+    connected = await asyncio.to_thread(its.is_connected, db, PROVIDER, user)
     athlete_summary: dict[str, Any] | None = None
     if connected:
-        token = await its.get_valid_access_token(db, PROVIDER, ss.refresh_tokens)
+        token = await its.get_valid_access_token(db, PROVIDER, ss.refresh_tokens, user)
         if token:
             try:
                 athlete = await ss.get_athlete(token)
@@ -187,13 +194,13 @@ async def strava_disconnect(
     user: dict = Depends(get_current_user),
 ) -> Any:
     """Disconnect Strava — deauthorizes at Strava (best-effort) and deletes tokens."""
-    row = await asyncio.to_thread(its.get_stored_token, db, PROVIDER)
+    row = await asyncio.to_thread(its.get_stored_token, db, PROVIDER, user)
     if row and row.access_token:
         try:
             await ss.deauthorize(row.access_token)
         except Exception:  # noqa: BLE001 — local disconnect must succeed even if Strava is down
             logger.warning("[strava] deauthorize failed; clearing local tokens anyway", exc_info=True)
-    await asyncio.to_thread(its.clear_tokens, db, PROVIDER)
+    await asyncio.to_thread(its.clear_tokens, db, PROVIDER, user)
     return {"status": "disconnected"}
 
 
@@ -216,7 +223,7 @@ async def get_strava_activities(
 
     Uses the stored token (auto-refreshed server-side).
     """
-    token = await _strava_token(db)
+    token = await _strava_token(db, user)
     try:
         activities = await ss.list_activities(token, per_page=per_page, page=page, before=before, after=after)
     except httpx.HTTPStatusError as exc:
@@ -233,7 +240,7 @@ async def get_strava_activity(
     user: dict = Depends(get_current_user),
 ) -> Any:
     """Get a single activity's full detail (map, laps/splits, elevation, …)."""
-    token = await _strava_token(db)
+    token = await _strava_token(db, user)
     try:
         return await ss.get_activity(token, activity_id)
     except httpx.HTTPStatusError as exc:
@@ -249,7 +256,7 @@ async def get_strava_activity_streams(
 ) -> Any:
     """Get time-series streams (time, latlng, altitude, heartrate, …) for the
     activity detail view — map route + elevation chart."""
-    token = await _strava_token(db)
+    token = await _strava_token(db, user)
     try:
         return await ss.get_activity_streams(token, activity_id, keys=keys)
     except httpx.HTTPStatusError as exc:
@@ -262,7 +269,7 @@ async def get_strava_athlete(
     user: dict = Depends(get_current_user),
 ) -> Any:
     """Get the authenticated Strava athlete profile."""
-    token = await _strava_token(db)
+    token = await _strava_token(db, user)
     try:
         return await ss.get_athlete(token)
     except httpx.HTTPStatusError as exc:
@@ -275,9 +282,9 @@ async def get_strava_stats(
     user: dict = Depends(get_current_user),
 ) -> Any:
     """Get athlete stats: recent totals, year-to-date and all-time."""
-    token = await _strava_token(db)
+    token = await _strava_token(db, user)
     try:
-        stored = await asyncio.to_thread(its.get_stored_token, db, PROVIDER)
+        stored = await asyncio.to_thread(its.get_stored_token, db, PROVIDER, user)
         return await ss.get_stats(token, athlete_id=stored.account_id if stored else None)
     except httpx.HTTPStatusError as exc:
         raise _map_strava_error(exc) from exc
@@ -291,7 +298,7 @@ async def get_strava_routes(
     user: dict = Depends(get_current_user),
 ) -> Any:
     """List the athlete's saved routes."""
-    token = await _strava_token(db)
+    token = await _strava_token(db, user)
     try:
         return await ss.list_routes(token, per_page=per_page, page=page)
     except httpx.HTTPStatusError as exc:
@@ -314,7 +321,7 @@ async def strava_sync(
     bonus per ISO week present in the window (``strava:week:<year>-W<ww>``).
     Replays/re-syncs can never double-award.
     """
-    token = await _strava_token(db)
+    token = await _strava_token(db, user)
     try:
         result = await ss.sync_recent_activities(db, token)
     except httpx.HTTPStatusError as exc:
@@ -395,13 +402,27 @@ async def strava_webhook_event(request: Request, db: Session = Depends(get_db)) 
     except (TypeError, ValueError):
         return {"status": "ignored", "reason": "invalid_object_id"}
 
-    stored = await asyncio.to_thread(its.get_stored_token, db, PROVIDER)
-    if stored is None or not stored.refresh_token_encrypted:
+    # The delivery's ``owner_id`` is the provider-side athlete id — map it
+    # to the owning user's grant so each tenant's events use their own token
+    # (#2594). When no row matches, a grant existing at all means the event
+    # belongs to a foreign athlete (owner_mismatch, #2143); otherwise the
+    # integration is simply not connected.
+    stored = await asyncio.to_thread(its.get_token_by_account, db, PROVIDER, event.get("owner_id") or "")
+    if stored is None:
+        from models.integration_token import IntegrationToken
+
+        any_grant = await asyncio.to_thread(
+            lambda: db.query(IntegrationToken.id).filter(IntegrationToken.provider == PROVIDER).first()
+        )
+        if any_grant is not None:
+            return {"status": "ignored", "reason": "owner_mismatch"}
+        return {"status": "ignored", "reason": "not_connected"}
+    if not stored.refresh_token_encrypted:
         return {"status": "ignored", "reason": "not_connected"}
     if not ss.webhook_owner_matches(stored.account_id, event.get("owner_id")):
         return {"status": "ignored", "reason": "owner_mismatch"}
 
-    token = await its.get_valid_access_token(db, PROVIDER, ss.refresh_tokens)
+    token = await its.get_valid_access_token(db, PROVIDER, ss.refresh_tokens, stored.user_id)
     if not token:
         return {"status": "ignored", "reason": "not_connected"}
 

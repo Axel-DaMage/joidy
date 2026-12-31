@@ -300,7 +300,9 @@ def test_init_repo_endpoint_success_personal(client, db_session, token_mode):
     assert body["commitSha"] == "deadbeef1234"
     assert body["pushed"] is True
     assert body["gitignoreCreated"] is True
-    mock_create.assert_awaited_once_with(name="my-vault", description="Vault notes", private=True, org=None)
+    mock_create.assert_awaited_once_with(
+        name="my-vault", description="Vault notes", private=True, org=None, token="tok"
+    )
     mock_init.assert_awaited_once()
     link = db_session.query(VaultGitLink).filter(VaultGitLink.vault_id == "default").first()
     assert link is not None
@@ -342,7 +344,7 @@ def test_init_repo_endpoint_org_and_auto_push_false(client, token_mode):
     assert body["pushed"] is False
     assert body["commitSha"] == "111222333"
     assert body["branch"] == "notes"
-    mock_create.assert_awaited_once_with(name="org-vault", description=None, private=False, org="acme-org")
+    mock_create.assert_awaited_once_with(name="org-vault", description=None, private=False, org="acme-org", token="tok")
     assert mock_init.call_args.kwargs["auto_push"] is False
     assert mock_init.call_args.kwargs["commit_message"] == "First snapshot"
 

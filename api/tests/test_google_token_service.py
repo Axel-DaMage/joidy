@@ -357,7 +357,7 @@ class RefreshRaceTest(GoogleTokenTestBase):
 
     def setUp(self) -> None:
         super().setUp()
-        gts_module._grant_revoked = False
+        gts_module._grant_revoked.clear()
         # #2672: StaticPool's single shared DBAPI connection corrupts session
         # state under ``asyncio.to_thread`` concurrency — the winner's commit
         # lands inside the loser's in-flight transaction and the loser's
@@ -381,7 +381,7 @@ class RefreshRaceTest(GoogleTokenTestBase):
         self.Session = sessionmaker(bind=self.engine)
 
     def tearDown(self) -> None:
-        gts_module._grant_revoked = False
+        gts_module._grant_revoked.clear()
         super().tearDown()
 
     def test_concurrent_refresh_serializes_and_refreshes_once(self) -> None:
@@ -447,10 +447,10 @@ class InvalidGrantLatchTest(GoogleTokenTestBase):
 
     def setUp(self) -> None:
         super().setUp()
-        gts_module._grant_revoked = False
+        gts_module._grant_revoked.clear()
 
     def tearDown(self) -> None:
-        gts_module._grant_revoked = False
+        gts_module._grant_revoked.clear()
         super().tearDown()
 
     @staticmethod
