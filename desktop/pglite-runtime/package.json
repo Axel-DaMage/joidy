@@ -1,9 +1,9 @@
 {
-  "name": "joidy-pglite-spike",
+  "name": "joidy-pglite-runtime",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Compatibility spike for a local PGlite + pgvector runtime",
+  "description": "Local PGlite + pgvector database runtime for the desktop bundle",
   "scripts": {
     "start": "node src/server.mjs",
     "test": "node --test"

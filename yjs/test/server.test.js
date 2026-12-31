@@ -698,3 +698,20 @@ test('share-event with malformed JSON body returns 400', async () => {
     await server.close();
   }
 });
+
+test('GET /metrics returns Prometheus text-format gauges (#2327)', async () => {
+  const server = baseServer();
+  await new Promise((resolve) => server.httpServer.listen(0, '127.0.0.1', resolve));
+  const { port } = server.httpServer.address();
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/metrics`);
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-type'), /^text\/plain/);
+    const body = await res.text();
+    assert.match(body, /yjs_rooms 0\n/);
+    assert.match(body, /yjs_connections 0\n/);
+    assert.match(body, /yjs_uptime_seconds \d+\n/);
+  } finally {
+    await server.close();
+  }
+});

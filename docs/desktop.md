@@ -58,7 +58,7 @@ privada. No copies solo `database/` si quieres conservar adjuntos y archivos
 administrados.
 
 La importación directa de una base de datos existente de PostgreSQL 16 no está
-incluida todavía. El spike de PGlite informa PostgreSQL 19 y no demuestra una
+incluida todavía. El runtime PGlite informa PostgreSQL 19 y no demuestra una
 migración de datos PG16; mantén la instalación Docker existente y su backup
 hasta que la ruta de migración se publique y valide.
 

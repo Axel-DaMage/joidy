@@ -113,6 +113,11 @@ impl DesktopRuntime {
         let worker_port = free_port()?;
         let frontend_port = free_port()?;
         let pglite_control_token = random_token();
+        // PGlite runs initdb --auth=trust and accepts any credentials, so
+        // server.mjs gates the published loopback port behind this random
+        // per-boot password instead of a fixed postgres:postgres pair
+        // (#2316). It lives only in this process env — never persisted.
+        let pglite_password = random_token();
 
         let mut runtime = Self {
             pglite: None,
@@ -133,6 +138,7 @@ impl DesktopRuntime {
             .env("JOIDY_PGLITE_PORT", pglite_port.to_string())
             .env("JOIDY_PGLITE_CONTROL_PORT", pglite_control_port.to_string())
             .env("JOIDY_PGLITE_CONTROL_TOKEN", &pglite_control_token)
+            .env("JOIDY_PGLITE_PASSWORD", &pglite_password)
             .stdout(Stdio::from(pglite_log.try_clone().map_err(io_error)?))
             .stderr(Stdio::from(pglite_log))
             .spawn()
@@ -158,7 +164,7 @@ impl DesktopRuntime {
             ("JOIDY_ENV_FILE", env_file.display().to_string()),
             (
                 "DATABASE_URL",
-                format!("postgresql+psycopg2://postgres:postgres@127.0.0.1:{pglite_port}/postgres"),
+                format!("postgresql+psycopg2://postgres:{pglite_password}@127.0.0.1:{pglite_port}/postgres"),
             ),
             ("INTERNAL_SECRET", internal_secret.clone()),
             ("INTERNAL_API_TOKEN", internal_api_token.clone()),
