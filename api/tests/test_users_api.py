@@ -36,6 +36,7 @@ from services.auth_service import (
 )
 from services.env_file import get_persisted
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 
 @pytest.fixture(autouse=True)
@@ -209,8 +210,9 @@ def test_second_admin_can_be_deleted(client: TestClient, db_session, admin):
 # ── Session revocation on deactivate/delete (#2587 review) ───────────────────
 
 
-def _refresh_rows(db_session, user_id: int) -> list[RefreshToken]:
-    return db_session.execute(select(RefreshToken).where(RefreshToken.user_id == user_id)).scalars().all()
+def _refresh_rows(db_session: Session, user_id: int) -> list[RefreshToken]:
+    stmt = select(RefreshToken).where(RefreshToken.user_id == user_id)
+    return list(db_session.execute(stmt).scalars().all())
 
 
 def test_deactivation_revokes_refresh_tokens(client: TestClient, db_session, admin):
