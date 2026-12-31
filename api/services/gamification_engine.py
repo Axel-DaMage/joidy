@@ -924,7 +924,7 @@ def award_ritual_event(
     event_type: str,
     ritual_day: date | str,
     metadata: dict | None = None,
-    user_id: int = 1,
+    user_id: int | None = None,
 ) -> GamificationResult:
     """Award a daily-ritual XP event — at most once per ritual day (#1816).
 
@@ -938,7 +938,9 @@ def award_ritual_event(
     the same ritual day collapse into a single award and return a zero-award
     result. ``user_id`` embeds the tenant in the dedup key (#2592) and scopes
     the ledger row itself (#2593) — the dedup is per (user, ritual day), not
-    global.
+    global. Callers without user context (``user_id=None``) keep the legacy
+    global key — dedup-compatible with rows written before user scoping —
+    and the row falls back to the bootstrap admin (1).
     """
     if event_type not in RITUAL_EVENT_TYPES:
         raise ValueError(f"Not a ritual XP event: {event_type!r}")
@@ -948,5 +950,5 @@ def award_ritual_event(
         event_type,
         {**(metadata or {}), "ritual_day": day},
         dedup_key=ritual_dedup_key(event_type, day, user_id),
-        user_id=user_id,
+        user_id=user_id if user_id is not None else 1,
     )
