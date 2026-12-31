@@ -26,6 +26,7 @@ vi.mock('$lib/stores/chat', async () => {
     isStreaming: writable(false),
     suggestions: writable<string[]>([]),
     chatError: writable<string | null>(null),
+    agentMode: writable(true),
     clearChat: clearChatMock,
     loadHistory: loadHistoryMock,
     sendMessage: sendMessageMock,

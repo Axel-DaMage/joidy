@@ -567,10 +567,23 @@ def providers(request: Request) -> dict[str, Any]:
     }
 
 
+_AGENT_TOOLS_ADDENDUM = """
+You can call tools to read the user's data and propose actions. Write tools
+(create_*, update_*, *_send, *_delete, checkin/freeze, issue/calendar/contact
+mutations) NEVER execute immediately — they dry-run into a pending action and
+the API answers {"status": "pending_confirmation"}. When that happens, tell
+the user briefly what you prepared and that they must approve it; do not
+claim it was done. A tool result {"status": "error"} means it failed —
+explain the failure (e.g. missing OAuth scope → ask to reconnect the
+integration) instead of retrying forever.
+"""
+
+
 def _build_chat_system_prompt(
     ctx: ChatContext | None,
     retrieved_notes: list[dict] | None = None,
     memories: list[dict] | None = None,
+    for_agent: bool = False,
 ) -> str:
     """Build a system prompt that includes the user's personal context,
     recalled long-term memories (#2551) and, when RAG retrieval found
@@ -587,6 +600,10 @@ def _build_chat_system_prompt(
             "the user just said, the newest statement wins:\n"
             f"<long_term_memory>\n{memories_context_block(memories)}\n</long_term_memory>"
         )
+    if for_agent:
+        # #2552: the agent loop exposes write tools whose execution is
+        # confirmation-gated — the model must not claim unconfirmed writes.
+        prompt += _AGENT_TOOLS_ADDENDUM
     if retrieved_notes:
         notes_block = "\n\n---\n\n".join(f"Nota: {n['title']}\nContenido: {n['snippet']}" for n in retrieved_notes)
         prompt += (
@@ -1364,12 +1381,13 @@ async def agent(req: AgentRequest) -> dict[str, Any]:
             run_agent_loop,
             client,
             transcript,
-            system_prompt=_build_chat_system_prompt(req.context, memories=agent_memories),
+            system_prompt=_build_chat_system_prompt(req.context, memories=agent_memories, for_agent=True),
             max_iterations=iteration_cap,
             # Bind the caller's user_id so every api tool callback stays
-            # owner-scoped (#2591). Resolved through the module so tests can
-            # monkeypatch tool_registry.execute_tool (same seam agent_loop's
-            # default executor uses).
+            # owner-scoped (#2591) and staged actions execute owner-scoped
+            # (#2552). Resolved through the module so tests can monkeypatch
+            # tool_registry.execute_tool (same seam agent_loop's default
+            # executor uses).
             executor=lambda name, args: tool_registry.execute_tool(name, args, user_id=req.user_id),
         )
         status = "success" if result.terminated_by == "completed" else "degraded"
