@@ -117,7 +117,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | Method | Path | Auth | Summary | Query | Body | Response |
 |--------|------|------|---------|-------|------|----------|
 | GET | `/internal/agent-tools` | No | Advertise the registered tool specs (name → JSON schema). | — | — | — |
-| POST | `/internal/agent-tools/{tool_name}` | No | Validate arguments and run a registered tool — read tools execute, write tools dry-run into a pending confirmation (#2549, #2552). | — | `ToolExecuteIn` | — |
+| POST | `/internal/agent-tools/{tool_name}` | No | Validate arguments and run a registered read-only tool (#2549). | — | `ToolExecuteIn` | — |
 
 ### ai
 

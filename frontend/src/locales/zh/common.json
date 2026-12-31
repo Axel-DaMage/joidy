@@ -1913,7 +1913,22 @@
     "emptyHint": "询问你的笔记、目标和进度。Joidy 会用你的个人上下文来回答。",
     "contactError": "抱歉，联系助手时出错了。",
     "responseError": "无法获取助手的回复。",
-    "responseReady": "助手回复已就绪"
+    "responseReady": "助手回复已就绪",
+    "agentMode": "代理模式（助手可以使用工具并提出操作）",
+    "agent": {
+      "approve": "批准",
+      "approveAll": "批准所有操作",
+      "reject": "拒绝",
+      "actionDone": "操作已执行。",
+      "actionFailed": "无法执行该操作。",
+      "status": {
+        "pending": "待批准",
+        "executed": "已执行",
+        "rejected": "已拒绝",
+        "failed": "失败",
+        "expired": "已过期"
+      }
+    }
   },
   "conflict": {
     "title": "同步冲突",

@@ -1913,7 +1913,22 @@
     "emptyHint": "Pytaj o swoje notatki, cele i postępy. Joidy odpowiada, korzystając z Twojego osobistego kontekstu.",
     "contactError": "Przepraszam, coś poszło nie tak podczas kontaktu z asystentem.",
     "responseError": "Nie udało się uzyskać odpowiedzi asystenta.",
-    "responseReady": "Odpowiedź asystenta gotowa"
+    "responseReady": "Odpowiedź asystenta gotowa",
+    "agentMode": "Tryb agenta (asystent może używać narzędzi i proponować działania)",
+    "agent": {
+      "approve": "Zatwierdź",
+      "approveAll": "Zatwierdź wszystkie działania",
+      "reject": "Odrzuć",
+      "actionDone": "Działanie wykonane.",
+      "actionFailed": "Nie udało się wykonać działania.",
+      "status": {
+        "pending": "Oczekuje na zatwierdzenie",
+        "executed": "Wykonane",
+        "rejected": "Odrzucone",
+        "failed": "Nieudane",
+        "expired": "Wygasłe"
+      }
+    }
   },
   "conflict": {
     "title": "Konflikt synchronizacji",

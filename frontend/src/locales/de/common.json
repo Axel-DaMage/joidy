@@ -1913,7 +1913,22 @@
     "emptyHint": "Frag zu deinen Notizen, Zielen und deinem Fortschritt. Joidy nutzt deinen persönlichen Kontext für Antworten.",
     "contactError": "Entschuldigung, beim Kontaktieren des Assistenten ist etwas schiefgelaufen.",
     "responseError": "Es konnte keine Antwort vom Assistenten abgerufen werden.",
-    "responseReady": "Antwort des Assistenten bereit"
+    "responseReady": "Antwort des Assistenten bereit",
+    "agentMode": "Agentenmodus (der Assistent kann Werkzeuge nutzen und Aktionen vorschlagen)",
+    "agent": {
+      "approve": "Genehmigen",
+      "approveAll": "Alle Aktionen genehmigen",
+      "reject": "Ablehnen",
+      "actionDone": "Aktion ausgeführt.",
+      "actionFailed": "Die Aktion konnte nicht ausgeführt werden.",
+      "status": {
+        "pending": "Genehmigung ausstehend",
+        "executed": "Ausgeführt",
+        "rejected": "Abgelehnt",
+        "failed": "Fehlgeschlagen",
+        "expired": "Abgelaufen"
+      }
+    }
   },
   "conflict": {
     "title": "Sync-Konflikt",
