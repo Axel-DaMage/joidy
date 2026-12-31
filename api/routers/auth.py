@@ -92,9 +92,15 @@ def login(body: LoginRequest, db: Session = Depends(get_db)) -> Any:
     username = user.username if user is not None else body.username
     role = user.role.value if user is not None else "admin"
 
+    refresh_token = issue_refresh_token(db, user_id=user_id, username=username, role=role)
+    # Stamp the new session's family on the access token too, so
+    # GET /auth/sessions can flag the caller's own family (#2588).
+    refresh_payload = verify_token(refresh_token, expected_type=TOKEN_TYPE_REFRESH) or {}
     return TokenResponse(
-        access_token=create_access_token(user_id=user_id, username=username, role=role),
-        refresh_token=issue_refresh_token(db, user_id=user_id, username=username, role=role),
+        access_token=create_access_token(
+            user_id=user_id, username=username, role=role, family_id=refresh_payload.get("fam")
+        ),
+        refresh_token=refresh_token,
     )
 
 
@@ -152,7 +158,7 @@ def refresh(body: RefreshRequest, db: Session = Depends(get_db)) -> Any:
     role = user.role.value if user is not None else payload.get("role", "admin")
 
     return TokenResponse(
-        access_token=create_access_token(user_id=user_id, username=username, role=role),
+        access_token=create_access_token(user_id=user_id, username=username, role=role, family_id=payload.get("fam")),
         refresh_token=new_refresh_token,
     )
 

@@ -73,7 +73,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 <!-- BEGIN GENERATED ENDPOINTS (api/scripts/gen_api_reference.py) -->
 <!-- Do not edit by hand: run `make api-docs` to regenerate. -->
 
-314 operations in 41 groups (grouped by OpenAPI tag; integrations by provider).
+317 operations in 41 groups (grouped by OpenAPI tag; integrations by provider).
 
 ### core
 
@@ -139,6 +139,8 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | POST | `/auth/refresh` | No | Exchange a valid refresh token for a new token pair (#1285, #1457). | — | `RefreshRequest` | `TokenResponse` |
 | POST | `/auth/logout` | No | Invalidate the active refresh-token family (#1457). | — | `LogoutRequest` | — |
 | GET | `/auth/status` | No | Check if authentication is configured. | — | — | — |
+| GET | `/auth/sessions` | JWT | List the caller's active sessions (live refresh-token families, #2588). | — | — | `SessionListResponse` |
+| DELETE | `/auth/sessions/{family_id}` | JWT | Revoke one of the caller's sessions by family id (#2588). | — | — | — |
 
 ### calendar
 
@@ -557,6 +559,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 
 | Method | Path | Auth | Summary | Query | Body | Response |
 |--------|------|------|---------|-------|------|----------|
+| DELETE | `/users/{user_id}/sessions` | JWT | Revoke every session of `user_id` (admin only, #2588). | — | — | — |
 | GET | `/users/me` | JWT | Return the authenticated account's own profile. | — | — | `UserOut` |
 | PATCH | `/users/me` | JWT | Update the own profile (username — the first-entry rename included). | — | `ProfileUpdateRequest` | `UserOut` |
 | POST | `/users/me/password` | JWT | Set or rotate the own password; clears `must_set_password`. | — | `PasswordChangeRequest` | `UserOut` |
