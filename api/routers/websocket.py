@@ -394,18 +394,27 @@ async def notify_vault_synced(note_id: int, title: str, source_path: str | None 
     )
 
 
-async def notify_vault_sync_started() -> None:
-    """Broadcast that a vault sync cycle has started (#73)."""
-    await manager.broadcast({"type": "vault_sync_started"})
+async def notify_vault_sync_started(user_id: int = 1) -> None:
+    """Broadcast that a vault sync cycle has started (#73).
+
+    Scoped to the vault owner's connections like every other notes-domain
+    event — sync activity must not leak across tenants (#2591).
+    """
+    await manager.broadcast({"type": "vault_sync_started"}, user_id=user_id)
 
 
-async def notify_vault_sync_complete(total_synced: int = 0) -> None:
-    """Broadcast that a vault sync cycle has completed (#73)."""
+async def notify_vault_sync_complete(total_synced: int = 0, user_id: int = 1) -> None:
+    """Broadcast that a vault sync cycle has completed (#73).
+
+    ``total_synced`` is a per-owner count — fanning it out unscoped would
+    leak the owner's sync activity to other tenants (#2591).
+    """
     await manager.broadcast(
         {
             "type": "vault_sync_complete",
             "total_synced": total_synced,
-        }
+        },
+        user_id=user_id,
     )
 
 
@@ -434,14 +443,14 @@ def broadcast_vault_synced(note_id: int, title: str, source_path: str | None = N
     _schedule_broadcast(notify_vault_synced(note_id, title, source_path, user_id))
 
 
-def broadcast_vault_sync_started() -> None:
+def broadcast_vault_sync_started(user_id: int = 1) -> None:
     """Synchronous trigger to broadcast vault sync start (#73)."""
-    _schedule_broadcast(notify_vault_sync_started())
+    _schedule_broadcast(notify_vault_sync_started(user_id))
 
 
-def broadcast_vault_sync_complete(total_synced: int = 0) -> None:
+def broadcast_vault_sync_complete(total_synced: int = 0, user_id: int = 1) -> None:
     """Synchronous trigger to broadcast vault sync completion (#73)."""
-    _schedule_broadcast(notify_vault_sync_complete(total_synced))
+    _schedule_broadcast(notify_vault_sync_complete(total_synced, user_id))
 
 
 async def notify_vault_git_status(payload: dict) -> None:

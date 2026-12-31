@@ -28,8 +28,8 @@ class AchievementCriteriaNotMetError(ValueError):
     """Raised when a catalog achievement's server-side precondition fails."""
 
 
-def _note_count_at_least(db: Session, threshold: int) -> bool:
-    return db.query(Note).count() >= threshold
+def _note_count_at_least(db: Session, threshold: int, user_id: int) -> bool:
+    return db.query(Note).filter(Note.user_id == user_id).count() >= threshold
 
 
 def _streak_at_least(db: Session, days: int) -> bool:
@@ -47,20 +47,26 @@ def _plant_stage_at_least(db: Session, stage: int) -> bool:
 # Server-side catalog mirroring the frontend's ACHIEVEMENTS_CONFIG
 # (frontend/src/lib/stores/achievements.ts). Each verifier checks the real
 # precondition; unlocking a catalog key without meeting it is rejected.
-ACHIEVEMENT_CATALOG: dict[str, Callable[[Session], bool]] = {
-    "first_note": lambda db: _note_count_at_least(db, 1),
-    "ten_notes": lambda db: _note_count_at_least(db, 10),
-    "fifty_notes": lambda db: _note_count_at_least(db, 50),
-    "first_goal": lambda db: db.query(Goal).count() >= 1,
-    "goal_completed": lambda db: (
+#
+# Per-tenant scoping (#2591): verifiers take the unlocking ``user_id`` so a
+# user can never satisfy a precondition with another tenant's rows. Note and
+# Tag are owner-scoped tables; Goal, UserStats and Skill have no ``user_id``
+# column — they are single-owner singletons by design, so those verifiers
+# stay global and ignore the parameter.
+ACHIEVEMENT_CATALOG: dict[str, Callable[[Session, int], bool]] = {
+    "first_note": lambda db, user_id: _note_count_at_least(db, 1, user_id),
+    "ten_notes": lambda db, user_id: _note_count_at_least(db, 10, user_id),
+    "fifty_notes": lambda db, user_id: _note_count_at_least(db, 50, user_id),
+    "first_goal": lambda db, _user_id: db.query(Goal).count() >= 1,
+    "goal_completed": lambda db, _user_id: (
         db.query(Goal).filter(Goal.is_completed.is_(True) | (Goal.state == GoalState.COMPLETED)).first() is not None
     ),
-    "week_streak": lambda db: _streak_at_least(db, 7),
-    "month_streak": lambda db: _streak_at_least(db, 30),
-    "first_tag": lambda db: db.query(Tag).count() >= 1,
-    "ten_skills": lambda db: db.query(Skill).filter(Skill.first_unlocked_at.isnot(None)).count() >= 10,
-    "plant_sprout": lambda db: _plant_stage_at_least(db, 1),
-    "plant_tree": lambda db: _plant_stage_at_least(db, 6),
+    "week_streak": lambda db, _user_id: _streak_at_least(db, 7),
+    "month_streak": lambda db, _user_id: _streak_at_least(db, 30),
+    "first_tag": lambda db, user_id: db.query(Tag).filter(Tag.user_id == user_id).count() >= 1,
+    "ten_skills": lambda db, _user_id: db.query(Skill).filter(Skill.first_unlocked_at.isnot(None)).count() >= 10,
+    "plant_sprout": lambda db, _user_id: _plant_stage_at_least(db, 1),
+    "plant_tree": lambda db, _user_id: _plant_stage_at_least(db, 6),
 }
 
 
@@ -93,7 +99,7 @@ def unlock_achievement(
     verifier = ACHIEVEMENT_CATALOG.get(achievement_key)
     if verifier is None:
         raise UnknownAchievementKeyError(achievement_key)
-    if not verifier(db):
+    if not verifier(db, user_id):
         raise AchievementCriteriaNotMetError(achievement_key)
 
     record = Achievement(

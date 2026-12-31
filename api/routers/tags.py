@@ -99,6 +99,14 @@ def set_parent(
     if parent_id == tag_id:
         raise HTTPException(status_code=400, detail="A tag cannot be its own parent")
 
+    # The parent must belong to the caller too — without this scoped check a
+    # foreign tag id would sail through the owned-only cycle-walk below and
+    # persist a cross-tenant parent edge (#2591).
+    if parent_id is not None:
+        parent = db.query(Tag).filter(Tag.id == parent_id, Tag.user_id == user_id).first()
+        if not parent:
+            raise HTTPException(status_code=404, detail="Parent tag not found")
+
     # Detect cycles: walk up the parent chain from parent_id
     if parent_id is not None:
         visited = {tag_id}

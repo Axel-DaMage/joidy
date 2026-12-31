@@ -134,6 +134,35 @@ class TestTagIsolation:
             assert "u2-tag" in tag_names
             assert "u1-tag" not in tag_names
 
+    def test_set_parent_rejects_foreign_parent(self, client: TestClient, db_session: Session):
+        """Cross-tenant parent edges must be rejected (#2591): the owned-only
+        cycle-walk alone never refuses a foreign ``parent_id``, so the parent
+        lookup itself is scoped to the caller and 404s."""
+        parent = client.post("/tags/", json={"name": "u1-parent"}).json()
+        with as_user(db_session, 2) as other:
+            child = other.post("/tags/", json={"name": "u2-child"}).json()
+
+            res = other.put(f"/tags/{child['id']}/parent?parent_id={parent['id']}")
+            assert res.status_code == 404
+
+            # No cross-tenant edge was persisted.
+            listed = [t for t in other.get("/tags/").json() if t["id"] == child["id"]]
+            assert listed[0]["parent_id"] is None
+
+    def test_set_parent_accepts_own_parent(self, client: TestClient, db_session: Session):
+        with as_user(db_session, 2) as other:
+            parent = other.post("/tags/", json={"name": "u2-parent"}).json()
+            child = other.post("/tags/", json={"name": "u2-child-2"}).json()
+            res = other.put(f"/tags/{child['id']}/parent?parent_id={parent['id']}")
+            assert res.status_code == 200
+            assert res.json()["parent_id"] == parent["id"]
+
+    def test_create_tag_rejects_foreign_parent(self, client: TestClient, db_session: Session):
+        parent = client.post("/tags/", json={"name": "u1-parent-2"}).json()
+        with as_user(db_session, 2) as other:
+            res = other.post("/tags/", json={"name": "u2-orphan", "parent_id": parent["id"]})
+            assert res.status_code == 400
+
 
 class TestLinkIsolation:
     def test_wikilinks_resolve_within_owner_only(self, client: TestClient, db_session: Session):
@@ -162,6 +191,21 @@ class TestLinkIsolation:
         with as_user(db_session, 2) as other:
             # User 2 cannot even address user 1's note for backlinks.
             assert other.get(f"/notes/{target['id']}/backlinks").status_code == 404
+
+
+class TestAchievementIsolation:
+    def test_foreign_rows_dont_satisfy_unlock(self, client: TestClient, db_session: Session):
+        """Catalog verifiers count the caller's own notes/tags only (#2591):
+        user 2 cannot ride user 1's data to an achievement."""
+        _create_note(client, "u1 ach note", "x", tags=["u1-ach-tag"])
+
+        with as_user(db_session, 2) as other:
+            assert other.post("/achievements/unlock", json={"achievement_key": "first_note"}).status_code == 403
+            assert other.post("/achievements/unlock", json={"achievement_key": "first_tag"}).status_code == 403
+
+        # The owner still unlocks on their own rows.
+        assert client.post("/achievements/unlock", json={"achievement_key": "first_note"}).status_code == 200
+        assert client.post("/achievements/unlock", json={"achievement_key": "first_tag"}).status_code == 200
 
 
 class TestModelDefaults:
