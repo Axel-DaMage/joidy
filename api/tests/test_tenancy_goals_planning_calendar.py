@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 from main import app
 from models.calendar_task import CalendarTask
 from models.goal import Goal, GoalState, GoalTemporality
+from models.note import Note, Tag
 from models.planning import PlanningAssignment
 from services.auth_service import get_current_user, get_current_user_or_internal
 from sqlalchemy.orm import Session
@@ -56,6 +57,20 @@ def _seed_goal(db_session: Session, *, user_id: int, state: GoalState = GoalStat
     db_session.add(goal)
     db_session.flush()
     return goal
+
+
+def _seed_note(db_session: Session, **kw) -> Note:
+    note = Note(title=kw.pop("title", "n"), content="body", source="joidy", **kw)
+    db_session.add(note)
+    db_session.flush()
+    return note
+
+
+def _seed_tag(db_session: Session, name: str = "tenant-tag") -> Tag:
+    tag = Tag(name=name)
+    db_session.add(tag)
+    db_session.flush()
+    return tag
 
 
 # ─── Model defaults / migration backfill ──────────────────────────────────────
@@ -154,6 +169,84 @@ def test_review_decision_rejects_foreign_goal(client: TestClient, db_session: Se
     with client_as(db_session, 2) as other:
         resp = other.post("/goals/review/decision", json={"goal_id": mine.id})
         assert resp.status_code == 404
+
+
+# ─── Goal ↔ note/tag link tenancy ───────────────────────────────────────────
+# ``notes``/``tags`` gain a real ``user_id`` column in the parallel #2591
+# slice; until then every row counts as bootstrap-owned (user_id=1) — the
+# same backfill the tenancy migrations apply and the same getattr fallback
+# ``sync_goals_from_note`` uses. So on this base: user 1 links freely, any
+# other tenant gets the same 404 as a non-existent id — no cross-tenant
+# link, no existence oracle (#2654 tracked the unscoped validators).
+
+
+def test_goal_create_link_requires_own_note_and_tag(client: TestClient, db_session: Session):
+    note = _seed_note(db_session)
+    tag = _seed_tag(db_session)
+
+    # The owner can link their own note/tag.
+    resp = client.post("/goals/", json={"title": "linked", "note_id": note.id, "tag_id": tag.id})
+    assert resp.status_code == 201, resp.text
+    data = resp.json()
+    assert data["note_id"] == note.id
+    assert data["tag_id"] == tag.id
+
+    # Another tenant cannot link them — same 404 as a non-existent id.
+    with client_as(db_session, 2) as other:
+        resp = other.post("/goals/", json={"title": "leech", "note_id": note.id})
+        assert resp.status_code == 404, resp.text
+        resp = other.post("/goals/", json={"title": "leech", "tag_id": tag.id})
+        assert resp.status_code == 404, resp.text
+
+
+def test_goal_update_link_requires_own_note_and_tag(client: TestClient, db_session: Session):
+    note = _seed_note(db_session)
+    tag = _seed_tag(db_session)
+    theirs = _seed_goal(db_session, user_id=2, title="u2-update")
+
+    with client_as(db_session, 2) as other:
+        assert other.put(f"/goals/{theirs.id}", json={"note_id": note.id}).status_code == 404
+        assert other.put(f"/goals/{theirs.id}", json={"tag_id": tag.id}).status_code == 404
+
+    db_session.refresh(theirs)
+    assert theirs.note_id is None and theirs.tag_id is None
+
+    # Sanity: the owner can still re-link their own note on update.
+    mine = _seed_goal(db_session, user_id=1, title="u1-update")
+    resp = client.put(f"/goals/{mine.id}", json={"note_id": note.id, "tag_id": tag.id})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["note_id"] == note.id and resp.json()["tag_id"] == tag.id
+
+
+def test_goal_content_save_link_requires_own_note_and_tag(client: TestClient, db_session: Session):
+    note = _seed_note(db_session)
+    tag = _seed_tag(db_session)
+    theirs = _seed_goal(db_session, user_id=2, title="u2-content")
+
+    # The content re-parse path applies the same owner-scoped validation.
+    with client_as(db_session, 2) as other:
+        resp = other.post(
+            f"/goals/{theirs.id}/content",
+            json={"title": "u2-content", "content": "body", "note_id": note.id},
+        )
+        assert resp.status_code == 404, resp.text
+        resp = other.post(
+            f"/goals/{theirs.id}/content",
+            json={"title": "u2-content", "content": "body", "tag_id": tag.id},
+        )
+        assert resp.status_code == 404, resp.text
+
+    db_session.refresh(theirs)
+    assert theirs.note_id is None and theirs.tag_id is None
+
+    # The owner can link their own note/tag through the same path.
+    mine = _seed_goal(db_session, user_id=1, title="u1-content")
+    resp = client.post(
+        f"/goals/{mine.id}/content",
+        json={"title": "u1-content", "content": "body", "note_id": note.id, "tag_id": tag.id},
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["note_id"] == note.id and resp.json()["tag_id"] == tag.id
 
 
 # ─── Calendar tasks ───────────────────────────────────────────────────────────

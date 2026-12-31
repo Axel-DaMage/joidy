@@ -84,20 +84,34 @@ def _reject_terminal_state(v: GoalState) -> GoalState:
     return v
 
 
-def _validate_note_exists(db: Session, note_id: int) -> None:
+def _validate_note_exists(db: Session, note_id: int, user_id: int) -> None:
     """Reject linking a goal to a note that does not exist — the save path
     would otherwise overwrite an arbitrary/absent note body or blow up with
-    a FK IntegrityError (500) (#1319)."""
-    if db.query(Note).filter(Note.id == note_id).first() is None:
+    a FK IntegrityError (500) (#1319).
+
+    Owner-scoped (#2592): the note must belong to the caller — an unscoped
+    check let a goal link another tenant's note (and the linked-note save
+    path overwrite it) and doubled as an existence oracle. ``user_id`` lands
+    on notes in the parallel #2591 slice, so until the column exists every
+    row is treated as bootstrap-owned (``user_id = 1``, the same backfill
+    the tenancy migrations apply) — the getattr fallback in
+    ``goal_service.sync_goals_from_note`` documents this convention.
+    """
+    note = db.get(Note, note_id)
+    owner_id = getattr(note, "user_id", 1) if note is not None else None
+    if owner_id != user_id:
         raise HTTPException(status_code=404, detail="Note not found")
 
 
-def _validate_tag_exists(db: Session, tag_id: int) -> None:
-    """Same existence guarantee as ``_validate_note_exists`` for the
-    ``tag_id`` FK — avoids raw IntegrityError 500s on bogus ids (#1319)."""
+def _validate_tag_exists(db: Session, tag_id: int, user_id: int) -> None:
+    """Same existence+ownership guarantee as ``_validate_note_exists`` for
+    the ``tag_id`` FK — avoids raw IntegrityError 500s on bogus ids (#1319)
+    and cross-tenant tag links (#2592)."""
     from models.note import Tag
 
-    if db.query(Tag).filter(Tag.id == tag_id).first() is None:
+    tag = db.get(Tag, tag_id)
+    owner_id = getattr(tag, "user_id", 1) if tag is not None else None
+    if owner_id != user_id:
         raise HTTPException(status_code=404, detail="Tag not found")
 
 
@@ -389,11 +403,12 @@ def create_goal(data: GoalCreate, user_id: int = Depends(get_current_user), db: 
 
     # FK targets must exist before linking — otherwise the commit dies with
     # a raw IntegrityError (500) and, for note_id, a later save would
-    # silently overwrite an arbitrary note's body (#1319).
+    # silently overwrite an arbitrary note's body (#1319). Both checks are
+    # owner-scoped so a foreign note/tag can never be linked (#2592).
     if data.note_id is not None:
-        _validate_note_exists(db, data.note_id)
+        _validate_note_exists(db, data.note_id, user_id)
     if data.tag_id is not None:
-        _validate_tag_exists(db, data.tag_id)
+        _validate_tag_exists(db, data.tag_id, user_id)
 
     note_id = data.note_id
     if note_id is None:
@@ -462,10 +477,11 @@ def update_goal(
 
     # Linked FKs must exist before the setattr loop — a bogus note_id would
     # otherwise 500 on commit and open the linked-note overwrite path (#1319).
+    # Owner-scoped like create (#2592).
     if "note_id" in update_data:
-        _validate_note_exists(db, update_data["note_id"])
+        _validate_note_exists(db, update_data["note_id"], user_id)
     if "tag_id" in update_data:
-        _validate_tag_exists(db, update_data["tag_id"])
+        _validate_tag_exists(db, update_data["tag_id"], user_id)
 
     previous_title = goal.title
     for field, value in update_data.items():
@@ -1011,11 +1027,13 @@ def save_goal_content(
 
     # FK targets must exist before linking — a bogus note_id used to 500 on
     # commit and let clients aim the linked-note overwrite below at any
-    # note they chose (#1319). ``None`` unlinks, which is allowed.
+    # note they chose (#1319). ``None`` unlinks, which is allowed. The
+    # checks are owner-scoped so re-parsing a foreign note_id/tag_id here
+    # gets the same 404 as create/update (#2592).
     if data.note_id is not None:
-        _validate_note_exists(db, data.note_id)
+        _validate_note_exists(db, data.note_id, user_id)
     if data.tag_id is not None:
-        _validate_tag_exists(db, data.tag_id)
+        _validate_tag_exists(db, data.tag_id, user_id)
 
     goal.title = data.title
     goal.description = data.content
