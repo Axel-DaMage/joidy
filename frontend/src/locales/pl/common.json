@@ -448,6 +448,7 @@
       "appearance": "Wygląd",
       "advanced": "Zaawansowane",
       "editor": "Edytor",
+      "shortcuts": "Skróty klawiszowe",
       "vault": "Sejf",
       "git-sync": "Git Sync",
       "integrations": "Integracje",
@@ -463,6 +464,7 @@
       "appearance": "Motyw, format czasu, język, kolory akcentów i ikony.",
       "advanced": "Metadane, ukryte foldery, kosz i linia tagów.",
       "editor": "Tryb edycji, vim, czcionka, sprawdzanie pisowni, zawijanie, maszyna do pisania i autozapis.",
+      "shortcuts": "Zmień przypisanie skrótów aplikacji i edytora. Zmiany synchronizują się z Twoim kontem.",
       "vault": "Lokalizacja sejfu i tryb zapisu.",
       "git-sync": "Powiąż sejf z GitHubem i skonfiguruj automatyczny commit, push i pull.",
       "integrations": "Połączenia z GitHubem, Google, Stravą, kontaktami i Spotify.",
@@ -625,6 +627,24 @@
       "typewriterModeHint": "Wyśrodkowana czytelna kolumna z wyciszonymi marginesami.",
       "autosaveDelay": "Opóźnienie autozapisu",
       "autosaveDelayHint": "Czas bezczynności, po którym edycje zapisują się automatycznie."
+    },
+    "shortcuts": {
+      "hint": "Kliknij +, aby nagrać nowe przypisanie. \"Ctrl\" oznacza Ctrl w Windows/Linux lub ⌘ w macOS. Konflikty to ostrzeżenia — wygrywa pierwsze pasujące polecenie.",
+      "vimHint": "Kolumny Vim NORMAL/INSERT przypisują polecenia tylko, gdy dany tryb jest aktywny. Własne ruchy Vima (hjkl, dd…) są stałe — przypisania bez modyfikatorów działają tam tylko, gdy fokus jest poza tekstem edytora, więc preferuj skróty z modyfikatorami.",
+      "groupGlobal": "Globalne",
+      "groupEditor": "Edytor",
+      "colEditor": "Edytor",
+      "colVimNormal": "Vim Normal",
+      "colVimInsert": "Vim Insert",
+      "customized": "{count} dostosowanych",
+      "resetAll": "Zresetuj wszystko",
+      "resetDefault": "Przywróć domyślne",
+      "addBinding": "Dodaj przypisanie",
+      "removeBinding": "Usuń {chord}",
+      "unbound": "Nieprzypisane",
+      "recording": "Naciśnij klawisze…",
+      "bareChordRejected": "{chord} wymaga modyfikatora (Ctrl/⌘ lub Alt) poza zakresami vim.",
+      "conflict": "{chord} koliduje z {commands}"
     },
     "session": {
       "title": "Sesja",
@@ -1588,6 +1608,43 @@
     "saveError": "Nie udało się zapisać notatki. Spróbuj ponownie.",
     "momentaryTitle": "Szkic chwilowy"
   },
+  "commands": {
+    "app": {
+      "commandPalette": "Przełącz paletę poleceń",
+      "openSettings": "Otwórz ustawienia"
+    },
+    "editor": {
+      "save": "Zapisz notatkę",
+      "undo": "Cofnij",
+      "redo": "Ponów",
+      "togglePreview": "Przełącz podgląd",
+      "toggleWysiwyg": "Przełącz edytor raw / wizualny",
+      "toggleZen": "Przełącz tryb Zen",
+      "exitZen": "Wyjdź z trybu Zen",
+      "prevNote": "Poprzednia notatka",
+      "nextNote": "Następna notatka",
+      "insertTemplate": "Wstaw szablon",
+      "format": {
+        "bold": "Format: pogrubienie",
+        "italic": "Format: kursywa",
+        "strikethrough": "Format: przekreślenie",
+        "h1": "Format: nagłówek 1",
+        "h2": "Format: nagłówek 2",
+        "h3": "Format: nagłówek 3",
+        "ul": "Format: lista punktowana",
+        "ol": "Format: lista numerowana",
+        "link": "Format: link",
+        "quote": "Format: cytat",
+        "code": "Format: blok kodu"
+      },
+      "insertImage": "Wstaw obraz",
+      "insertFile": "Załącz plik",
+      "exportMarkdown": "Eksportuj notatkę jako Markdown",
+      "exportHtml": "Eksportuj notatkę jako HTML",
+      "copyMarkdown": "Kopiuj notatkę jako Markdown",
+      "delete": "Usuń notatkę"
+    }
+  },
   "treeContextMenu": {
     "newNoteHere": "Nowa notatka tutaj",
     "rename": "Zmień nazwę",
@@ -2181,7 +2238,8 @@
       "navigation": "Nawigacja",
       "actions": "Akcje",
       "tags": "Tagi",
-      "notes": "Notatki"
+      "notes": "Notatki",
+      "editor": "Edytor"
     },
     "items": {
       "goDashboard": "Przejdź do panelu głównego",

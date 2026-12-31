@@ -448,6 +448,7 @@
       "appearance": "Appearance",
       "advanced": "Advanced",
       "editor": "Editor",
+      "shortcuts": "Keyboard shortcuts",
       "vault": "Vault",
       "git-sync": "Git Sync",
       "integrations": "Integrations",
@@ -463,6 +464,7 @@
       "appearance": "Theme, time format, language, accent colors and icons.",
       "advanced": "Metadata, hidden folders, trash and the tags line.",
       "editor": "Editing mode, vim, font, spellcheck, wrapping, typewriter and autosave.",
+      "shortcuts": "Rebind app and editor shortcuts. Changes sync with your account.",
       "vault": "Vault location and write mode.",
       "git-sync": "Link the vault to GitHub and configure automatic commit, push, and pull.",
       "integrations": "Connections to GitHub, Google, Strava, contacts and Spotify.",
@@ -625,6 +627,24 @@
       "typewriterModeHint": "Centered readable column with dimmed margins.",
       "autosaveDelay": "Autosave delay",
       "autosaveDelayHint": "Idle time before edits save automatically."
+    },
+    "shortcuts": {
+      "hint": "Click + to record a new binding. \"Ctrl\" means Ctrl on Windows/Linux or ⌘ on macOS. Conflicts are warnings — the first matching command wins.",
+      "vimHint": "Vim NORMAL/INSERT columns bind commands only while that mode is active. Vim’s own motions (hjkl, dd…) are fixed — bare-letter bindings there only fire while focus is outside the editor text, so prefer modifier chords.",
+      "groupGlobal": "Global",
+      "groupEditor": "Editor",
+      "colEditor": "Editor",
+      "colVimNormal": "Vim Normal",
+      "colVimInsert": "Vim Insert",
+      "customized": "{count} customized",
+      "resetAll": "Reset all",
+      "resetDefault": "Reset to default",
+      "addBinding": "Add binding",
+      "removeBinding": "Remove {chord}",
+      "unbound": "Unbound",
+      "recording": "Press keys…",
+      "bareChordRejected": "{chord} needs a modifier (Ctrl/⌘ or Alt) outside vim scopes.",
+      "conflict": "{chord} conflicts with {commands}"
     },
     "session": {
       "title": "Session",
@@ -1588,6 +1608,43 @@
     "saveError": "Could not save the note. Please try again.",
     "momentaryTitle": "Ephemeral Draft"
   },
+  "commands": {
+    "app": {
+      "commandPalette": "Toggle command palette",
+      "openSettings": "Open settings"
+    },
+    "editor": {
+      "save": "Save note",
+      "undo": "Undo",
+      "redo": "Redo",
+      "togglePreview": "Toggle preview",
+      "toggleWysiwyg": "Toggle raw / visual editor",
+      "toggleZen": "Toggle zen mode",
+      "exitZen": "Exit zen mode",
+      "prevNote": "Previous note",
+      "nextNote": "Next note",
+      "insertTemplate": "Insert template",
+      "format": {
+        "bold": "Format: bold",
+        "italic": "Format: italic",
+        "strikethrough": "Format: strikethrough",
+        "h1": "Format: heading 1",
+        "h2": "Format: heading 2",
+        "h3": "Format: heading 3",
+        "ul": "Format: bulleted list",
+        "ol": "Format: numbered list",
+        "link": "Format: link",
+        "quote": "Format: quote",
+        "code": "Format: code block"
+      },
+      "insertImage": "Insert image",
+      "insertFile": "Attach file",
+      "exportMarkdown": "Export note as Markdown",
+      "exportHtml": "Export note as HTML",
+      "copyMarkdown": "Copy note as Markdown",
+      "delete": "Delete note"
+    }
+  },
   "treeContextMenu": {
     "newNoteHere": "New note here",
     "rename": "Rename",
@@ -2181,7 +2238,8 @@
       "navigation": "Navigation",
       "actions": "Actions",
       "tags": "Tags",
-      "notes": "Notes"
+      "notes": "Notes",
+      "editor": "Editor"
     },
     "items": {
       "goDashboard": "Go to Dashboard",

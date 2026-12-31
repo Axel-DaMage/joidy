@@ -448,6 +448,7 @@
       "appearance": "Apparence",
       "advanced": "Avancé",
       "editor": "Éditeur",
+      "shortcuts": "Raccourcis clavier",
       "vault": "Coffre",
       "git-sync": "Git Sync",
       "integrations": "Intégrations",
@@ -463,6 +464,7 @@
       "appearance": "Thème, format de l’heure, langue, couleurs d’accent et icônes.",
       "advanced": "Métadonnées, dossiers masqués, corbeille et ligne d’étiquettes.",
       "editor": "Mode d’édition, vim, police, correcteur, retour à la ligne, machine à écrire et enregistrement auto.",
+      "shortcuts": "Réassignez les raccourcis de l’app et de l’éditeur. Les changements se synchronisent avec votre compte.",
       "vault": "Emplacement du coffre et mode d’écriture.",
       "git-sync": "Liez le coffre à GitHub et configurez commit, push et pull automatiques.",
       "integrations": "Connexions à GitHub, Google, Strava, contacts et Spotify.",
@@ -625,6 +627,24 @@
       "typewriterModeHint": "Colonne de lecture centrée avec marges estompées.",
       "autosaveDelay": "Délai d’enregistrement auto",
       "autosaveDelayHint": "Temps d’inactivité avant l’enregistrement automatique des modifications."
+    },
+    "shortcuts": {
+      "hint": "Cliquez sur + pour enregistrer un nouveau raccourci. \"Ctrl\" signifie Ctrl sous Windows/Linux ou ⌘ sous macOS. Les conflits sont des avertissements — c’est la première commande correspondante qui gagne.",
+      "vimHint": "Les colonnes Vim NORMAL/INSERT n’assignent des commandes que lorsque ce mode est actif. Les mouvements propres à Vim (hjkl, dd…) sont fixes — les raccourcis sans modificateur ne s’y déclenchent que lorsque le focus est hors du texte de l’éditeur ; préférez donc des combinaisons avec modificateur.",
+      "groupGlobal": "Global",
+      "groupEditor": "Éditeur",
+      "colEditor": "Éditeur",
+      "colVimNormal": "Vim Normal",
+      "colVimInsert": "Vim Insert",
+      "customized": "{count} personnalisés",
+      "resetAll": "Tout réinitialiser",
+      "resetDefault": "Réinitialiser par défaut",
+      "addBinding": "Ajouter un raccourci",
+      "removeBinding": "Supprimer {chord}",
+      "unbound": "Non assigné",
+      "recording": "Appuyez sur les touches…",
+      "bareChordRejected": "{chord} nécessite un modificateur (Ctrl/⌘ ou Alt) en dehors des portées vim.",
+      "conflict": "{chord} est en conflit avec {commands}"
     },
     "session": {
       "title": "Session",
@@ -1588,6 +1608,43 @@
     "saveError": "Impossible d’enregistrer la note. Veuillez réessayer.",
     "momentaryTitle": "Brouillon éphémère"
   },
+  "commands": {
+    "app": {
+      "commandPalette": "Afficher/masquer la palette de commandes",
+      "openSettings": "Ouvrir les paramètres"
+    },
+    "editor": {
+      "save": "Enregistrer la note",
+      "undo": "Annuler",
+      "redo": "Rétablir",
+      "togglePreview": "Afficher/masquer l’aperçu",
+      "toggleWysiwyg": "Basculer entre éditeur brut / visuel",
+      "toggleZen": "Activer/désactiver le mode Zen",
+      "exitZen": "Quitter le mode Zen",
+      "prevNote": "Note précédente",
+      "nextNote": "Note suivante",
+      "insertTemplate": "Insérer un modèle",
+      "format": {
+        "bold": "Format : gras",
+        "italic": "Format : italique",
+        "strikethrough": "Format : barré",
+        "h1": "Format : titre 1",
+        "h2": "Format : titre 2",
+        "h3": "Format : titre 3",
+        "ul": "Format : liste à puces",
+        "ol": "Format : liste numérotée",
+        "link": "Format : lien",
+        "quote": "Format : citation",
+        "code": "Format : bloc de code"
+      },
+      "insertImage": "Insérer une image",
+      "insertFile": "Joindre un fichier",
+      "exportMarkdown": "Exporter la note en Markdown",
+      "exportHtml": "Exporter la note en HTML",
+      "copyMarkdown": "Copier la note en Markdown",
+      "delete": "Supprimer la note"
+    }
+  },
   "treeContextMenu": {
     "newNoteHere": "Nouvelle note ici",
     "rename": "Renommer",
@@ -2181,7 +2238,8 @@
       "navigation": "Navigation",
       "actions": "Actions",
       "tags": "Étiquettes",
-      "notes": "Notes"
+      "notes": "Notes",
+      "editor": "Éditeur"
     },
     "items": {
       "goDashboard": "Aller au Tableau de bord",

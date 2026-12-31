@@ -448,6 +448,7 @@
       "appearance": "테마",
       "advanced": "고급",
       "editor": "에디터",
+      "shortcuts": "키보드 단축키",
       "vault": "볼트",
       "git-sync": "Git 동기화",
       "integrations": "연동",
@@ -463,6 +464,7 @@
       "appearance": "테마, 시간 형식, 언어, 강조 색상, 아이콘.",
       "advanced": "메타데이터, 숨겨진 폴더, 휴지통, 태그 줄.",
       "editor": "편집 모드, vim, 글꼴, 맞춤법 검사, 줄 바꿈, 타자기 모드, 자동 저장.",
+      "shortcuts": "앱과 에디터 단축키를 다시 지정해요. 변경 사항은 계정과 동기화돼요.",
       "vault": "볼트 위치와 쓰기 모드.",
       "git-sync": "볼트를 GitHub에 연결하고 자동 커밋, 푸시, 풀을 설정해요.",
       "integrations": "GitHub, Google, Strava, 연락처, Spotify 연결.",
@@ -625,6 +627,24 @@
       "typewriterModeHint": "여백이 흐려진 중앙 읽기 열이에요.",
       "autosaveDelay": "자동 저장 지연",
       "autosaveDelayHint": "편집이 자동으로 저장되기까지의 유휴 시간이에요."
+    },
+    "shortcuts": {
+      "hint": "+를 클릭해 새 바인딩을 기록하세요. \"Ctrl\"은 Windows/Linux의 Ctrl, macOS의 ⌘을 의미해요. 충돌은 경고예요 — 먼저 일치하는 명령이 적용돼요.",
+      "vimHint": "Vim NORMAL/INSERT 열은 해당 모드가 활성일 때만 명령을 바인딩해요. Vim 고유의 모션(hjkl, dd…)은 고정이에요 — 보조키 없는 문자 바인딩은 에디터 텍스트 밖에 포커스가 있을 때만 동작하므로 보조키 조합을 사용하세요.",
+      "groupGlobal": "전역",
+      "groupEditor": "에디터",
+      "colEditor": "에디터",
+      "colVimNormal": "Vim 일반",
+      "colVimInsert": "Vim 삽입",
+      "customized": "{count}개 사용자 지정",
+      "resetAll": "모두 초기화",
+      "resetDefault": "기본값으로 초기화",
+      "addBinding": "바인딩 추가",
+      "removeBinding": "{chord} 삭제",
+      "unbound": "지정되지 않음",
+      "recording": "키를 누르세요…",
+      "bareChordRejected": "{chord}은(는) vim 범위 밖에서는 보조 키(Ctrl/⌘ 또는 Alt)가 필요합니다.",
+      "conflict": "{chord}이(가) {commands}과(와) 충돌해요"
     },
     "session": {
       "title": "세션",
@@ -1588,6 +1608,43 @@
     "saveError": "노트를 저장하지 못했어요. 다시 시도하세요.",
     "momentaryTitle": "임시 초안"
   },
+  "commands": {
+    "app": {
+      "commandPalette": "명령 팔레트 전환",
+      "openSettings": "설정 열기"
+    },
+    "editor": {
+      "save": "노트 저장",
+      "undo": "실행 취소",
+      "redo": "다시 실행",
+      "togglePreview": "미리보기 전환",
+      "toggleWysiwyg": "Raw / 비주얼 에디터 전환",
+      "toggleZen": "Zen 모드 전환",
+      "exitZen": "Zen 모드 종료",
+      "prevNote": "이전 노트",
+      "nextNote": "다음 노트",
+      "insertTemplate": "템플릿 삽입",
+      "format": {
+        "bold": "서식: 굵게",
+        "italic": "서식: 기울임",
+        "strikethrough": "서식: 취소선",
+        "h1": "서식: 제목 1",
+        "h2": "서식: 제목 2",
+        "h3": "서식: 제목 3",
+        "ul": "서식: 글머리 기호 목록",
+        "ol": "서식: 번호 매기기 목록",
+        "link": "서식: 링크",
+        "quote": "서식: 인용",
+        "code": "서식: 코드 블록"
+      },
+      "insertImage": "이미지 삽입",
+      "insertFile": "파일 첨부",
+      "exportMarkdown": "노트를 Markdown으로 내보내기",
+      "exportHtml": "노트를 HTML로 내보내기",
+      "copyMarkdown": "노트를 Markdown으로 복사",
+      "delete": "노트 삭제"
+    }
+  },
   "treeContextMenu": {
     "newNoteHere": "여기에 새 노트",
     "rename": "이름 바꾸기",
@@ -2181,7 +2238,8 @@
       "navigation": "내비게이션",
       "actions": "작업",
       "tags": "태그",
-      "notes": "노트"
+      "notes": "노트",
+      "editor": "에디터"
     },
     "items": {
       "goDashboard": "대시보드로 이동",

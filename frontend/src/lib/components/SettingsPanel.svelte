@@ -8,6 +8,7 @@
   import SettingsAppearance from './SettingsAppearance.svelte';
   import SettingsAdvanced from './SettingsAdvanced.svelte';
   import SettingsEditor from './SettingsEditor.svelte';
+  import SettingsShortcuts from './SettingsShortcuts.svelte';
   import SettingsVault from './SettingsVault.svelte';
   import SettingsVaultGit from './SettingsVaultGit.svelte';
   import SettingsVaultGitConditions from './SettingsVaultGitConditions.svelte';
@@ -58,6 +59,7 @@
     { id: 'appearance', icon: 'Palette' },
     { id: 'advanced', icon: 'Settings' },
     { id: 'editor', icon: 'PencilLine' },
+    { id: 'shortcuts', icon: 'Keyboard' },
     { id: 'vault', icon: 'Database' },
     { id: 'git-sync', icon: 'GitCommitHorizontal' },
     { id: 'integrations', icon: 'GitBranch' },
@@ -352,6 +354,15 @@
           icon="PencilLine"
         >
           <SettingsEditor />
+        </SettingsSection>
+      {:else if section === 'shortcuts'}
+        <SettingsSection
+          id="shortcuts"
+          title={$t('settings.nav.shortcuts')}
+          description={$t('settings.descriptions.shortcuts')}
+          icon="Keyboard"
+        >
+          <SettingsShortcuts />
         </SettingsSection>
       {:else if section === 'vault'}
         <SettingsSection

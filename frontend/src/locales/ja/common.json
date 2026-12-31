@@ -448,6 +448,7 @@
       "appearance": "外観",
       "advanced": "詳細",
       "editor": "エディター",
+      "shortcuts": "キーボードショートカット",
       "vault": "ボールト",
       "git-sync": "Git同期",
       "integrations": "連携",
@@ -463,6 +464,7 @@
       "appearance": "テーマ、時刻形式、言語、アクセントカラー、アイコン。",
       "advanced": "メタデータ、非表示フォルダー、ゴミ箱、タグライン。",
       "editor": "編集モード、vim、フォント、スペルチェック、折り返し、タイプライター、自動保存。",
+      "shortcuts": "アプリとエディターのショートカットを再割り当てします。変更はアカウントと同期されます。",
       "vault": "ボールトの場所と書き込みモード。",
       "git-sync": "ボールトをGitHubにリンクし、自動コミット・プッシュ・プルを設定します。",
       "integrations": "GitHub、Google、Strava、連絡先、Spotifyへの接続。",
@@ -625,6 +627,24 @@
       "typewriterModeHint": "余白を暗くした中央寄せの読みやすいカラム。",
       "autosaveDelay": "自動保存の遅延",
       "autosaveDelayHint": "編集が自動保存されるまでのアイドル時間。"
+    },
+    "shortcuts": {
+      "hint": "+をクリックして新しいキーバインドを記録します。\"Ctrl\" は Windows/Linux の Ctrl、macOS の ⌘ を意味します。競合は警告です — 最初に一致したコマンドが優先されます。",
+      "vimHint": "Vim の NORMAL/INSERT 列は、そのモードが有効な間だけコマンドをバインドします。Vim 独自のモーション (hjkl、dd…) は固定です — 修飾キーなしのバインドはエディターのテキスト外にフォーカスがあるときだけ発火するため、修飾キーとの組み合わせを推奨します。",
+      "groupGlobal": "グローバル",
+      "groupEditor": "エディター",
+      "colEditor": "エディター",
+      "colVimNormal": "Vim ノーマル",
+      "colVimInsert": "Vim インサート",
+      "customized": "{count} 件カスタマイズ済み",
+      "resetAll": "すべてリセット",
+      "resetDefault": "デフォルトに戻す",
+      "addBinding": "バインドを追加",
+      "removeBinding": "{chord} を削除",
+      "unbound": "未割り当て",
+      "recording": "キーを押してください…",
+      "bareChordRejected": "{chord} は vim スコープ外では修飾キー（Ctrl/⌘ または Alt）が必要です。",
+      "conflict": "{chord} は {commands} と競合しています"
     },
     "session": {
       "title": "セッション",
@@ -1588,6 +1608,43 @@
     "saveError": "ノートを保存できませんでした。もう一度お試しください。",
     "momentaryTitle": "一時的な下書き"
   },
+  "commands": {
+    "app": {
+      "commandPalette": "コマンドパレットを切り替え",
+      "openSettings": "設定を開く"
+    },
+    "editor": {
+      "save": "ノートを保存",
+      "undo": "元に戻す",
+      "redo": "やり直し",
+      "togglePreview": "プレビューを切り替え",
+      "toggleWysiwyg": "Raw / ビジュアルエディターを切り替え",
+      "toggleZen": "禅モードを切り替え",
+      "exitZen": "禅モードを終了",
+      "prevNote": "前のノート",
+      "nextNote": "次のノート",
+      "insertTemplate": "テンプレートを挿入",
+      "format": {
+        "bold": "書式: 太字",
+        "italic": "書式: 斜体",
+        "strikethrough": "書式: 取り消し線",
+        "h1": "書式: 見出し1",
+        "h2": "書式: 見出し2",
+        "h3": "書式: 見出し3",
+        "ul": "書式: 箇条書きリスト",
+        "ol": "書式: 番号付きリスト",
+        "link": "書式: リンク",
+        "quote": "書式: 引用",
+        "code": "書式: コードブロック"
+      },
+      "insertImage": "画像を挿入",
+      "insertFile": "ファイルを添付",
+      "exportMarkdown": "ノートをMarkdownとしてエクスポート",
+      "exportHtml": "ノートをHTMLとしてエクスポート",
+      "copyMarkdown": "ノートをMarkdownとしてコピー",
+      "delete": "ノートを削除"
+    }
+  },
   "treeContextMenu": {
     "newNoteHere": "ここに新しいノート",
     "rename": "名前を変更",
@@ -2181,7 +2238,8 @@
       "navigation": "ナビゲーション",
       "actions": "アクション",
       "tags": "タグ",
-      "notes": "ノート"
+      "notes": "ノート",
+      "editor": "エディター"
     },
     "items": {
       "goDashboard": "ダッシュボードへ移動",
