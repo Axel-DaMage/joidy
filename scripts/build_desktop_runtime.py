@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import platform
 import shutil
@@ -15,6 +16,11 @@ ROOT = Path(__file__).resolve().parents[1]
 DESKTOP = ROOT / "desktop"
 RUNTIME = DESKTOP / "src-tauri" / "runtime"
 PYINSTALLER_VERSION = "6.19.0"
+# The bundled Node must stay on the Node 22 LTS line CI builds with
+# (desktop-release.yml / dist-smoke.yml resolve the repo-canonical pin '22'
+# to the latest 22.x, #2133) — accepting 24/26 would repeat the frontend
+# image drift class fixed in #2036 (#2316).
+BUNDLED_NODE_MIN_VERSION = (22, 19, 0)
 SERVICES = {
     "api": {
         "requirements": ROOT / "api" / "requirements.txt",
@@ -78,9 +84,13 @@ def stage_node_runtime() -> None:
     if node is None:
         raise RuntimeError("Node.js is required to build the desktop bundle")
     version = subprocess.check_output([node, "--version"], text=True).strip().lstrip("v")
-    major, minor, *_ = (int(part) for part in version.split("."))
-    if (major, minor) < (22, 19):
-        raise RuntimeError(f"Node.js >=22.19 is required, found {version}")
+    parts = [int(part) for part in version.split(".")] + [0, 0]
+    major, minor, patch = parts[0], parts[1], parts[2]
+    if major != 22 or (major, minor, patch) < BUNDLED_NODE_MIN_VERSION:
+        raise RuntimeError(
+            f"Node.js {'.'.join(str(p) for p in BUNDLED_NODE_MIN_VERSION)} "
+            f"(22.x) is required to build the desktop bundle, found {version}"
+        )
     shutil.copy2(node, RUNTIME / runtime_executable_name("node"))
 
 
@@ -92,8 +102,23 @@ def stage_frontend() -> None:
     destination = RUNTIME / "frontend"
     destination.mkdir()
     shutil.copytree(frontend / "build", destination / "build")
-    run(npm_command("prune", "--omit=dev", "--no-audit", "--no-fund"), cwd=frontend)
-    shutil.copytree(frontend / "node_modules", destination / "node_modules")
+    # Install production deps in a throwaway copy of the manifests — running
+    # `npm prune --omit=dev` inside frontend/ itself silently deleted
+    # devDependencies from the developer's node_modules until the next
+    # `npm ci` (#2316). The root postinstall (`svelte-kit sync`) is stripped
+    # from the staging manifest: it only regenerates .svelte-kit artifacts
+    # the production bundle never uses, and would fail without dev deps.
+    with tempfile.TemporaryDirectory(prefix="joidy-frontend-prod-") as temp:
+        staging = Path(temp)
+        manifest = json.loads((frontend / "package.json").read_text(encoding="utf-8"))
+        manifest.get("scripts", {}).pop("postinstall", None)
+        (staging / "package.json").write_text(json.dumps(manifest), encoding="utf-8")
+        shutil.copy2(frontend / "package-lock.json", staging / "package-lock.json")
+        run(
+            npm_command("ci", "--omit=dev", "--no-audit", "--no-fund"),
+            cwd=staging,
+        )
+        shutil.copytree(staging / "node_modules", destination / "node_modules")
     prune_musl_native_modules(destination / "node_modules")
     (destination / "start.mjs").write_text(
         "import { createInterface } from 'node:readline';\n"
@@ -108,13 +133,13 @@ def stage_frontend() -> None:
 
 
 def stage_pglite() -> None:
-    spike = DESKTOP / "pglite-spike"
-    run(npm_command("ci", "--no-audit", "--no-fund"), cwd=spike)
+    pglite_runtime = DESKTOP / "pglite-runtime"
+    run(npm_command("ci", "--no-audit", "--no-fund"), cwd=pglite_runtime)
     destination = RUNTIME / "pglite"
     destination.mkdir()
-    shutil.copytree(spike / "node_modules", destination / "node_modules")
+    shutil.copytree(pglite_runtime / "node_modules", destination / "node_modules")
     prune_musl_native_modules(destination / "node_modules")
-    shutil.copytree(spike / "src", destination / "src")
+    shutil.copytree(pglite_runtime / "src", destination / "src")
 
 
 def entrypoint_source(entrypoint: str, module: str) -> str:

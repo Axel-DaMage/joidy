@@ -25,7 +25,7 @@ PHOSPHOR_LIB = os.path.join(ROOT, 'node_modules', 'phosphor-svelte', 'lib')
 # suggestions, achievements, strava sports, github badges, command-palette
 # actions, iconSuggest keywords, icon picker) — never statically imported, so
 # the scan cannot see them. Extend when adding such features.
-EXTRA_NAMES = ['Apple', 'Banknote', 'BarChart', 'Bike', 'Book', 'BookOpen', 'Camera', 'Circle', 'ClipboardList', 'Cloud', 'CloudDownload', 'CloudOff', 'Coffee', 'Droplets', 'Dumbbell', 'File', 'FileCode', 'Files', 'FlameKindling', 'Flower2', 'Folder', 'Footprints', 'GitBranch', 'GraduationCap', 'Hash', 'HeartPulse', 'Home', 'House', 'Info', 'LayoutDashboard', 'LayoutGrid', 'Leaf', 'Library', 'Monitor', 'Mountain', 'Network', 'Package', 'PawPrint', 'Pen', 'PenLine', 'Plane', 'Plug', 'Sailboat', 'Scale', 'Shield', 'SunMoon', 'TreeDeciduous', 'Upload', 'Waves']
+EXTRA_NAMES = ['Apple', 'Banknote', 'BarChart', 'Bike', 'Book', 'BookOpen', 'Camera', 'Circle', 'ClipboardList', 'Cloud', 'CloudDownload', 'CloudOff', 'Coffee', 'Command', 'Droplets', 'Dumbbell', 'File', 'FileCode', 'FileDown', 'Files', 'FlameKindling', 'Flower2', 'Folder', 'Footprints', 'GitBranch', 'GraduationCap', 'Hash', 'HeartPulse', 'Home', 'House', 'Info', 'Keyboard', 'LayoutDashboard', 'LayoutGrid', 'Leaf', 'Library', 'Minimize2', 'Monitor', 'Mountain', 'Network', 'Package', 'PawPrint', 'Pen', 'PenLine', 'Plane', 'Plug', 'Redo2', 'Sailboat', 'Scale', 'Shield', 'SunMoon', 'TreeDeciduous', 'Undo2', 'Upload', 'Waves']
 
 # lucide v1 renames that the app still references by their legacy names.
 # Key: legacy name as used in app code. Value: canonical lucide v1 name.

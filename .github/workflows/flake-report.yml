@@ -16,6 +16,12 @@ on:
     - cron: '23 6 * * 1'
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # Serialize (#2327): a superseded pending run is replaced by the newer
+  # one, but an in-flight report is never killed mid-write.
+  cancel-in-progress: false
+
 permissions:
   # Listing runs/jobs only needs actions:read — no secrets anywhere.
   contents: read

@@ -17,6 +17,7 @@
 - [Contribuciones con Asistencia de IA](#contribuciones-con-asistencia-de-ia)
 - [Reportar Bugs](#reportar-bugs)
 - [Solicitar Funcionalidades](#solicitar-funcionalidades)
+- [Corregir una Traducción](#corregir-una-traducción)
 - [Etiquetas y Triage de Issues](#etiquetas-y-triage-de-issues)
 - [Ayuda](#ayuda)
 
@@ -375,6 +376,20 @@ Incluye siempre:
 ## Solicitar Funcionalidades
 
 Usa la plantilla de feature request en GitHub (`.github/ISSUE_TEMPLATE/feature_request.yml`) o abre una discusión para ideas más abiertas.
+
+## Corregir una Traducción
+
+¿Viste un texto mal traducido, que falta o que suena poco natural? Repórtalo con la plantilla **Translation Report** (`.github/ISSUE_TEMPLATE/translation_report.yml`) — aplica las etiquetas `translation` e `i18n` automáticamente y pide el idioma, la clave o sección afectada, el texto actual, la corrección sugerida y una captura opcional.
+
+- **Web:** Issues → *New issue* → *Translation Report*.
+- **CLI:** `gh issue create` en modo interactivo ofrece la misma plantilla en su selector; también puedes abrir el issue directamente con `gh issue create --label translation --label i18n --title "[i18n] <resumen>"`.
+
+Si prefieres enviar el arreglo tú mismo en un PR, edita `frontend/src/locales/<lang>/common.json` teniendo en cuenta:
+
+- **Solo cambian valores, nunca claves.** `scripts/check_i18n.py` exige paridad exacta de claves entre todos los catálogos que comparten nombre de archivo — un PR que añada, quite o renombre una clave en un solo idioma falla en CI. Para claves nuevas sigue el flujo de [docs/I18N.md](docs/I18N.md).
+- **Los placeholders `{var}` se conservan verbatim** — mismo nombre y mismas llaves (`{title}`, `{count}`), nunca traducidos (`{título}`).
+- **Las categorías plurales ICU quedan intactas** — en `{count, plural, one {# nota} other {# notas}}` solo se traduce el texto interior; las categorías (`one`, `other`, …) son las mismas del mensaje original.
+- Valida con `python3 scripts/check_i18n.py` antes de abrir el PR.
 
 ## Etiquetas y Triage de Issues
 

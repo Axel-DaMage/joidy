@@ -19,7 +19,13 @@ from models.planning import PlanningAssignment
 from services import shortlist_service as svc
 from services.timezone_utils import get_ritual_day
 
-TODAY = get_ritual_day()
+MODULE_NOW = svc.get_local_now()
+TODAY = get_ritual_day(MODULE_NOW)
+
+
+@pytest.fixture(autouse=True)
+def _freeze_shortlist_clock(monkeypatch):
+    monkeypatch.setattr(svc, "get_local_now", lambda: MODULE_NOW)
 
 
 def _goal(db, **kwargs) -> Goal:
@@ -277,7 +283,7 @@ def test_shortlist_capacity_cap(db_session, monkeypatch):
     """Calendar connected + a day-size event → free time caps the limit."""
     _active(db_session, 30)  # base 6
     db_session.commit()
-    monkeypatch.setattr("services.shortlist_service.google_token_service.is_connected", lambda db: True)
+    monkeypatch.setattr("services.shortlist_service.google_token_service.is_connected", lambda db, user_id=1: True)
 
     # Freeze the clock inside the workday (same pattern as
     # test_shortlist_capacity_partial_day below): the event spans the frozen
@@ -314,7 +320,7 @@ def test_shortlist_capacity_partial_day(db_session, monkeypatch):
     """Some free time left → capacity = free ÷ pomodoro, applied if smaller."""
     _active(db_session, 30)  # base 6
     db_session.commit()
-    monkeypatch.setattr("services.shortlist_service.google_token_service.is_connected", lambda db: True)
+    monkeypatch.setattr("services.shortlist_service.google_token_service.is_connected", lambda db, user_id=1: True)
 
     # Freeze the clock inside the busy block — the free minutes must be
     # exactly the 50-minute tail after the event ends. Any other "now" flakes

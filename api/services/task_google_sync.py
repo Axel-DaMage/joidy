@@ -262,6 +262,17 @@ def _is_mirroring(db: Session) -> bool:
     return get_stored_token(db) is not None or db.query(GoogleCalendarSyncState.id).first() is not None
 
 
+def _connected_user_id(db: Session) -> int:
+    """Tenant whose Google account the mirror can publish to (#2592).
+
+    The stored token's owner is the only user whose tasks may reach Google.
+    ``get_stored_token`` still pins user 1 — when the token store becomes
+    per-user (#2594) this simply follows the token row.
+    """
+    token = get_stored_token(db)
+    return token.user_id if token is not None else 1
+
+
 async def _sync_async(db: Session, task: CalendarTask) -> None:
     token = await _access_token(db)
     if not token:
@@ -283,6 +294,9 @@ def queue_sync(db: Session, task: CalendarTask) -> bool:
     """
     try:
         if (task.date is None and not _remote_id(task)) or not _is_mirroring(db):
+            return False
+        if task.user_id != _connected_user_id(db):
+            # Cross-tenant tasks never mirror to the connected account (#2592).
             return False
         task.google_sync_pending = True
         return True
@@ -403,7 +417,11 @@ async def _flush_async(db: Session, limit: int) -> int:
             done += 1
         pending = (
             db.query(CalendarTask.id)
-            .filter(CalendarTask.google_sync_pending.is_(True))
+            .filter(
+                CalendarTask.google_sync_pending.is_(True),
+                # Only the connected tenant's tasks may reach Google (#2592).
+                CalendarTask.user_id == _connected_user_id(db),
+            )
             .order_by(CalendarTask.date, CalendarTask.id)
             .limit(limit - done)
             .all()

@@ -48,6 +48,8 @@ GITIGNORE_NAME = ".gitignore"
 # Same cruft list the worker's git sync writes on init/adopt
 # (worker/services/git_service.py DEFAULT_GITIGNORE, #768) — kept in sync so a
 # provisioned vault behaves identically once the user links a git remote.
+# ``.users/`` (the per-user tenancy container, #2595) is added only for the
+# bootstrap vault — sibling roots must never be committed to its repo.
 SEED_GITIGNORE = """\
 # joidy vault sync defaults
 .obsidian/workspace.json
@@ -59,20 +61,30 @@ _joidy/
 .DS_Store
 """
 
+_TENANCY_GITIGNORE_LINE = ".users/\n"
 
-def managed_folder_names(db: Session) -> dict[str, str]:
+
+def seed_gitignore(user_id: int | None = 1) -> str:
+    """Seed ``.gitignore`` for the vault of ``user_id`` (#2595)."""
+    if user_id and int(user_id) > 1:
+        return SEED_GITIGNORE
+    return SEED_GITIGNORE + _TENANCY_GITIGNORE_LINE
+
+
+def managed_folder_names(db: Session, user_id: int | None = 1) -> dict[str, str]:
     """The configured managed-folder skeleton as vault-relative names.
 
     Every value passes through the same validators the write paths use —
     a corrupted persisted setting falls back to the safe default instead of
     reaching the filesystem (#2481). The inbox name lives in
     ``system_config`` (``vault_inbox_folder``, #1811) and is already
-    re-validated on read by ``inbox_service``.
+    re-validated on read by ``inbox_service``. The inbox key is per-user
+    (#2595) so each tenancy root keeps its own folder name.
     """
     from services import inbox_service
 
     return {
-        "inbox": inbox_service.get_inbox_folder(db),
+        "inbox": inbox_service.get_inbox_folder(db, user_id),
         "objectives": validate_managed_folder(settings.vault_objectives_folder, OBJECTIVES_DIR),
         "daily": validate_managed_folder(settings.daily_notes_folder, DAILY_DIR),
         "skills": validate_managed_folder(settings.vault_skills_folder, SKILLS_DIR),
@@ -154,8 +166,11 @@ def _is_empty_dir(root: Path) -> bool:
         return False
 
 
-def provision_vault(db: Session) -> dict:
-    """Materialize + seed the configured vault when it is missing or empty.
+def provision_vault(db: Session, user_id: int | None = 1) -> dict:
+    """Materialize + seed the vault root of ``user_id`` when it is missing or empty.
+
+    For a non-bootstrap user the root is ``{mount}/.users/{id}`` (#2595) —
+    ``mkdir(parents=True)`` materializes the tenancy container on first use.
 
     Returns a summary dict:
 
@@ -166,7 +181,7 @@ def provision_vault(db: Session) -> dict:
     - ``{"status": "provisioned", "provisioned": True, "vault", "seeded"}`` —
       fresh vault seeded.
     """
-    vault = get_effective_vault_path()
+    vault = get_effective_vault_path(user_id)
     if not vault:
         return {"status": "no_vault", "provisioned": False}
 
@@ -184,9 +199,9 @@ def provision_vault(db: Session) -> dict:
         return {"status": "existing", "provisioned": False, "vault": str(root)}
 
     seeded: list[str] = []
-    folders = managed_folder_names(db)
+    folders = managed_folder_names(db, user_id)
     for rel in dict.fromkeys(folders.values()):
-        target = resolve_confined_source_path(str(root / rel), require_markdown=False)
+        target = resolve_confined_source_path(str(root / rel), require_markdown=False, user_id=user_id)
         if target is None:
             logger.warning("Provisioning: refusing managed folder outside confinement: %s", rel)
             continue
@@ -201,19 +216,19 @@ def provision_vault(db: Session) -> dict:
     # still guarded individually so a lost race never clobbers a user file.
     readme = root / README_NAME
     if not readme.exists():
-        _atomic_write_text(readme, _render_readme(folders, get_user_locale(db)))
+        _atomic_write_text(readme, _render_readme(folders, get_user_locale(db, user_id or 1)))
         seeded.append(README_NAME)
 
     gitignore = root / GITIGNORE_NAME
     if not gitignore.exists():
-        _atomic_write_text(gitignore, SEED_GITIGNORE)
+        _atomic_write_text(gitignore, seed_gitignore(user_id))
         seeded.append(GITIGNORE_NAME)
 
     # Starter daily note for today — same generator the scheduled daily write
     # uses, so the filename honors daily_notes_date_format and the file is
     # collision-safe by design.
     try:
-        write_daily(db)
+        write_daily(db, user_id=user_id)
     except Exception:
         logger.exception("Provisioning: could not write starter daily note")
 

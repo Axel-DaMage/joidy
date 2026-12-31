@@ -93,10 +93,10 @@ def _is_vault_write_echo(note: Note, *, content: str | None, source_path: str | 
         return False
     if sanitize_content(content) != note.content:
         return False
-    return source_path is None or normalize_source_path(source_path) == note.source_path
+    return source_path is None or normalize_source_path(source_path, note.user_id) == note.source_path
 
 
-def _note_xp_awards_by_note(db: Session, note_ids: set[int]) -> dict[int, int]:
+def _note_xp_awards_by_note(db: Session, note_ids: set[int], user_id: int = 1) -> dict[int, int]:
     """Return each note's lifetime award as recorded in the XPEvent ledger
     (#1828): creation XP plus every ``note_edited`` award attributed to it.
 
@@ -116,6 +116,7 @@ def _note_xp_awards_by_note(db: Session, note_ids: set[int]) -> dict[int, int]:
     rows = (
         db.query(XPEvent.note_id, func.sum(XPEvent.xp))
         .filter(
+            XPEvent.user_id == user_id,
             XPEvent.note_id.in_(note_ids),
             (XPEvent.event_type.in_(_REVERSIBLE_XP_EVENT_TYPES)) | XPEvent.event_type.like("streak_milestone_%"),
             XPEvent.xp > 0,
@@ -126,7 +127,7 @@ def _note_xp_awards_by_note(db: Session, note_ids: set[int]) -> dict[int, int]:
     return {note_id: int(total or 0) for note_id, total in rows if note_id is not None}
 
 
-def _revoke_freeze_grants_by_note(db: Session, note_ids: set[int]) -> int:
+def _revoke_freeze_grants_by_note(db: Session, note_ids: set[int], user_id: int = 1) -> int:
     """Revoke streak-freeze grants a deleted note unlocked (#1828).
 
     ``streak_freeze_earned`` rows are note-attributed like the milestone XP
@@ -142,6 +143,7 @@ def _revoke_freeze_grants_by_note(db: Session, note_ids: set[int]) -> int:
     rows = (
         db.query(XPEvent.metadata_json)
         .filter(
+            XPEvent.user_id == user_id,
             XPEvent.event_type == "streak_freeze_earned",
             XPEvent.note_id.in_(note_ids),
         )
@@ -158,13 +160,14 @@ def _revoke_freeze_grants_by_note(db: Session, note_ids: set[int]) -> int:
     if not revoke:
         return 0
     # Row lock (#2138): the freeze counters are read-modify-write — serialize
-    # against concurrent process_event awards on the shared stats row.
-    stats = db.query(UserStats).filter(UserStats.id == 1).with_for_update().first()
+    # against concurrent process_event awards on the owner's stats row.
+    stats = db.query(UserStats).filter(UserStats.user_id == user_id).with_for_update().first()
     if stats:
         stats.streak_freezes = max(0, (stats.streak_freezes or 0) - revoke)
         stats.streak_freezes_earned = max(0, (stats.streak_freezes_earned or 0) - revoke)
         db.add(
             XPEvent(
+                user_id=user_id,
                 event_type="streak_freeze_revoked",
                 xp=0,
                 metadata_json=json.dumps({"revoked": revoke, "note_ids": sorted(note_ids)}),
@@ -173,10 +176,10 @@ def _revoke_freeze_grants_by_note(db: Session, note_ids: set[int]) -> int:
     return revoke
 
 
-def rebuild_derived_data(db: Session) -> None:
+def rebuild_derived_data(db: Session, user_id: int = 1) -> None:
     """Rebuild the derived tag graph and skill table after bulk note imports."""
-    rebuild_tag_cooccurrences(db)
-    sync_skills(db)
+    rebuild_tag_cooccurrences(db, user_id)
+    sync_skills(db, user_id)
 
 
 def write_to_vault(note: Note, from_vault: bool = False) -> bool:
@@ -199,22 +202,25 @@ def write_to_vault(note: Note, from_vault: bool = False) -> bool:
     if not settings.vault_path:
         return False
     try:
-        # The vault root itself must already be a real directory — without
+        # The vault mount itself must already be a real directory — without
         # this guard a misconfigured path would let makedirs() fabricate a
-        # vault subtree anywhere on the filesystem.
+        # vault subtree anywhere on the filesystem. The per-user tenancy root
+        # (``.users/{id}``, #2595) is materialized by ``create_parents`` on
+        # first write — keyed by the note's own ``user_id``, never by the
+        # request, so a stored path can only ever land in its owner's root.
         if not os.path.isdir(os.path.realpath(settings.vault_path)):
             return False
-        full_path = resolve_confined_source_path(note.source_path)
+        full_path = resolve_confined_source_path(note.source_path, user_id=note.user_id)
         if full_path is None:
             return False
         try:
-            with open_confined_vault_file(full_path, "r") as f:
+            with open_confined_vault_file(full_path, "r", user_id=note.user_id) as f:
                 current: str | None = f.read()
         except (FileNotFoundError, UnicodeDecodeError):
             current = None
         if current is not None and current == note.content:
             return True
-        with open_confined_vault_file(full_path, "w", create_parents=True) as f:
+        with open_confined_vault_file(full_path, "w", create_parents=True, user_id=note.user_id) as f:
             f.write(note.content)
         return True
     except Exception:  # noqa: BLE001 — vault write is best-effort; the note update already succeeded
@@ -242,13 +248,14 @@ def note_to_response(note: Note) -> dict:
     }
 
 
-def get_or_create_tag(db: Session, name: str) -> Tag:
+def get_or_create_tag(db: Session, name: str, user_id: int = 1) -> Tag:
     # Sanitize at the chokepoint so every tag-creation path (note tags, bulk
-    # ops, AI tag acceptance) applies the same normalization (#1322).
+    # ops, AI tag acceptance) applies the same normalization (#1322). Tag
+    # names are unique per user — the lookup never crosses accounts (#2591).
     normalized = sanitize_tag(name)
-    tag = db.query(Tag).filter(Tag.name == normalized).first()
+    tag = db.query(Tag).filter(Tag.user_id == user_id, Tag.name == normalized).first()
     if not tag:
-        tag = Tag(name=normalized)
+        tag = Tag(name=normalized, user_id=user_id)
         db.add(tag)
         db.flush()
     return tag
@@ -290,9 +297,13 @@ def _extract_wikilink_titles(content: str) -> list[str]:
     return list(titles)
 
 
-def sync_note_links(db: Session, source_note_id: int, content: str) -> None:
-    """Parse WikiLinks and update note_links table for a note."""
-    db.query(NoteLink).filter(NoteLink.source_note_id == source_note_id).delete()
+def sync_note_links(db: Session, source_note_id: int, content: str, user_id: int = 1) -> None:
+    """Parse WikiLinks and update note_links table for a note.
+
+    Link targets resolve inside the owner's notes only — a ``[[Title]]`` in
+    one user's note never links to another user's same-titled note (#2591).
+    """
+    db.query(NoteLink).filter(NoteLink.source_note_id == source_note_id, NoteLink.user_id == user_id).delete()
 
     unique_titles = _extract_wikilink_titles(content)
     if not unique_titles:
@@ -305,9 +316,9 @@ def sync_note_links(db: Session, source_note_id: int, content: str) -> None:
     # inside link titles as LIKE wildcards (over-linking). The title count
     # is already capped by ``_extract_wikilink_titles``.
     lowered_titles = [t.lower() for t in unique_titles]
-    targets = db.query(Note).filter(func.lower(Note.title).in_(lowered_titles)).all()
+    targets = db.query(Note).filter(Note.user_id == user_id, func.lower(Note.title).in_(lowered_titles)).all()
     for target in targets:
-        db.add(NoteLink(source_note_id=source_note_id, target_note_id=target.id))
+        db.add(NoteLink(source_note_id=source_note_id, target_note_id=target.id, user_id=user_id))
 
     db.flush()
 
@@ -324,18 +335,21 @@ def create_note(
     from_vault: bool = False,
     sync_goals: bool = True,
     xp_eligible: bool = True,
+    user_id: int = 1,
 ) -> tuple[Note, GamificationResult]:
     title = sanitize_title(title)
     content = sanitize_content(content)
     tags = [sanitize_tag(t) for t in tags if sanitize_tag(t)]
     # Re-map client-side vault domains (host path from .env) onto the effective
     # vault root so writes and watcher dedup (#1099) stay consistent.
-    source_path = normalize_source_path(source_path)
+    source_path = normalize_source_path(source_path, user_id)
 
     # Idempotent creation by source_path — pressing the daily-note button
-    # twice must not create duplicate notes pointing at the same file.
+    # twice must not create duplicate notes pointing at the same file. The
+    # dedup scopes to the owner: different users may legitimately track the
+    # same vault path (#2591).
     if source_path:
-        existing = db.query(Note).filter(Note.source_path == source_path).first()
+        existing = db.query(Note).filter(Note.user_id == user_id, Note.source_path == source_path).first()
         if existing is not None:
             return existing, GamificationResult(
                 xp_awarded=0,
@@ -345,7 +359,7 @@ def create_note(
                 message="La nota ya existe para este archivo del vault.",
             )
 
-    note = Note(title=title, content=content, source=source, source_path=source_path)
+    note = Note(title=title, content=content, source=source, source_path=source_path, user_id=user_id)
     db.add(note)
     db.flush()
     touched_tag_ids: set[int] = set()
@@ -358,36 +372,46 @@ def create_note(
     substance_chars = len(content.strip())
 
     for tag_name in tags:
-        tag = get_or_create_tag(db, tag_name)
-        db.add(NoteTag(note_id=note.id, tag_id=tag.id))
+        tag = get_or_create_tag(db, tag_name, user_id)
+        db.add(NoteTag(note_id=note.id, tag_id=tag.id, user_id=user_id))
         touched_tag_ids.add(tag.id)
         if earns_xp:
             # The note_id lets deletion reversal attribute this creation-time
             # tag award back to the note, and content_length lets the engine
             # apply the substance floor to the whole create burst — tags on a
             # trivial note mint nothing either (#1828).
-            process_event(db, "tag_added", {"note_id": note.id, "content_length": substance_chars})
+            process_event(
+                db,
+                "tag_added",
+                {"note_id": note.id, "content_length": substance_chars},
+                user_id=user_id,
+            )
 
     if earns_xp:
-        gami = process_event(db, "note_created", {"note_id": note.id, "content_length": substance_chars})
+        gami = process_event(
+            db,
+            "note_created",
+            {"note_id": note.id, "content_length": substance_chars},
+            user_id=user_id,
+        )
     else:
-        gami = no_award_result(db)
+        gami = no_award_result(db, user_id=user_id)
 
-    sync_note_links(db, note.id, content)
+    sync_note_links(db, note.id, content, user_id)
     if sync_goals:
         sync_goals_from_note(db, note.id, content)
     if rebuild_derived_data:
-        sync_tag_cooccurrences_for_tags(db, touched_tag_ids)
+        sync_tag_cooccurrences_for_tags(db, touched_tag_ids, user_id)
 
     db.commit()
     db.refresh(note)
     if rebuild_derived_data:
-        sync_skills_for_tags(db, touched_tag_ids)
+        sync_skills_for_tags(db, touched_tag_ids, user_id)
     if source_path and not from_vault:
         write_to_vault(note)
         from services.sync_service import update_local_mtime
 
-        update_local_mtime(db, note.id)
+        update_local_mtime(db, note.id, user_id=note.user_id)
         db.commit()
     invalidate_cache_groups("notes")
 
@@ -408,14 +432,14 @@ def create_note(
         try:
             from routers.websocket import broadcast_note_created
 
-            broadcast_note_created(note.id, note.title)
+            broadcast_note_created(note.id, note.title, user_id=user_id)
         except Exception:  # noqa: S110 — best-effort realtime broadcast; websocket must not fail the write
             pass
     elif not _is_joidy_authored_vault_file(content):
         try:
             from routers.websocket import broadcast_vault_synced
 
-            broadcast_vault_synced(note.id, note.title, note.source_path)
+            broadcast_vault_synced(note.id, note.title, note.source_path, user_id=user_id)
         except Exception:  # noqa: S110 — best-effort realtime broadcast; websocket must not fail the write
             pass
 
@@ -433,8 +457,9 @@ def update_note(
     source: str | None = None,
     rebuild_derived_data: bool = True,
     from_vault: bool = False,
+    user_id: int = 1,
 ) -> tuple[Note | None, GamificationResult | None]:
-    note = db.query(Note).filter(Note.id == note_id).first()
+    note = db.query(Note).filter(Note.id == note_id, Note.user_id == user_id).first()
     if note is None:
         return None, None
 
@@ -460,7 +485,7 @@ def update_note(
     if title is not None:
         note.title = sanitize_title(title)
     if source_path is not None:
-        note.source_path = normalize_source_path(source_path)
+        note.source_path = normalize_source_path(source_path, user_id)
     if source is not None and not from_vault:
         # Provenance is immutable on vault-originated writes (#2620): the
         # watcher always reports "obsidian", and letting it rewrite ``source``
@@ -480,6 +505,7 @@ def update_note(
                 db,
                 "note_edited",
                 {"note_id": note.id, "delta_chars": abs(len(content) - old_len)},
+                user_id=user_id,
             )
     if tags is not None:
         touched_tag_ids = {tag_id for (tag_id,) in db.query(NoteTag.tag_id).filter(NoteTag.note_id == note_id).all()}
@@ -489,38 +515,38 @@ def update_note(
             clean_tag = sanitize_tag(tag_name)
             if not clean_tag:
                 continue
-            tag = get_or_create_tag(db, clean_tag)
-            db.add(NoteTag(note_id=note.id, tag_id=tag.id))
+            tag = get_or_create_tag(db, clean_tag, user_id)
+            db.add(NoteTag(note_id=note.id, tag_id=tag.id, user_id=user_id))
             touched_tag_ids.add(tag.id)
 
     if gami is None:
         if earns_xp:
             # Metadata-only writes (title/tags, no content delta) carry a
             # zero delta — the engine floors them to a no-award result.
-            gami = process_event(db, "note_edited", {"note_id": note.id, "delta_chars": 0})
+            gami = process_event(db, "note_edited", {"note_id": note.id, "delta_chars": 0}, user_id=user_id)
         else:
-            gami = no_award_result(db)
+            gami = no_award_result(db, user_id=user_id)
 
     if content is not None:
         # Invalidate any persisted CRDT snapshot so the next collaborative
         # session initializes from this newer Markdown if no live Yjs room is
         # open (#771). Live rooms receive notify_yjs_external_update below.
         note.crdt_state = None
-        sync_note_links(db, note.id, content)
+        sync_note_links(db, note.id, content, user_id)
         sync_goals_from_note(db, note.id, content)
     if tags is not None:
         if rebuild_derived_data:
-            sync_tag_cooccurrences_for_tags(db, touched_tag_ids)
+            sync_tag_cooccurrences_for_tags(db, touched_tag_ids, user_id)
 
     db.commit()
     db.refresh(note)
     if rebuild_derived_data and touched_tag_ids:
-        sync_skills_for_tags(db, touched_tag_ids)
+        sync_skills_for_tags(db, touched_tag_ids, user_id)
     if content is not None and not from_vault:
         write_to_vault(note)
         from services.sync_service import update_local_mtime
 
-        update_local_mtime(db, note.id)
+        update_local_mtime(db, note.id, user_id=note.user_id)
         db.commit()
     if content is not None:
         try:
@@ -539,22 +565,22 @@ def update_note(
         try:
             from routers.websocket import broadcast_vault_synced
 
-            broadcast_vault_synced(note.id, note.title, note.source_path)
+            broadcast_vault_synced(note.id, note.title, note.source_path, user_id=user_id)
         except Exception:  # noqa: S110 — best-effort realtime broadcast; websocket must not fail the write
             pass
     else:
         try:
             from routers.websocket import broadcast_note_updated
 
-            broadcast_note_updated(note.id, note.title)
+            broadcast_note_updated(note.id, note.title, user_id=user_id)
         except Exception:  # noqa: S110 — best-effort realtime broadcast; websocket must not fail the write
             pass
 
     return note, gami
 
 
-def delete_note(db: Session, note_id: int) -> bool:
-    note = db.query(Note).filter(Note.id == note_id).first()
+def delete_note(db: Session, note_id: int, user_id: int = 1) -> bool:
+    note = db.query(Note).filter(Note.id == note_id, Note.user_id == user_id).first()
     if note is None:
         return False
 
@@ -569,18 +595,25 @@ def delete_note(db: Session, note_id: int) -> bool:
 
     # Row lock (#2138): the XP revert is read-modify-write on the shared
     # stats row — serialize against concurrent process_event awards.
-    stats = db.query(UserStats).filter(UserStats.id == 1).with_for_update().first()
+    stats = db.query(UserStats).filter(UserStats.user_id == user_id).with_for_update().first()
     if stats:
-        xp_to_revert = _note_xp_awards_by_note(db, {note_id}).get(note_id, 0)
+        xp_to_revert = _note_xp_awards_by_note(db, {note_id}, user_id).get(note_id, 0)
         if xp_to_revert:
             stats.total_xp = max(0, stats.total_xp - xp_to_revert)
-            db.add(XPEvent(event_type="note_deleted", xp=-xp_to_revert, metadata_json=f'{{"note_id": {note_id}}}'))
-        _revoke_freeze_grants_by_note(db, {note_id})
+            db.add(
+                XPEvent(
+                    user_id=user_id,
+                    event_type="note_deleted",
+                    xp=-xp_to_revert,
+                    metadata_json=f'{{"note_id": {note_id}}}',
+                )
+            )
+        _revoke_freeze_grants_by_note(db, {note_id}, user_id)
 
     db.delete(note)
-    sync_tag_cooccurrences_for_tags(db, touched_tag_ids)
+    sync_tag_cooccurrences_for_tags(db, touched_tag_ids, user_id)
     db.commit()
-    sync_skills_for_tags(db, touched_tag_ids)
+    sync_skills_for_tags(db, touched_tag_ids, user_id)
     # "gamification" too: delete_note writes UserStats/XPEvent directly
     # (note_deleted XP revert) instead of going through process_event.
     invalidate_cache_groups("notes", "gamification")
@@ -600,14 +633,14 @@ def _deduped_tag_names(tag_names: list[str]) -> list[str]:
     return names
 
 
-def _get_or_create_tags_bulk(db: Session, tag_names: list[str]) -> dict[str, Tag]:
+def _get_or_create_tags_bulk(db: Session, tag_names: list[str], user_id: int = 1) -> dict[str, Tag]:
     """Fetch all named tags in one ``IN`` query and batch-create the missing
     ones, instead of one SELECT (and possible INSERT) per tag (#1520)."""
     names = _deduped_tag_names(tag_names)
     if not names:
         return {}
-    tags_by_name = {t.name: t for t in db.query(Tag).filter(Tag.name.in_(names)).all()}
-    missing = [Tag(name=n) for n in names if n not in tags_by_name]
+    tags_by_name = {t.name: t for t in db.query(Tag).filter(Tag.user_id == user_id, Tag.name.in_(names)).all()}
+    missing = [Tag(name=n, user_id=user_id) for n in names if n not in tags_by_name]
     if missing:
         db.add_all(missing)
         db.flush()
@@ -615,7 +648,7 @@ def _get_or_create_tags_bulk(db: Session, tag_names: list[str]) -> dict[str, Tag
     return tags_by_name
 
 
-def bulk_tag_notes(db: Session, note_ids: list[int], tag_names: list[str]) -> int:
+def bulk_tag_notes(db: Session, note_ids: list[int], tag_names: list[str], user_id: int = 1) -> int:
     """Attach ``tag_names`` to every existing note in ``note_ids`` (#1520).
 
     Batched equivalent of the old per-note loop: one ``IN`` fetch with
@@ -629,10 +662,10 @@ def bulk_tag_notes(db: Session, note_ids: list[int], tag_names: list[str]) -> in
     """
     if not note_ids or not tag_names:
         return 0
-    notes = db.query(Note).options(selectinload(Note.tags)).filter(Note.id.in_(note_ids)).all()
+    notes = db.query(Note).options(selectinload(Note.tags)).filter(Note.user_id == user_id, Note.id.in_(note_ids)).all()
     if not notes:
         return 0
-    tags_by_name = _get_or_create_tags_bulk(db, tag_names)
+    tags_by_name = _get_or_create_tags_bulk(db, tag_names, user_id)
 
     touched_tag_ids: set[int] = set()
     rows: list[dict[str, int]] = []
@@ -643,13 +676,13 @@ def bulk_tag_notes(db: Session, note_ids: list[int], tag_names: list[str]) -> in
                 continue
             existing.add(tag.id)
             touched_tag_ids.add(tag.id)
-            rows.append({"note_id": note.id, "tag_id": tag.id})
+            rows.append({"note_id": note.id, "tag_id": tag.id, "user_id": user_id})
     if rows:
         db.execute(insert(NoteTag), rows)
 
     if touched_tag_ids:
-        sync_tag_cooccurrences_for_tags(db, touched_tag_ids)
-        sync_skills_for_tags(db, touched_tag_ids)
+        sync_tag_cooccurrences_for_tags(db, touched_tag_ids, user_id)
+        sync_skills_for_tags(db, touched_tag_ids, user_id)
     db.commit()
     # Same domain as a single-note tag write: NoteTag/cooccurrences/skills
     # feed the tag graph, note-count and skills caches (#1522).
@@ -657,7 +690,7 @@ def bulk_tag_notes(db: Session, note_ids: list[int], tag_names: list[str]) -> in
     return len(rows)
 
 
-def bulk_untag_notes(db: Session, note_ids: list[int], tag_names: list[str]) -> int:
+def bulk_untag_notes(db: Session, note_ids: list[int], tag_names: list[str], user_id: int = 1) -> int:
     """Detach ``tag_names`` from every note in ``note_ids`` (#1520).
 
     One tag ``IN`` lookup, one distinct ``note_tags`` probe for the actually
@@ -669,11 +702,12 @@ def bulk_untag_notes(db: Session, note_ids: list[int], tag_names: list[str]) -> 
     names = _deduped_tag_names(tag_names)
     if not note_ids or not names:
         return 0
-    tag_ids = [t.id for t in db.query(Tag).filter(Tag.name.in_(names)).all()]
+    tag_ids = [t.id for t in db.query(Tag).filter(Tag.user_id == user_id, Tag.name.in_(names)).all()]
     if not tag_ids:
         return 0
 
     assoc_filter = (
+        NoteTag.user_id == user_id,
         NoteTag.note_id.in_(note_ids),
         NoteTag.tag_id.in_(tag_ids),
     )
@@ -683,15 +717,15 @@ def bulk_untag_notes(db: Session, note_ids: list[int], tag_names: list[str]) -> 
     removed = db.query(NoteTag).filter(*assoc_filter).delete(synchronize_session=False)
 
     if touched_tag_ids:
-        sync_tag_cooccurrences_for_tags(db, touched_tag_ids)
-        sync_skills_for_tags(db, touched_tag_ids)
+        sync_tag_cooccurrences_for_tags(db, touched_tag_ids, user_id)
+        sync_skills_for_tags(db, touched_tag_ids, user_id)
     db.commit()
     # Same domain as bulk_tag_notes (#1522).
     invalidate_cache_groups("notes")
     return removed
 
 
-def bulk_delete_notes(db: Session, note_ids: list[int]) -> int:
+def bulk_delete_notes(db: Session, note_ids: list[int], user_id: int = 1) -> int:
     """Batched ``delete_note`` for the bulk endpoint (#1520).
 
     One ``IN`` fetch with ``selectinload(Note.tags)``, set-level deletes for
@@ -703,7 +737,7 @@ def bulk_delete_notes(db: Session, note_ids: list[int]) -> int:
     """
     if not note_ids:
         return 0
-    notes = db.query(Note).options(selectinload(Note.tags)).filter(Note.id.in_(note_ids)).all()
+    notes = db.query(Note).options(selectinload(Note.tags)).filter(Note.user_id == user_id, Note.id.in_(note_ids)).all()
     if not notes:
         return 0
     deleted_ids = [n.id for n in notes]
@@ -719,17 +753,22 @@ def bulk_delete_notes(db: Session, note_ids: list[int]) -> int:
 
     # Row lock (#2138): same read-modify-write hazard as delete_note — the
     # aggregated revert must serialize against concurrent awards.
-    stats = db.query(UserStats).filter(UserStats.id == 1).with_for_update().first()
+    stats = db.query(UserStats).filter(UserStats.user_id == user_id).with_for_update().first()
     if stats:
-        awards = _note_xp_awards_by_note(db, set(deleted_ids))
+        awards = _note_xp_awards_by_note(db, set(deleted_ids), user_id)
         total_revert = sum(awards.values())
         if total_revert:
             stats.total_xp = max(0, stats.total_xp - total_revert)
             db.add_all(
-                XPEvent(event_type="note_deleted", xp=-xp, metadata_json=f'{{"note_id": {nid}}}')
+                XPEvent(
+                    user_id=user_id,
+                    event_type="note_deleted",
+                    xp=-xp,
+                    metadata_json=f'{{"note_id": {nid}}}',
+                )
                 for nid, xp in awards.items()
             )
-        _revoke_freeze_grants_by_note(db, set(deleted_ids))
+        _revoke_freeze_grants_by_note(db, set(deleted_ids), user_id)
 
     from models.github import GitHubItem
     from models.goal import Goal
@@ -748,44 +787,50 @@ def bulk_delete_notes(db: Session, note_ids: list[int]) -> int:
     db.query(GitHubItem).filter(GitHubItem.note_id.in_(deleted_ids)).update(
         {GitHubItem.note_id: None}, synchronize_session=False
     )
-    db.query(Note).filter(Note.id.in_(deleted_ids)).delete(synchronize_session=False)
+    db.query(Note).filter(Note.user_id == user_id, Note.id.in_(deleted_ids)).delete(synchronize_session=False)
     # The co-occurrence resync reads note_tags via raw SQL — flush the bulk
     # deletes first so it never recomputes from pre-delete rows (prod
     # sessions run with autoflush=False).
     db.flush()
 
-    sync_tag_cooccurrences_for_tags(db, touched_tag_ids)
+    sync_tag_cooccurrences_for_tags(db, touched_tag_ids, user_id)
     db.commit()
-    sync_skills_for_tags(db, touched_tag_ids)
+    sync_skills_for_tags(db, touched_tag_ids, user_id)
     # Same domains as delete_note: note rows + a direct UserStats/XPEvent
     # write (the aggregated XP revert) instead of process_event (#1522).
     invalidate_cache_groups("notes", "gamification")
     return len(deleted_ids)
 
 
-def accept_ai_tag(db: Session, note_id: int, tag_name: str) -> tuple[Tag | None, GamificationResult | None]:
-    note = db.query(Note).filter(Note.id == note_id).first()
+def accept_ai_tag(
+    db: Session, note_id: int, tag_name: str, user_id: int = 1
+) -> tuple[Tag | None, GamificationResult | None]:
+    note = db.query(Note).filter(Note.id == note_id, Note.user_id == user_id).first()
     if note is None:
         return None, None
 
-    tag = get_or_create_tag(db, tag_name)
+    tag = get_or_create_tag(db, tag_name, user_id)
     existing = db.query(NoteTag).filter(NoteTag.note_id == note_id, NoteTag.tag_id == tag.id).first()
     if not existing:
-        db.add(NoteTag(note_id=note.id, tag_id=tag.id))
-        sync_tag_cooccurrences_for_tags(db, {tag.id})
+        db.add(NoteTag(note_id=note.id, tag_id=tag.id, user_id=user_id))
+        sync_tag_cooccurrences_for_tags(db, {tag.id}, user_id)
 
-    gami = process_event(db, "tag_accepted_ai", {"note_id": note_id, "tag": tag_name})
+    gami = process_event(db, "tag_accepted_ai", {"note_id": note_id, "tag": tag_name}, user_id=user_id)
     db.commit()
-    sync_skills_for_tags(db, {tag.id})
+    sync_skills_for_tags(db, {tag.id}, user_id)
     invalidate_cache_groups("notes")
     return tag, gami
 
 
-def list_backlinks(db: Session, note_id: int) -> list[Note]:
+def list_backlinks(db: Session, note_id: int, user_id: int = 1) -> list[Note]:
     return (
         db.query(Note)
         .join(NoteLink, NoteLink.source_note_id == Note.id)
         .options(selectinload(Note.tags).selectinload(NoteTag.tag))
-        .filter(NoteLink.target_note_id == note_id)
+        .filter(
+            Note.user_id == user_id,
+            NoteLink.user_id == user_id,
+            NoteLink.target_note_id == note_id,
+        )
         .all()
     )

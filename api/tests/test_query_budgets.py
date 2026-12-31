@@ -46,7 +46,9 @@ QUERY_BUDGETS: dict[str, int] = {
     "GET /personal-streaks/": 4,
     "GET /personal-streaks/stats": 2,
     # #2016 — write_daily + callers + indexed xp_events.note_id deletion
-    "POST /vault/write-daily": 7,
+    # #2571 — +1: get_user_locale resolves the tenant's synced ui-preferences
+    # blob (one IN lookup over the namespaced + legacy system_config keys).
+    "POST /vault/write-daily": 8,
     "POST /gamification/pomodoro": 26,
     "POST /calendar/tasks/{id}/done": 32,
     "DELETE /notes/{id}": 17,
@@ -54,7 +56,10 @@ QUERY_BUDGETS: dict[str, int] = {
     # #2018 (#2160) — Analytics (sync DB work offloaded via asyncio.to_thread)
     "GET /analytics/dashboard": 18,
     "GET /analytics/overview": 14,
-    "GET /analytics/github": 2,
+    # #2594 — +1 vs the pre-tenancy count: resolve_github_token performs one
+    # indexed integration_tokens point lookup for the caller's stored OAuth
+    # grant before the live-API attempt (O(1), independent of data size).
+    "GET /analytics/github": 3,
     # #2019 (#2162) — Query-pattern fixes (DISTINCT, SQL aggregates, bounded lists, graph, indexes)
     "GET /goals/streak": 1,
     "GET /focus/stats": 5,
@@ -67,7 +72,9 @@ QUERY_BUDGETS: dict[str, int] = {
     "GET /mood/stats": 2,
     "GET /sync/conflicts": 1,
     "POST /vault/write-objectives": 2,
-    "POST /vault/write-skills": 2,
+    # #2571 — +1: same per-tenant get_user_locale settings lookup as
+    # write-daily (localized skills.md generation).
+    "POST /vault/write-skills": 3,
     # #2335 — hot write paths and reads the harness did not cover.
     # Gamified writes are measured in the steady state seeded by
     # ``_seed_warm_gamification`` (one ``SELECT system_config`` per run is

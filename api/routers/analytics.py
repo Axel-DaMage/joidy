@@ -16,6 +16,7 @@ from config import settings
 from database import get_db
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, field_validator
+from services import github_service as ghs
 from services.achievement_service import MAX_METADATA_BYTES
 from services.ai_status import ai_module_available
 from services.analytics_service import get_overview, webhook_github_activity
@@ -75,7 +76,7 @@ def _dashboard_db_stats(db: Session, days: int, user_id: int) -> dict:
     """All sync DB aggregations for ``/dashboard`` — runs off the event loop
     (``asyncio.to_thread``) so the queries cannot starve other requests."""
     return {
-        "system": get_system_stats(db),
+        "system": get_system_stats(db, user_id),
         "activity": get_activity_stats(db, days),
         "mood_stats": get_mood_stats(db, user_id),
         "mood_history": [
@@ -136,10 +137,13 @@ async def github_activity(
     username) — no webhook needed — otherwise from webhook-recorded events.
     Kept separate from ``/overview`` so GitHub latency never blocks the page.
     """
-    live = await fetch_weekly_activity()
+    # Per-user GitHub credential (#2594) — stored OAuth grant wins, env
+    # token remains the fallback for the bootstrap user.
+    token = await asyncio.to_thread(ghs.resolve_github_token, db, user_id)
+    live = await fetch_weekly_activity(token=token, user_id=user_id)
     if live is not None and live.get("available"):
         return live
-    fallback = await asyncio.to_thread(webhook_github_activity, db)
+    fallback = await asyncio.to_thread(webhook_github_activity, db, user_id)
     if live is not None and live.get("error"):
         # Account configured but the API failed — tell the UI why.
         fallback["error"] = live["error"]

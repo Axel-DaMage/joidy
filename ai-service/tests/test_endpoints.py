@@ -574,7 +574,9 @@ class TestRagEndpoint:
         monkeypatch.setattr(
             database,
             "find_similar_note_chunks",
-            lambda vec, limit, snippet_chars: [{"note_id": 7, "title": "Note title", "snippet": "note body"}],
+            lambda vec, limit, snippet_chars, user_id=1: [
+                {"note_id": 7, "title": "Note title", "snippet": "note body"}
+            ],
         )
 
         resp = _client().post("/rag", json={"question": "what did I learn?", "top_k": 3})
@@ -593,7 +595,7 @@ class TestRagEndpoint:
         monkeypatch.setattr(
             database,
             "find_similar_note_chunks",
-            lambda vec, limit, snippet_chars: [],
+            lambda vec, limit, snippet_chars, user_id=1: [],
         )
         resp = _client().post("/rag", json={"question": "q?"})
         assert resp.status_code == 200
@@ -879,7 +881,7 @@ def _mock_rag_db(monkeypatch, rows: list[tuple[str, str]]):
     monkeypatch.setattr(
         database,
         "find_similar_note_chunks",
-        lambda vec, limit, snippet_chars: [
+        lambda vec, limit, snippet_chars, user_id=1: [
             {"note_id": i + 1, "title": t, "snippet": c} for i, (t, c) in enumerate(rows)
         ],
     )
@@ -982,7 +984,7 @@ class TestSyncDbOffloaded(unittest.IsolatedAsyncioTestCase):
         the caller caps it at MAX_CONTEXT_NOTES with the snippet length."""
         captured: dict = {}
 
-        def fake_find(vec, limit, snippet_chars):
+        def fake_find(vec, limit, snippet_chars, user_id=1):
             captured["limit"] = limit
             captured["snippet_chars"] = snippet_chars
             return [
@@ -1007,7 +1009,7 @@ class TestSyncDbOffloaded(unittest.IsolatedAsyncioTestCase):
         """top_k below MAX_CONTEXT_NOTES is forwarded as the query limit."""
         captured: dict = {}
 
-        def fake_find(vec, limit, snippet_chars):
+        def fake_find(vec, limit, snippet_chars, user_id=1):
             captured["limit"] = limit
             return []
 
@@ -1025,7 +1027,7 @@ class TestSyncDbOffloaded(unittest.IsolatedAsyncioTestCase):
         loop_thread = threading.get_ident()
         db_threads: list[int] = []
 
-        def fake_find(vec, limit, snippet_chars):
+        def fake_find(vec, limit, snippet_chars, user_id=1):
             db_threads.append(threading.get_ident())
             return []
 
@@ -1045,7 +1047,7 @@ class TestSyncDbOffloaded(unittest.IsolatedAsyncioTestCase):
         release = threading.Event()
         heartbeats = 0
 
-        def slow_find(vec, limit, snippet_chars):
+        def slow_find(vec, limit, snippet_chars, user_id=1):
             entered.set()
             release.wait(timeout=10)
             return []

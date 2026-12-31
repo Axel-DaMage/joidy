@@ -46,7 +46,7 @@ Las migraciones se gestionan con **Alembic** (`api/alembic/versions/`). Aplicar 
 
 ## 2. Esquema de Tablas
 
-El esquema activo consta de **43 tablas con modelo ORM** en `api/models/` más **1 tabla gestionada por SQLAlchemy Core** (`api_usage`, escrita por `ai-service`). La antigua tabla huérfana `email_messages` fue eliminada por la migración `p8q9r0s1t2u3` (ver [Sección 2.18](#218-esquema-huérfano--en-desuso)).
+El esquema activo consta de **44 tablas con modelo ORM** en `api/models/` más **1 tabla gestionada por SQLAlchemy Core** (`api_usage`, escrita por `ai-service`). La antigua tabla huérfana `email_messages` fue eliminada por la migración `p8q9r0s1t2u3` (ver [Sección 2.18](#218-esquema-huérfano--en-desuso)).
 
 ### 2.1 Notas y Etiquetas
 
@@ -1184,6 +1184,36 @@ CREATE INDEX ix_telegram_events_command ON telegram_events(command);
 
 **Retención:** Tabla append-only de auditoría; actualmente sin purga automática programada.
 
+#### telegram_user_links
+
+Vinculación de remitentes de Telegram con cuentas joidy (#2594, épica #2554): un único bot sirve a todos los usuarios en despliegues multi-usuario. `POST /telegram/link` (autenticado) crea una fila *pendiente* con solo un `link_code` aleatorio; el remitente la reclama dentro de Telegram con `/link <code>`, lo que rellena `telegram_user_id`/`chat_id` y convierte la fila en la entrada de enrutado autoritativa usada por el webhook.
+
+```sql
+CREATE TABLE telegram_user_links (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER,
+    telegram_user_id BIGINT,
+    chat_id BIGINT,
+    link_code VARCHAR(16),
+    code_expires_at DATETIME,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX uq_telegram_user_links_telegram_user_id ON telegram_user_links(telegram_user_id);
+CREATE UNIQUE INDEX uq_telegram_user_links_link_code ON telegram_user_links(link_code);
+CREATE INDEX ix_telegram_user_links_user_id ON telegram_user_links(user_id);
+```
+
+| Campo | Tipo | Descripción |
+|-------|------|-------------|
+| user_id | INTEGER NULL | Dueño joidy; `NULL` mientras el enlace está pendiente (aún no reclamado) |
+| telegram_user_id / chat_id | BIGINT NULL | Identificadores de remitente y chat de Telegram; `NULL` en filas pendientes |
+| link_code | VARCHAR(16) NULL | Código de reclamación de un solo uso generado por `POST /telegram/link` (UNIQUE) |
+| code_expires_at | DATETIME NULL | Caducidad del código pendiente |
+| created_at / updated_at | DATETIME | Timestamps UTC |
+
+Los índices únicos toleran múltiples `NULL` (PostgreSQL/SQLite): varias filas pendientes sin `telegram_user_id` coexisten, pero a lo sumo existe un enlace *reclamado* por remitente y por `link_code`.
+
 ---
 
 ### 2.13 Autenticación y Push Notifications
@@ -2079,6 +2109,7 @@ erDiagram
 | `skill.py` | `Skill` | `skills` |
 | `sync_state.py` | `SyncState` | `sync_state` |
 | `telegram_event.py` | `TelegramEvent` | `telegram_events` |
+| `telegram_user_link.py` | `TelegramUserLink` | `telegram_user_links` |
 | `usage_event.py` | `UsageEvent` | `usage_events` |
 | `user.py` | `User` | `users` |
 | `vault_git.py` | `VaultGitLink`, `VaultGitSyncState` | `vault_git_link`, `vault_git_sync_state` |
@@ -2177,6 +2208,7 @@ Además de las primary keys y los índices implícitos en columnas con `index=Tr
 | `focus_sessions` | `ix_focus_sessions_user_started` | `(user_id, started_at)` |
 | `chat_sessions` | `ix_chat_sessions_user_updated` | `(user_id, updated_at)` |
 | `telegram_events` | `uq_telegram_events_update_id`, `ix_telegram_events_status_created`, `ix_telegram_events_command` | `update_id` UNIQUE parcial `WHERE status <> 'ignored'` (#2139), `(status, created_at)`, `command` |
+| `telegram_user_links` | `uq_telegram_user_links_telegram_user_id`, `uq_telegram_user_links_link_code`, `ix_telegram_user_links_user_id` | `telegram_user_id` UNIQUE, `link_code` UNIQUE, `user_id` |
 | `usage_events` | `ix_usage_events_user_created`, `ix_usage_events_type` | `(user_id, created_at)`, `event_type` |
 | `api_usage` | `ix_api_usage_created_at`, `ix_api_usage_operation` | `created_at`, `operation` |
 

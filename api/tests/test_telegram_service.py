@@ -206,6 +206,8 @@ class TestGoalCommand:
         goal = db_session.query(Goal).filter(Goal.title == "run 5k telegramtest").one()
         assert goal.state == GoalState.ACTIVE
         assert goal.temporality == GoalTemporality.ONEOFF
+        # The bot is pinned to the bootstrap tenant (#2592).
+        assert goal.user_id == ts.TELEGRAM_USER_ID
         assert (e := _event(db_session, update["update_id"])) is not None and e.command == "goal"
 
     def test_goal_without_args_returns_usage(self, db_session: Session):
@@ -271,6 +273,32 @@ class TestStatusCommand:
         assert "10" in reply
         assert "drink water telegramtest" in reply
         assert "3/8" in reply
+
+    def test_status_daily_goals_scoped_to_telegram_tenant(self, db_session: Session):
+        """#2592 regression: /status must not leak another tenant's ACTIVE
+        DAILY goals — the query is scoped to the linked telegram user."""
+        db_session.add_all(
+            [
+                Goal(
+                    user_id=2,
+                    title="foreign daily telegramtest",
+                    temporality=GoalTemporality.DAILY,
+                    state=GoalState.ACTIVE,
+                ),
+                Goal(
+                    user_id=ts.TELEGRAM_USER_ID,
+                    title="own daily telegramtest",
+                    temporality=GoalTemporality.DAILY,
+                    state=GoalState.ACTIVE,
+                ),
+            ]
+        )
+        db_session.commit()
+
+        result = _handle(db_session, _update("/status"))
+        reply = result["reply"]
+        assert "own daily telegramtest" in reply
+        assert "foreign daily telegramtest" not in reply
 
     def test_status_always_reports_core_fields(self, db_session: Session):
         result = _handle(db_session, _update("/status"))

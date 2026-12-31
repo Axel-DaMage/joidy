@@ -340,7 +340,7 @@ class TestGoalCreationNoDuplicates(GoalServiceTestBase):
             from routers.goals import GoalCreate, create_goal
 
             data = GoalCreate(title="Single Goal Test", temporality=GoalTemporality.DAILY)
-            result = create_goal(data, db)
+            result = create_goal(data, user_id=1, db=db)
 
             goals = db.query(Goal).filter(Goal.title == "Single Goal Test").all()
             self.assertEqual(len(goals), 1)

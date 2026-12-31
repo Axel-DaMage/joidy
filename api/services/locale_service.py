@@ -5,15 +5,17 @@ The frontend stores the UI locale in the synced user-settings blob —
 full BCP-47 tag (e.g. ``es-CL``) via ``ConfigRepository`` (#2568). Backend
 surfaces that emit user-facing text — AI prompts, Telegram replies,
 generated vault files — resolve that same pref here instead of staying
-hardcoded. A single-user deployment has one settings blob, so the lookup
-is deliberately not user-scoped.
+hardcoded. Since the tenancy wave (#2594) the blob is namespaced per user
+(``user_settings:{user_id}:ui-preferences``), so the lookup is scoped to
+the requesting tenant.
 """
 
 import json
 import logging
 from typing import Any
 
-from repositories import ConfigRepository
+from models.config import SystemConfig
+from services import kv_settings
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -25,7 +27,10 @@ DEFAULT_LOCALE = "es"
 
 # Storage key the frontend ``REMOTE_SETTINGS_KEY`` writes through
 # ``PUT /user-settings/{key}`` (prefixed at rest by ``user_settings:``).
+# Legacy single-tenant form — post-#2594 rows live under the per-user
+# ``user_settings:{user_id}:ui-preferences`` namespace (#2594).
 _UI_PREFERENCES_STORAGE_KEY = "user_settings:ui-preferences"
+_UI_PREFERENCES_KEY = kv_settings.legacy_key(_UI_PREFERENCES_STORAGE_KEY)
 
 
 def normalize_locale(tag: str | None) -> str:
@@ -43,14 +48,26 @@ def normalize_locale(tag: str | None) -> str:
     return DEFAULT_LOCALE
 
 
-def get_user_locale(db: Session) -> str:
+def get_user_locale(db: Session, user_id: int = 1) -> str:
     """Resolve the user's UI locale from the synced settings blob.
 
-    Reads ``user_settings:ui-preferences`` → ``appearance.locale`` and
-    normalizes it; any missing or malformed value falls back to
+    Reads ``user_settings:{user_id}:ui-preferences`` → ``appearance.locale``
+    and normalizes it; any missing or malformed value falls back to
     ``DEFAULT_LOCALE`` so callers never branch on ``None``.
+
+    Same namespaced-then-legacy semantics as ``kv_settings.get`` (the
+    bootstrap tenant still resolves pre-#2594 ``user_settings:*`` rows), but
+    resolved in a single ``IN`` lookup so the per-request call stays at one
+    statement on the query budgets — ``kv_settings.get`` would issue a
+    second round-trip whenever user 1's namespaced row is absent.
     """
-    raw = ConfigRepository(db).get(_UI_PREFERENCES_STORAGE_KEY)
+    uid = int(user_id or 1)
+    namespaced = kv_settings.storage_key(uid, _UI_PREFERENCES_KEY)
+    keys = [namespaced, _UI_PREFERENCES_STORAGE_KEY] if uid == 1 else [namespaced]
+    values = dict(db.query(SystemConfig.key, SystemConfig.value).filter(SystemConfig.key.in_(keys)).all())
+    raw = values.get(namespaced)
+    if raw is None and uid == 1:
+        raw = values.get(_UI_PREFERENCES_STORAGE_KEY)
     if raw:
         try:
             value: Any = json.loads(raw)

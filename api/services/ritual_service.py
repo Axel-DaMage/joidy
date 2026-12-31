@@ -32,7 +32,7 @@ from models.daily_session import (
 )
 from models.gamification import XPEvent
 from models.goal import Goal, GoalState
-from repositories import ConfigRepository
+from services import kv_settings
 from services import personal_streak_service as _streak_service
 from services.exceptions import (
     RitualFutureDayCloseError,
@@ -104,39 +104,49 @@ PLAN_MODES = (PLAN_MODE_COMMITTED, PLAN_MODE_OPEN)
 STARTUP_LOCK_STORAGE_KEY = "user_settings:ritual_startup_lock"
 
 
-def _refresh_daily_note(db: Session, ritual_day: date) -> None:
+def _refresh_daily_note(db: Session, ritual_day: date, user_id: int = 1) -> None:
     """Best-effort event-driven daily-note refresh (#1814).
 
     Vault availability must never change ritual semantics, so write failures
     are logged and swallowed here; the worker fallback rewrites the note later.
+    ``user_id`` keeps the refresh inside the acting user's vault (#2595) —
+    without it a member's ritual events wrote into the bootstrap daily note.
     """
     try:
         from services.joidy_vault_writer import write_daily
 
-        write_daily(db, target_date=ritual_day)
+        write_daily(db, target_date=ritual_day, user_id=user_id)
     except Exception:
         logger.warning("Failed to refresh daily note for %s", ritual_day, exc_info=True)
 
 
-def _checkin_ritual_streak(db: Session, ritual_day: date) -> None:
+def _checkin_ritual_streak(db: Session, user_id: int, ritual_day: date) -> None:
     """Check in the ``daily_ritual`` system streak and award milestone XP.
 
     A completed Startup checks in the session's ritual day (deduped per
     (streak, day) inside the helper). A reached streak milestone pays
-    ``ritual_streak_milestone_<n>`` **once ever** — the xp_events ledger is
-    the source of truth: per-ritual-day dedup alone would re-pay the bonus
-    every day the streak stays at or above the milestone. The ledger check
-    also makes the award robust for deployments whose streak already crossed
-    a milestone before this logic ran (paid rows are never re-paid; a
-    milestone crossed but never paid is granted once on the next completion).
+    ``ritual_streak_milestone_<n>`` **once ever per user** — the xp_events
+    ledger is the source of truth: per-ritual-day dedup alone would re-pay
+    the bonus every day the streak stays at or above the milestone. The
+    ledger check also makes the award robust for deployments whose streak
+    already crossed a milestone before this logic ran (paid rows are never
+    re-paid; a milestone crossed but never paid is granted once on the next
+    completion).
     """
     if record_system_checkin is None or compute_system_streak is None:
         return
-    streak = record_system_checkin(db, DAILY_RITUAL_SYSTEM_KEY, ritual_day)
+    streak = record_system_checkin(db, DAILY_RITUAL_SYSTEM_KEY, ritual_day, user_id=user_id)
     current, _longest = compute_system_streak([c.check_date for c in streak.checkins])
+    # Per-tenant (#2593): ``xp_events.user_id`` scopes the paid-milestone
+    # scan — legacy rows backfill to the bootstrap admin (user_id=1) in the
+    # tenancy migration, so global keys written before user scoping still
+    # count. A global scan would starve every other user's milestone
+    # forever once the first tenant's row exists.
     awarded_milestones = {
         row.event_type
-        for row in db.query(XPEvent.event_type).filter(XPEvent.event_type.like("ritual_streak_milestone_%")).all()
+        for row in db.query(XPEvent.event_type)
+        .filter(XPEvent.user_id == user_id, XPEvent.event_type.like("ritual_streak_milestone_%"))
+        .all()
     }
     for milestone in RITUAL_STREAK_MILESTONES:
         event_type = f"ritual_streak_milestone_{milestone}"
@@ -146,6 +156,7 @@ def _checkin_ritual_streak(db: Session, ritual_day: date) -> None:
                 event_type,
                 ritual_day,
                 metadata={"current_streak": current},
+                user_id=user_id,
             )
 
 
@@ -275,6 +286,7 @@ def _dedupe_ids(ids: list[int]) -> list[int]:
 
 def _validate_plan(
     db: Session,
+    user_id: int,
     primary_goal_id: int | None,
     secondary_goal_ids: list[int],
     light_task_ids: list[int],
@@ -290,7 +302,7 @@ def _validate_plan(
     secondary = [g for g in _dedupe_ids(secondary_goal_ids) if g != primary_goal_id]
     light = _dedupe_ids(light_task_ids)
     goal_ids = {*secondary, *([primary_goal_id] if primary_goal_id is not None else [])}
-    goals = {g.id: g for g in db.query(Goal).filter(Goal.id.in_(goal_ids)).all()}
+    goals = {g.id: g for g in db.query(Goal).filter(Goal.id.in_(goal_ids), Goal.user_id == user_id).all()}
     for goal_id in goal_ids:
         goal = goals.get(goal_id)
         if goal is None:
@@ -300,7 +312,10 @@ def _validate_plan(
                 detail=f"Goal {goal_id} is not plannable (state={goal.state.value})",
             )
     if light:
-        existing_tasks = {task.id for task in db.query(CalendarTask).filter(CalendarTask.id.in_(light)).all()}
+        existing_tasks = {
+            task.id
+            for task in db.query(CalendarTask).filter(CalendarTask.id.in_(light), CalendarTask.user_id == user_id).all()
+        }
         for task_id in light:
             if task_id not in existing_tasks:
                 raise RitualPlanTaskNotFound(detail=f"Light task {task_id} does not exist")
@@ -338,7 +353,7 @@ def complete_startup(
             raise RitualPlanModeInvalid(detail=f"Invalid plan_mode: {plan_mode!r}")
         if plan_mode == PLAN_MODE_COMMITTED and primary_goal_id is None:
             raise RitualPlanPrimaryRequired()
-        plan = _validate_plan(db, primary_goal_id, secondary_goal_ids, light_task_ids)
+        plan = _validate_plan(db, user_id, primary_goal_id, secondary_goal_ids, light_task_ids)
         now = datetime.now(UTC)
         session.startup_status = STARTUP_COMPLETED
         session.startup_step = RITUAL_STEPS[-1]
@@ -356,13 +371,13 @@ def complete_startup(
     # ``ritual_startup_fast`` bonus applies when the elapsed time from the
     # first recorded step (or completion, if none was persisted) is under
     # STARTUP_FAST_THRESHOLD.
-    award_ritual_event(db, "ritual_startup_completed", session.day)
+    award_ritual_event(db, "ritual_startup_completed", session.day, user_id=user_id)
     started = session.startup_started_at
     completed = session.startup_completed_at
     if started is not None and completed is not None and completed - started < STARTUP_FAST_THRESHOLD:
-        award_ritual_event(db, "ritual_startup_fast", session.day)
-    _checkin_ritual_streak(db, session.day)
-    _refresh_daily_note(db, session.day)
+        award_ritual_event(db, "ritual_startup_fast", session.day, user_id=user_id)
+    _checkin_ritual_streak(db, user_id, session.day)
+    _refresh_daily_note(db, session.day, user_id)
     return session
 
 
@@ -397,13 +412,13 @@ def commit_plan(
     if plan.get("plan_mode") == PLAN_MODE_OPEN:
         if primary_goal_id is None:
             raise RitualPlanPrimaryRequired()
-        validated = _validate_plan(db, primary_goal_id, secondary_goal_ids, light_task_ids)
+        validated = _validate_plan(db, user_id, primary_goal_id, secondary_goal_ids, light_task_ids)
         session.plan_json = {**plan, **validated, "plan_mode": PLAN_MODE_COMMITTED}
     # Already committed (or a legacy pre-#2510 plan): terminal — the call is
     # an idempotent no-op and the stored plan is left untouched.
     db.commit()
     db.refresh(session)
-    _refresh_daily_note(db, session.day)
+    _refresh_daily_note(db, session.day, user_id)
     return session
 
 
@@ -440,8 +455,9 @@ def award_primary_completion(db: Session, goal_id: int, user_id: int | None = No
     if session is None or session.startup_status != STARTUP_COMPLETED:
         return
     plan = session.plan_json or {}
+    owner = user_id if user_id is not None else session.user_id
     if plan.get("primary_goal_id") == goal_id:
-        award_ritual_event(db, "ritual_primary_completed", session.day, metadata={"goal_id": goal_id})
+        award_ritual_event(db, "ritual_primary_completed", session.day, metadata={"goal_id": goal_id}, user_id=owner)
 
 
 def skip_startup(db: Session, user_id: int) -> DailySession:
@@ -457,7 +473,7 @@ def skip_startup(db: Session, user_id: int) -> DailySession:
         session.skipped_at = datetime.now(UTC)
     db.commit()
     db.refresh(session)
-    _refresh_daily_note(db, session.day)
+    _refresh_daily_note(db, session.day, user_id)
     return session
 
 
@@ -507,8 +523,8 @@ def close_session(
     # ``ritual_day_closed`` once per day (dedup-keyed); ``close_mode=auto``
     # (Startup step-0 resolution, bulk stale close) never pays.
     if session.close_mode == CLOSE_MODE_MANUAL:
-        award_ritual_event(db, "ritual_day_closed", session.day)
-    _refresh_daily_note(db, session.day)
+        award_ritual_event(db, "ritual_day_closed", session.day, user_id=user_id)
+    _refresh_daily_note(db, session.day, user_id)
     return session
 
 
@@ -517,15 +533,16 @@ def cutoff_hour() -> int:
     return get_ritual_cutoff_hour()
 
 
-def startup_lock_enabled(db: Session) -> bool:
+def startup_lock_enabled(db: Session, user_id: int = 1) -> bool:
     """Whether the Startup lock preference is on — default True (#1819).
 
-    Reads ``user_settings:ritual_startup_lock`` from ``system_config`` (the
-    same namespaced JSON store ``shortlist_service`` uses). The lock fails
-    closed: unset, malformed or non-boolean values all resolve to True, so a
-    corrupt blob can never leave the app unlocked.
+    Reads the user's ``ritual_startup_lock`` blob from the per-user KV
+    namespace (#2594); user 1 still resolves the legacy
+    ``user_settings:ritual_startup_lock`` row. The lock fails closed:
+    unset, malformed or non-boolean values all resolve to True, so a corrupt
+    blob can never leave the app unlocked.
     """
-    raw = ConfigRepository(db).get(STARTUP_LOCK_STORAGE_KEY)
+    raw = kv_settings.get(db, user_id, kv_settings.legacy_key(STARTUP_LOCK_STORAGE_KEY))
     if raw is None:
         return True
     try:
