@@ -7,7 +7,7 @@
  */
 import { get } from 'svelte/store';
 import { t } from 'svelte-i18n';
-import { Marked, Renderer } from 'marked';
+import { Marked, Renderer, type Token, type Tokens } from 'marked';
 import DOMPurify from 'dompurify';
 // highlight.js/lib/core + an allowlist: the default `highlight.js` entry
 // bundles all ~190 language grammars (~900 kB) into the markdown chunk (#1311).
@@ -95,8 +95,48 @@ renderer.image = function (token) {
     .call(this, token)
     .replace('<img ', '<img loading="lazy" decoding="async" ');
 };
+// Task lists (#2619): mark GFM checkboxes so the DOMPurify hook below can
+// let ONLY these `<input>` elements through — raw `<input>` markup in note
+// text stays stripped. The checkbox is enabled (not `disabled`) so the
+// preview can toggle it; `task-list-item` on the <li> feeds the preview
+// styles already in place.
+renderer.checkbox = ({ checked }) =>
+  `<input class="task-checkbox" type="checkbox"${checked ? ' checked=""' : ''}> `;
+renderer.listitem = function (token) {
+  const inner = this.parser.parse(token.tokens);
+  return token.task ? `<li class="task-list-item">${inner}</li>\n` : `<li>${inner}</li>\n`;
+};
 const mdParser = new Marked({ gfm: true, breaks: true });
 mdParser.use({ renderer });
+// Obsidian `==highlight==` → <mark> (#2619). An inline extension keeps the
+// syntax out of code spans automatically, leaves unclosed `==` literal, and
+// lets the inner content parse as regular inline markdown (sanitized by the
+// same DOMPurify pass as everything else).
+mdParser.use({
+  extensions: [
+    {
+      name: 'markHighlight',
+      level: 'inline',
+      start(src: string) {
+        const i = src.indexOf('==');
+        return i < 0 ? undefined : i;
+      },
+      tokenizer(src: string) {
+        const match = /^==([^=\s](?:[^=]*[^\s=])?)==/.exec(src);
+        if (!match) return undefined;
+        return {
+          type: 'markHighlight',
+          raw: match[0],
+          tokens: this.lexer.inline(match[1]),
+        };
+      },
+      renderer(token) {
+        const t = token as { tokens: Token[] };
+        return `<mark>${this.parser.parseInline(t.tokens)}</mark>`;
+      },
+    },
+  ],
+});
 
 // Configure DOMPurify for safe markdown rendering — only when a DOM exists.
 // Without `window` (SSR), dompurify@3 is a stub whose `sanitize` returns input
@@ -139,6 +179,7 @@ if (typeof window !== 'undefined') {
       'ins',
       'sup',
       'sub',
+      'mark',
     ],
     // `loading`/`decoding` are emitted by the renderer on <img> (lazy
     // loading, #2296) and must survive sanitization.
@@ -155,6 +196,35 @@ if (typeof window !== 'undefined') {
   DOMPurify.addHook('afterSanitizeAttributes', (node) => {
     if (node.localName === 'a' && node.hasAttribute('target')) {
       node.setAttribute('rel', 'noopener noreferrer');
+    }
+  });
+
+  // `input` stays banned globally — raw <input> markup in note text must be
+  // stripped (#2619). The single exception is marked's task-list checkbox,
+  // identified structurally: tagged `task-checkbox` by the checkbox renderer
+  // override, `type="checkbox"`, nested inside a list item. Anything else
+  // keeps being removed.
+  DOMPurify.addHook('uponSanitizeElement', (node, hookEvent) => {
+    if (hookEvent.tagName !== 'input' || !(node instanceof Element)) return;
+    if (
+      node.classList.contains('task-checkbox') &&
+      node.getAttribute('type') === 'checkbox' &&
+      node.closest('li')
+    ) {
+      hookEvent.allowedTags.input = true;
+    }
+  });
+
+  // `type`/`checked` are not in the global ALLOWED_ATTR — force-keep them
+  // only on task checkboxes so checkbox state survives without loosening
+  // the attribute policy for any other element.
+  DOMPurify.addHook('uponSanitizeAttribute', (node, hookEvent) => {
+    if (
+      node.localName === 'input' &&
+      node.classList.contains('task-checkbox') &&
+      (hookEvent.attrName === 'type' || hookEvent.attrName === 'checked')
+    ) {
+      hookEvent.forceKeepAttr = true;
     }
   });
 }
@@ -534,6 +604,248 @@ export function stripVaultFileUrls(html: string): string {
     const path = url.split('?')[0];
     return `${attr}="${path}"`;
   });
+}
+
+/**
+ * Task-list write-back for the rendered preview checkboxes (#2619).
+ *
+ * `toggleTaskAtIndex` maps the Nth rendered checkbox (DOM order, 0-based)
+ * back to the Nth `- [ ]` / `- [x]` marker in the markdown SOURCE and flips
+ * it. The line scan mirrors marked's own task detection — bullet/ordered
+ * markers followed by `[ ]`/`[x]`/`[X]` plus whitespace and content on the
+ * same line, nested by indentation, quoted (`> - [ ]`) items included — and
+ * skips constructs marked would not turn into checkboxes: fenced code,
+ * indented code (≥4 columns without an open list, or ≥4 past the current
+ * item's content indent), HTML comments and raw HTML blocks. List context
+ * is tracked per blockquote level.
+ *
+ * As a safety net the scan count is cross-checked against marked's own
+ * lexer: on any mismatch the toggle bails (returns null) rather than
+ * flipping a line that isn't the clicked task.
+ */
+// Blockquote prefix: first `>` may be indented ≤3 columns; each further `>`
+// may follow ≤4 spaces (marked consumes one space after every `>`), so
+// `>    >` still opens a nested quote.
+const QUOTE_PREFIX = '(?:(?:[ ]{0,3}>)(?:[ ]{0,4}>)*)*';
+const TASK_LINE_RE = new RegExp(`^(${QUOTE_PREFIX})([ \\t]*)([-*+]|\\d{1,9}(?!\\d)[.)])([ \\t]+)`);
+const TASK_CHECKBOX_RE = /^\[([ xX])\][ \t]+\S/;
+const LINE_PREFIX_RE = new RegExp(`^(${QUOTE_PREFIX})([ \\t]*)`);
+const TASK_FENCE_RE = /^(`{3,}|~{3,})/;
+// Block-level raw HTML openers: comment/PI/declaration/CDATA run to their
+// terminator; a lone open/close tag on a line runs to the next blank line;
+// script/pre/style/textarea run to their closing tag (marked block rules).
+const HTML_TAG_LINE_RE = /^<(\/?)([A-Za-z][A-Za-z0-9-]*)(?:\s[^<>]*)?>[ \t]*$/;
+const RAW_BLOCK_OPENERS = [/^<!--/, /^<\?/, /^<![A-Z]/, /^<!\[CDATA\[/];
+// HTML comments terminate on `-->` *or* `--!>` (HTML spec; CodeQL
+// js/bad-tag-filter). Without `--!>` a `<!-- … --!>` block would keep
+// `rawClose` armed past its real end and desync the task scan.
+const RAW_BLOCK_CLOSERS = [/--!?>/, /\?>/, />/, /\]\]>/];
+const RAW_BLOCK_TAGS = new Set(['script', 'pre', 'style', 'textarea']);
+
+/** Indentation width in columns — a tab advances to the next multiple of 4. */
+function indentColumns(s: string): number {
+  let col = 0;
+  for (const ch of s) col = ch === '\t' ? col + (4 - (col % 4)) : col + 1;
+  return col;
+}
+
+interface ListLevel {
+  markerIndent: number;
+  contentIndent: number;
+}
+
+/** Count the checkboxes marked emits for `src` — DFS over the token tree. */
+function countTaskTokens(src: string): number {
+  let count = 0;
+  const walk = (tokens: Token[] | undefined) => {
+    if (!tokens) return;
+    for (const tok of tokens) {
+      if (tok.type === 'list') {
+        for (const item of (tok as Tokens.List).items) {
+          if (item.task) count++;
+          walk(item.tokens);
+        }
+      } else {
+        walk((tok as { tokens?: Token[] }).tokens);
+      }
+    }
+  };
+  walk(mdParser.lexer(src));
+  return count;
+}
+
+/**
+ * Absolute offsets of the marker state character (the `x`/` ` inside `[]`)
+ * of every task line in `src`, in document order.
+ *
+ * List context is tracked per blockquote depth (`contexts` maps the `>`
+ * level to its open list levels) so quoted tasks count. `quoteOpen`
+ * mirrors marked's lazy blockquote continuation: after a `>` line, `>`-less
+ * lines still belong to the quote until a blank line or a shallow marker
+ * line ends it — which is how `> - a\n    - [ ] x` nests inside the quote.
+ */
+function scanTaskMarkers(src: string): number[] {
+  const positions: number[] = [];
+  // Keyed by quote depth: `>`, `> >` and `>   >` are levels 1, 2, 2.
+  const contexts = new Map<number, ListLevel[]>();
+  let fence = '';
+  let rawClose: RegExp | null = null;
+  let inHtmlBlock = false;
+  let quoteOpen = false;
+  let quoteDepth = 0;
+  let offset = 0;
+
+  const depthOf = (g: string) => (g.match(/>/g) || []).length;
+
+  const stackFor = (ctx: number): ListLevel[] => {
+    let stack = contexts.get(ctx);
+    if (!stack) {
+      stack = [];
+      contexts.set(ctx, stack);
+    }
+    return stack;
+  };
+
+  const popDeeper = (stack: ListLevel[], indent: number) => {
+    while (stack.length && stack[stack.length - 1].markerIndent > indent) stack.pop();
+  };
+
+  /**
+   * Evaluate a list-marker match against a context's open list levels.
+   * `bracketPos` is the absolute offset of the `[` — the state character
+   * sits one char later. `rest` is the text following the marker.
+   */
+  const processMarker = (
+    m: RegExpExecArray,
+    ctx: number,
+    indent: number,
+    rest: string,
+    bracketPos: number
+  ) => {
+    const stack = stackFor(ctx);
+    const contentIndent = indent + indentColumns(m[3] + m[4]);
+    const top = stack[stack.length - 1];
+    // Indented code: ≥4 columns with no open list, or ≥4 past the innermost
+    // item's content indent — marked emits <code>, not a task.
+    if (indent >= 4 && (!top || indent >= top.contentIndent + 4)) return;
+    popDeeper(stack, indent);
+    if (stack.length && stack[stack.length - 1].markerIndent === indent) {
+      stack[stack.length - 1].contentIndent = contentIndent;
+    } else {
+      stack.push({ markerIndent: indent, contentIndent });
+    }
+    if (TASK_CHECKBOX_RE.test(rest)) positions.push(bracketPos + 1);
+  };
+
+  for (const line of src.split('\n')) {
+    const advance = offset + line.length + 1;
+    const prefix = LINE_PREFIX_RE.exec(line)!;
+    const content = line.slice(prefix[0].length);
+    const postIndent = indentColumns(prefix[2]);
+    const fenceMatch = postIndent <= 3 ? TASK_FENCE_RE.exec(content) : null;
+    if (fence) {
+      if (fenceMatch && fenceMatch[1][0] === fence) fence = '';
+    } else if (fenceMatch) {
+      fence = fenceMatch[1][0];
+    } else if (rawClose) {
+      if (rawClose.test(line)) rawClose = null;
+    } else if (inHtmlBlock) {
+      if (!line.trim()) inHtmlBlock = false;
+    } else if (!line.trim()) {
+      quoteOpen = false;
+    } else {
+      let handled = false;
+      for (let i = 0; i < RAW_BLOCK_OPENERS.length; i++) {
+        if (RAW_BLOCK_OPENERS[i].test(content)) {
+          if (!RAW_BLOCK_CLOSERS[i].test(content.slice(2))) rawClose = RAW_BLOCK_CLOSERS[i];
+          handled = true;
+          break;
+        }
+      }
+      if (!handled) {
+        const tag = HTML_TAG_LINE_RE.exec(content);
+        if (tag) {
+          const name = tag[2].toLowerCase();
+          if (!tag[1] && RAW_BLOCK_TAGS.has(name) && !new RegExp(`</${name}`, 'i').test(content)) {
+            rawClose = new RegExp(`</${name}`, 'i');
+          } else {
+            inHtmlBlock = true;
+          }
+          handled = true;
+        }
+      }
+      if (!handled) {
+        if (prefix[1]) {
+          // Canonical `>`-prefixed line — processed in its own quote depth.
+          quoteOpen = true;
+          quoteDepth = depthOf(prefix[1]);
+          const m = TASK_LINE_RE.exec(line);
+          if (m) {
+            processMarker(m, quoteDepth, indentColumns(m[2]), line.slice(m[0].length), offset + m[0].length);
+          } else {
+            popDeeper(stackFor(quoteDepth), postIndent);
+          }
+        } else if (quoteOpen && content.startsWith('>')) {
+          // A `>` indented ≥4 columns lazily continues a quoted list item as a
+          // nested quote — but only while a list is open in that context
+          // (otherwise marked folds it into paragraph text).
+          const relaxed = TASK_LINE_RE.exec(content);
+          if (relaxed && stackFor(quoteDepth).length) {
+            processMarker(
+              relaxed,
+              quoteDepth,
+              indentColumns(relaxed[2]),
+              content.slice(relaxed[0].length),
+              offset + prefix[0].length + relaxed[0].length
+            );
+          }
+        } else if (quoteOpen) {
+          // `>`-less line inside an open quote — lazy continuation. Markers
+          // may still nest inside a quoted item; non-markers just continue
+          // the item's paragraph (marked keeps the quote's levels open).
+          const m = TASK_LINE_RE.exec(line);
+          const stack = stackFor(quoteDepth);
+          const top = stack[stack.length - 1];
+          if (m) {
+            const indent = indentColumns(m[2]);
+            if (indent < 4 && (!top || indent <= top.markerIndent)) {
+              // Outdents the quote's content — the quote ends here.
+              quoteOpen = false;
+              processMarker(m, 0, indent, line.slice(m[0].length), offset + m[0].length);
+            } else {
+              processMarker(m, quoteDepth, indent, line.slice(m[0].length), offset + m[0].length);
+            }
+          }
+        } else {
+          const m = TASK_LINE_RE.exec(line);
+          if (m) {
+            processMarker(m, 0, indentColumns(m[2]), line.slice(m[0].length), offset + m[0].length);
+          } else {
+            popDeeper(stackFor(0), postIndent);
+          }
+        }
+      }
+    }
+    offset = advance;
+  }
+  return positions;
+}
+
+/**
+ * Flip the `index`-th task checkbox (0-based, in rendered/document order) in
+ * the markdown source: `[ ]`/`[X]`/`[x]` → `[ ]` or `[x]`. Returns the
+ * updated markdown, or null when the index is out of range or the source
+ * scan disagrees with marked on how many task items exist.
+ */
+export function toggleTaskAtIndex(md: string, index: number): string | null {
+  if (index < 0) return null;
+  const positions = scanTaskMarkers(md);
+  if (positions.length !== countTaskTokens(md) || index >= positions.length) {
+    return null;
+  }
+  const pos = positions[index];
+  const flipped = md[pos] === ' ' ? 'x' : ' ';
+  return md.slice(0, pos) + flipped + md.slice(pos + 1);
 }
 
 /**
