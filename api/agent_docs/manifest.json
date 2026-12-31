@@ -150,8 +150,8 @@
       "kind": "doc",
       "path": "docs/api.md",
       "source": "docs/api.md",
-      "sha256": "68fc11e02d478789404bccbf4a1c36cd5aa164899024df5ef2b71c1a25880208",
-      "bytes": 49903
+      "sha256": "97331c333c772c0098a53693871c3a34332eb35b25c2b22e30d1f4a07db20b20",
+      "bytes": 49897
     },
     {
       "id": "docs/architecture",
