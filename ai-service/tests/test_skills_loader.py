@@ -3,6 +3,7 @@
 """Tests for the skill-pack loader/registry (#2550, epic #2548)."""
 
 import pytest
+import skills.loader as loader
 from skills.loader import (
     SkillPackError,
     get_pack,
@@ -54,6 +55,25 @@ def test_render_block_subset_and_order():
 def test_render_block_unknown_raises():
     with pytest.raises(KeyError):
         render_system_prompt_block(["ghost"])
+
+
+def test_dotted_parent_directory_does_not_hide_packs(tmp_path, monkeypatch):
+    """Regression for #2664: a dot-prefixed ancestor directory (e.g. running
+    inside ``.devin-worktrees``) must not exclude packs — the hidden-path
+    exclusion only applies within the pack root."""
+    packs_dir = tmp_path / ".devin-worktrees" / "issue-2664" / "packs"
+    packs_dir.mkdir(parents=True)
+    (packs_dir / "mini.md").write_text(
+        "---\npack: mini\nversion: 1\nrelease: 2.5.1\ndescription: tiny\n---\nbody\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(loader, "PACKS_DIR", packs_dir)
+    try:
+        loader.reload_packs()
+        assert [p.name for p in loader.list_packs()] == ["mini"]
+    finally:
+        # Drop the patched-dir cache so later tests see the real packs again.
+        loader.reload_packs()
 
 
 def test_parse_pack_rejects_missing_frontmatter(tmp_path):
