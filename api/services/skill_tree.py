@@ -12,12 +12,12 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 
-def sync_skills_for_tags(db: Session, tag_ids: set[int]) -> list[dict]:
+def sync_skills_for_tags(db: Session, tag_ids: set[int], user_id: int | None = None) -> list[dict]:
     """Recalculate skills only for the provided tag ids.
 
     The skill's ``user_id`` is derived from its tag (#2593): tag ids are
-    globally unique rows with an owner, so a tag-scoped sync is already
-    per-user correct without a separate owner argument.
+    globally unique rows with an owner. Callers that already know the owner
+    can pass it as a hint; ownerless callers keep the lazy Tag lookup.
     """
     if not tag_ids:
         return []
@@ -43,9 +43,15 @@ def sync_skills_for_tags(db: Session, tag_ids: set[int]) -> list[dict]:
         if skill is None:
             if count <= 0:
                 continue
-            if tag_owners is None:
-                tag_owners = {t.id: t.user_id for t in db.query(Tag.id, Tag.user_id).filter(Tag.id.in_(tag_ids)).all()}
-            skill = Skill(tag_id=tag_id, user_id=tag_owners.get(tag_id, 1), note_count=count, level=new_level)
+            if user_id is not None:
+                owner = user_id
+            else:
+                if tag_owners is None:
+                    tag_owners = {
+                        t.id: t.user_id for t in db.query(Tag.id, Tag.user_id).filter(Tag.id.in_(tag_ids)).all()
+                    }
+                owner = tag_owners.get(tag_id, 1)
+            skill = Skill(tag_id=tag_id, user_id=owner, note_count=count, level=new_level)
             if new_level != "locked":
                 skill.first_unlocked_at = datetime.now(UTC)
             db.add(skill)

@@ -403,7 +403,7 @@ def create_note(
     db.commit()
     db.refresh(note)
     if rebuild_derived_data:
-        sync_skills_for_tags(db, touched_tag_ids)
+        sync_skills_for_tags(db, touched_tag_ids, user_id)
     if source_path and not from_vault:
         write_to_vault(note)
         from services.sync_service import update_local_mtime
@@ -538,7 +538,7 @@ def update_note(
     db.commit()
     db.refresh(note)
     if rebuild_derived_data and touched_tag_ids:
-        sync_skills_for_tags(db, touched_tag_ids)
+        sync_skills_for_tags(db, touched_tag_ids, user_id)
     if content is not None and not from_vault:
         write_to_vault(note)
         from services.sync_service import update_local_mtime
@@ -610,7 +610,7 @@ def delete_note(db: Session, note_id: int, user_id: int = 1) -> bool:
     db.delete(note)
     sync_tag_cooccurrences_for_tags(db, touched_tag_ids, user_id)
     db.commit()
-    sync_skills_for_tags(db, touched_tag_ids)
+    sync_skills_for_tags(db, touched_tag_ids, user_id)
     # "gamification" too: delete_note writes UserStats/XPEvent directly
     # (note_deleted XP revert) instead of going through process_event.
     invalidate_cache_groups("notes", "gamification")
@@ -679,7 +679,7 @@ def bulk_tag_notes(db: Session, note_ids: list[int], tag_names: list[str], user_
 
     if touched_tag_ids:
         sync_tag_cooccurrences_for_tags(db, touched_tag_ids, user_id)
-        sync_skills_for_tags(db, touched_tag_ids)
+        sync_skills_for_tags(db, touched_tag_ids, user_id)
     db.commit()
     # Same domain as a single-note tag write: NoteTag/cooccurrences/skills
     # feed the tag graph, note-count and skills caches (#1522).
@@ -715,7 +715,7 @@ def bulk_untag_notes(db: Session, note_ids: list[int], tag_names: list[str], use
 
     if touched_tag_ids:
         sync_tag_cooccurrences_for_tags(db, touched_tag_ids, user_id)
-        sync_skills_for_tags(db, touched_tag_ids)
+        sync_skills_for_tags(db, touched_tag_ids, user_id)
     db.commit()
     # Same domain as bulk_tag_notes (#1522).
     invalidate_cache_groups("notes")
@@ -792,7 +792,7 @@ def bulk_delete_notes(db: Session, note_ids: list[int], user_id: int = 1) -> int
 
     sync_tag_cooccurrences_for_tags(db, touched_tag_ids, user_id)
     db.commit()
-    sync_skills_for_tags(db, touched_tag_ids)
+    sync_skills_for_tags(db, touched_tag_ids, user_id)
     # Same domains as delete_note: note rows + a direct UserStats/XPEvent
     # write (the aggregated XP revert) instead of process_event (#1522).
     invalidate_cache_groups("notes", "gamification")
@@ -814,7 +814,7 @@ def accept_ai_tag(
 
     gami = process_event(db, "tag_accepted_ai", {"note_id": note_id, "tag": tag_name}, user_id=user_id)
     db.commit()
-    sync_skills_for_tags(db, {tag.id})
+    sync_skills_for_tags(db, {tag.id}, user_id)
     invalidate_cache_groups("notes")
     return tag, gami
 
