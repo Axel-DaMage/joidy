@@ -299,10 +299,15 @@ def db_session(request, _db_engine):
 
     Tests that genuinely need commits visible to other connections can opt
     out with ``@pytest.mark.real_commit``: they get a plain engine-bound
-    session and a full table wipe on teardown.
+    session and a full table wipe around the test — before it runs and on
+    teardown. The setup wipe matters under xdist: a prior test on the same
+    worker can leave committed rows behind (raw ``SessionLocal`` paths like
+    the /config/setup user seeding never join a fixture transaction), and a
+    blind ``add`` of a seed row would then hit a UniqueViolation (#2595).
     """
     _clear_app_caches()
     if request.node.get_closest_marker("real_commit"):
+        _wipe_all_tables(_db_engine)
         session = sessionmaker(bind=_db_engine)()
         try:
             yield session
