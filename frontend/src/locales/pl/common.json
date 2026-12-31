@@ -865,7 +865,13 @@
       "shuttingDown": "Wyłączanie…",
       "confirmShutdown": "Potwierdź wyłączenie",
       "dockerUnavailable": "Docker jest niedostępny. Użyj CLI (`joidy down`), aby zatrzymać usługi.",
-      "hint": "Hibernuj: zatrzymuje AI Service i Workera (API i baza danych pozostają dostępne). Wyłącz: zatrzymuje wszystko poza API i bazą danych — użyj `joidy up`, aby uruchomić ponownie."
+      "hint": "Hibernuj: zatrzymuje AI Service i Workera (API i baza danych pozostają dostępne). Wyłącz: zatrzymuje wszystko poza API i bazą danych — użyj `joidy up`, aby uruchomić ponownie.",
+      "tunnelTitle": "Tunel udostępniania (publiczne linki do notatek)",
+      "tunnelStatusError": "Nie udało się pobrać statusu tunelu udostępniania",
+      "tunnelDisabled": "Tunel udostępniania jest wyłączony. Ustaw `SHARE_TUNNEL_ENABLED=true` w .env i uruchom `joidy up`, aby linki udostępniania były dostępne z internetu.",
+      "tunnelPending": "Tunel udostępniania jest włączony, ale nie zarejestrował jeszcze publicznego adresu URL — pojawi się on tutaj, gdy cloudflared się połączy (zobacz `joidy logs share-tunnel`).",
+      "tunnelCopy": "Kopiuj publiczny URL",
+      "tunnelHint": "Linki udostępniania są eksponowane przez efemeryczny tunel `*.trycloudflare.com`, który obsługuje tylko strony udostępnionych notatek — adres URL zmienia się przy każdym restarcie, a linki z poprzednich sesji przestają działać."
     },
     "roles": {
       "admin": "Administrator",
@@ -3567,7 +3573,6 @@
     "roleTitle": "{name} ({role})"
   },
   "sharedNote": {
-    "loading": "Ładowanie udostępnionej notatki…",
     "notFound": "Nie znaleziono udostępnionej notatki",
     "missingToken": "Brak tokena udostępniania",
     "loadError": "Nie udało się załadować udostępnionej notatki",

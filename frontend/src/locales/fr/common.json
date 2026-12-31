@@ -865,7 +865,13 @@
       "shuttingDown": "Arrêt…",
       "confirmShutdown": "Confirmer l’arrêt",
       "dockerUnavailable": "Docker n’est pas disponible. Utilisez la CLI (`joidy down`) pour arrêter les services.",
-      "hint": "Hiberner : arrête AI Service et Worker (l’API et la base de données restent disponibles). Arrêter : arrête tout sauf l’API et la base de données — utilisez `joidy up` pour redémarrer."
+      "hint": "Hiberner : arrête AI Service et Worker (l’API et la base de données restent disponibles). Arrêter : arrête tout sauf l’API et la base de données — utilisez `joidy up` pour redémarrer.",
+      "tunnelTitle": "Tunnel de partage (liens publics de notes)",
+      "tunnelStatusError": "Impossible d'obtenir le statut du tunnel de partage",
+      "tunnelDisabled": "Le tunnel de partage est désactivé. Définissez `SHARE_TUNNEL_ENABLED=true` dans .env et exécutez `joidy up` pour rendre les liens de partage accessibles depuis Internet.",
+      "tunnelPending": "Le tunnel de partage est activé mais n'a pas encore enregistré d'URL publique — elle apparaît ici dès que cloudflared se connecte (voir `joidy logs share-tunnel`).",
+      "tunnelCopy": "Copier l'URL publique",
+      "tunnelHint": "Les liens de partage sont exposés via un tunnel `*.trycloudflare.com` éphémère qui ne sert que les pages de notes partagées — l'URL change à chaque redémarrage et les liens des sessions précédentes cessent de fonctionner."
     },
     "roles": {
       "admin": "Admin",
@@ -3567,7 +3573,6 @@
     "roleTitle": "{name} ({role})"
   },
   "sharedNote": {
-    "loading": "Chargement de la note partagée…",
     "notFound": "Note partagée introuvable",
     "missingToken": "Jeton de partage manquant",
     "loadError": "Impossible de charger la note partagée",
