@@ -126,6 +126,14 @@ export interface UserSettings {
     /** Autosave debounce in ms (#2555); bounded 500–30000, default 2000. */
     autosaveDelayMs?: number;
   };
+  keybindings?: {
+    /** commandId → chord list override (#2558). Absent key = registry
+     *  defaults; `[]` = the command is explicitly unbound. */
+    overrides?: Record<string, string[]>;
+    /** Extra per-vim-mode bindings — additive, never replace the primary
+     *  scope's chords. scope → commandId → single chord (#2558). */
+    vim?: Partial<Record<'vim-normal' | 'vim-insert', Record<string, string>>>;
+  };
   onboarding?: {
     /** Optional wizard steps already answered or skipped (#1819). */
     completedSteps?: string[];
@@ -234,6 +242,7 @@ export function mergeUserSettings(
       layers: { ...base.calendarUi?.layers, ...overlay.calendarUi?.layers },
     },
     editorUi: { ...base.editorUi, ...overlay.editorUi },
+    keybindings: { ...base.keybindings, ...overlay.keybindings },
     onboarding: { ...base.onboarding, ...overlay.onboarding },
     vaultFolders: { ...base.vaultFolders, ...overlay.vaultFolders },
     ritual: { ...base.ritual, ...overlay.ritual },

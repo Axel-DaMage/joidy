@@ -243,6 +243,7 @@ const NON_STORAGE_LITERALS = new Set([
   'joidy:register-sync',
   'joidy:skip-waiting',
   'joidy:escape',
+  'joidy:editor-upload', // window event — editor command → note-page upload (#2558)
   'joidy:export-notes',
   'joidy:insert-template',
   'joidy:new-goal',
