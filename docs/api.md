@@ -73,7 +73,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 <!-- BEGIN GENERATED ENDPOINTS (api/scripts/gen_api_reference.py) -->
 <!-- Do not edit by hand: run `make api-docs` to regenerate. -->
 
-331 operations in 44 groups (grouped by OpenAPI tag; integrations by provider).
+337 operations in 45 groups (grouped by OpenAPI tag; integrations by provider).
 
 ### core
 
@@ -196,6 +196,17 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | GET | `/config/gamification` | JWT | Get Gamification Config | — | — | `GamificationConfig` |
 | GET | `/config/setup-status` | No | Setup Status | — | — | — |
 | POST | `/config/setup` | No | Perform Setup | — | `SetupRequest` | — |
+
+### diagnostics
+
+| Method | Path | Auth | Summary | Query | Body | Response |
+|--------|------|------|---------|-------|------|----------|
+| GET | `/diagnostics/logs/services` | JWT | List the whitelisted service logs with availability and size. | — | — | — |
+| GET | `/diagnostics/logs` | JWT | Tail a service log — `level` is a minimum severity, `search` a case-insensitive substring filter. Poll-on-open v1 (#2553). | `service`, `lines`, `level`, `search` | — | — |
+| GET | `/diagnostics/bundle` | JWT | Redacted diagnostics export for bug reports — never contains secrets. | — | — | — |
+| GET | `/diagnostics/agent-context` | JWT | Discovery payload for local AI agents: logs, ports, endpoints, docs. | — | — | — |
+| GET | `/diagnostics/log-level` | JWT | Effective and configured backend log level. | — | — | — |
+| POST | `/diagnostics/log-level` | JWT | Apply a new api log level now and persist `LOG_LEVEL` for restart. | — | `LogLevelRequest` | — |
 
 ### export
 
