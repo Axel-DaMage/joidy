@@ -559,7 +559,7 @@ def get_key_description(key: str) -> str:
         "telegram_allowed_user_id": "Your Telegram user ID",
         "telegram_webhook_secret": "Secret token Telegram sends on each webhook call",
         "secret_key": "Session signing secret key",
-        "app_env": "Application environment (development/production)",
+        "app_env": "Application environment (development/production/test/desktop)",
         "ritual_day_cutoff_hour": "Local hour (0-23) at which the ritual day rolls over (default 4)",
         "git_sync_enabled": "Enable automated vault git sync in the worker (true/false)",
         "git_sync_commit_interval": "Seconds between automatic vault git commits (default 30)",

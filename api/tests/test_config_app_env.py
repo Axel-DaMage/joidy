@@ -14,9 +14,10 @@ from config import Settings
 from pydantic import ValidationError
 
 
-@pytest.mark.parametrize("value", ["development", "production", "test"])
+@pytest.mark.parametrize("value", ["development", "production", "test", "desktop"])
 def test_app_env_accepts_allowed_values(value):
-    """The three documented environments must keep working unchanged."""
+    """The documented environments must keep working — "desktop" is the
+    bundled Tauri runtime env (#2315)."""
     assert Settings(app_env=value).app_env == value
 
 
@@ -38,7 +39,7 @@ def test_app_env_env_var_unknown_value_fails(monkeypatch):
         Settings()
 
 
-@pytest.mark.parametrize("value", ["development", "production", "test"])
+@pytest.mark.parametrize("value", ["development", "production", "test", "desktop"])
 def test_app_env_env_var_allowed_values(monkeypatch, value):
     monkeypatch.setenv("APP_ENV", value)
     assert Settings().app_env == value

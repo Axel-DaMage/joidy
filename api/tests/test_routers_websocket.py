@@ -40,6 +40,19 @@ def test_ws_connect_dev_mode(client: TestClient, monkeypatch):
         assert data == {"type": "pong"}
 
 
+def test_ws_connect_desktop_mode(client: TestClient, monkeypatch):
+    """APP_ENV=desktop (#2315): the bundled app's frontend has no
+    AUTH_PASSWORD by design — the loopback bypass must stay, exactly like
+    development. (It must NOT fail closed like production.)"""
+    monkeypatch.setattr(settings, "auth_password", "")
+    monkeypatch.setattr(settings, "app_env", "desktop")
+
+    with client.websocket_connect("/ws") as websocket:
+        websocket.send_text(json.dumps({"type": "ping"}))
+        data = websocket.receive_json()
+        assert data == {"type": "pong"}
+
+
 def test_ws_ping_pong(client: TestClient, monkeypatch):
     monkeypatch.setattr(settings, "auth_password", "")
     monkeypatch.setattr(settings, "app_env", "development")

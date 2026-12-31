@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import re
 
 from config import settings
 from models.note import EmbeddingFailure, Note, NoteEmbedding, NoteLink, NoteTag, Tag
@@ -53,6 +54,46 @@ _REVERSIBLE_XP_EVENT_TYPES = (
 # number of ``[[wikilinks]]``; the extracted titles feed a single ``IN()``
 # predicate and the per-target link insert, so cap them at a generous value.
 MAX_WIKILINK_TARGETS = 500
+
+# Frontmatter markers of machine-owned vault files (#2620) — same block
+# grammar as ``goal_service._is_joidy_goal_file``: ``joidy_managed`` marks
+# the user-editable goal files ``write_goal_file`` renders, ``joidy_generated``
+# marks fully machine-owned artifacts (the watcher already skips these, but
+# webhook-sourced vault events can still deliver them).
+_JOIDY_FILE_FRONTMATTER = re.compile(r"\A---[ \t]*\r?\n(.*?)\r?\n---", re.DOTALL)
+_JOIDY_OWNED_MARKER = re.compile(r"^joidy_(?:managed|generated):[ \t]*true[ \t]*$", re.MULTILINE | re.IGNORECASE)
+
+
+def _is_joidy_authored_vault_file(content: str) -> bool:
+    """True when ``content`` carries a machine-owned frontmatter marker.
+
+    Files rendered by ``joidy_vault_writer`` (``joidy_managed``/``joidy_generated``)
+    are Joidy's own output: a vault event for them is the write round-tripping
+    through the watcher, never an external edit (#2620).
+    """
+    match = _JOIDY_FILE_FRONTMATTER.match(content or "")
+    return match is not None and bool(_JOIDY_OWNED_MARKER.search(match.group(1)))
+
+
+def _is_vault_write_echo(note: Note, *, content: str | None, source_path: str | None) -> bool:
+    """True when a ``from_vault`` payload echoes what the note already stores.
+
+    The watcher PUT always carries the whole file: when the post-sanitize
+    content and the normalized ``source_path`` already match the stored note,
+    the rest of the payload can carry no new information — the title comes
+    from frontmatter inside ``content`` or the filename inside
+    ``source_path``, and the tag list is parsed from those same bytes.
+    Title and tags are deliberately NOT compared: Joidy's own serialization
+    does not round-trip through the watcher's extractor (``# Tags: [[x]]``
+    lines, filename-derived ``.title()`` casing), so requiring them equal
+    would miss real echoes — and applying them is what clobbered user
+    titles/tags on every save (#2620).
+    """
+    if content is None:
+        return False
+    if sanitize_content(content) != note.content:
+        return False
+    return source_path is None or normalize_source_path(source_path) == note.source_path
 
 
 def _note_xp_awards_by_note(db: Session, note_ids: set[int]) -> dict[int, int]:
@@ -356,18 +397,25 @@ def create_note(
     # source_path) and triggers the same frontend refetch + toast, so the
     # generic frame is skipped for vault-sourced notes — halving the
     # per-write fan-out during bulk imports (#1525).
-    if source == "obsidian":
-        try:
-            from routers.websocket import broadcast_vault_synced
-
-            broadcast_vault_synced(note.id, note.title, note.source_path)
-        except Exception:  # noqa: S110 — best-effort realtime broadcast; websocket must not fail the write
-            pass
-    else:
+    #
+    # Exception (#2620): a file carrying Joidy's machine-authored marker
+    # (``joidy_managed`` — the goal files ``write_goal_file`` renders — or
+    # ``joidy_generated``) is the echo of Joidy's own write even when no note
+    # existed for it yet (goal files live under ``Goal.source_path``, so the
+    # watcher POST is the note's first import). The note is still created,
+    # but neither frame fires — nothing external happened.
+    if source != "obsidian":
         try:
             from routers.websocket import broadcast_note_created
 
             broadcast_note_created(note.id, note.title)
+        except Exception:  # noqa: S110 — best-effort realtime broadcast; websocket must not fail the write
+            pass
+    elif not _is_joidy_authored_vault_file(content):
+        try:
+            from routers.websocket import broadcast_vault_synced
+
+            broadcast_vault_synced(note.id, note.title, note.source_path)
         except Exception:  # noqa: S110 — best-effort realtime broadcast; websocket must not fail the write
             pass
 
@@ -390,6 +438,17 @@ def update_note(
     if note is None:
         return None, None
 
+    # Echo suppression (#2620): a vault write Joidy itself performed
+    # round-trips through the watcher (~2s debounce) and comes back as a
+    # ``from_vault`` PUT of the same bytes. When nothing semantically
+    # changed, skip the whole write — applying it used to rewrite identical
+    # values, flip ``note.source`` to "obsidian" permanently (making every
+    # later Joidy edit broadcast ``vault_synced``), bump ``updated_at``,
+    # invalidate the persisted CRDT snapshot, and fire the
+    # "Sincronizando vault" pill + toast on every save.
+    if from_vault and _is_vault_write_echo(note, content=content, source_path=source_path):
+        return note, no_award_result(db)
+
     gami = None
     touched_tag_ids: set[int] = set()
     # Vault-sourced updates (watcher live events, bulk re-scans, webhook
@@ -402,7 +461,13 @@ def update_note(
         note.title = sanitize_title(title)
     if source_path is not None:
         note.source_path = normalize_source_path(source_path)
-    if source is not None:
+    if source is not None and not from_vault:
+        # Provenance is immutable on vault-originated writes (#2620): the
+        # watcher always reports "obsidian", and letting it rewrite ``source``
+        # permanently re-provenanced Joidy-authored notes — every later
+        # Joidy-side edit then broadcast ``vault_synced`` instead of
+        # ``note_updated``. Vault-native notes keep "obsidian" because it is
+        # already stored, and it is still set at create/import time.
         note.source = source
     if content is not None:
         content = sanitize_content(content)

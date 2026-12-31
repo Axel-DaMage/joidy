@@ -1,0 +1,73 @@
+# SPDX-FileCopyrightText: 2025 D4MAG3_WIZ4RD and contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+name: Translation Report
+description: Report a wrong, missing, or awkward translation.
+title: '[i18n] '
+labels: ['translation', 'i18n']
+body:
+  - type: dropdown
+    id: locale
+    attributes:
+      label: Locale
+      description: Which language is affected?
+      options:
+        - es — Español
+        - en — English
+        - pt — Português
+        - fr — Français
+        - de — Deutsch
+        - it — Italiano
+        - nl — Nederlands
+        - ja — Japanese (日本語)
+        - zh — Chinese (中文)
+        - ko — Korean (한국어)
+        - pl — Polski
+        - ru — Russian (Русский)
+        - Other — describe below
+    validations:
+      required: true
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity
+      description: What kind of problem is it?
+      options:
+        - wrong — Incorrect or misleading translation
+        - missing — Text shows the key id or falls back to another language
+        - awkward — Grammatically correct but unnatural phrasing
+      default: 0
+    validations:
+      required: true
+  - type: input
+    id: key
+    attributes:
+      label: Key or namespace
+      description: >-
+        The i18n key if you know it, or the page/section where the text
+        appears.
+      placeholder: notesPage.emptyHint
+    validations:
+      required: false
+  - type: textarea
+    id: current
+    attributes:
+      label: Current text
+      description: What does the UI show today?
+    validations:
+      required: true
+  - type: textarea
+    id: suggested
+    attributes:
+      label: Suggested fix
+      description: >-
+        What should it say instead? Keep placeholders like `{count}` and ICU
+        plural categories exactly as they are — only the words change.
+    validations:
+      required: true
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: Screenshot
+      description: Drag an image here if it helps locate the text (optional).
+    validations:
+      required: false
