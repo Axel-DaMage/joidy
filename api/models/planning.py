@@ -9,6 +9,9 @@ class PlanningAssignment(Base):
     __tablename__ = "planning_assignments"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    # Tenant owner (epic #2554, phase 3 — #2592). Backfilled to the bootstrap
+    # admin (id=1); every query filters on the authenticated user.
+    user_id: Mapped[int] = mapped_column(Integer, nullable=False, default=1, index=True)
     date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     goal_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("goals.id", ondelete="CASCADE"), nullable=False, index=True

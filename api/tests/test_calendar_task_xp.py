@@ -204,6 +204,37 @@ class TaskXPEventTest(CalendarTaskXPTestBase):
         self.assertEqual(len(self._xp_events("calendar_task_completed_no_time")), 2)
         self.assertEqual(len(self._xp_events("day_fully_planned")), 1)
 
+    def test_fully_planned_dedup_key_is_per_user(self) -> None:
+        """#2592 regression: a global ``day_fully_planned:<date>`` dedup key
+        starved every tenant after the first to fully plan that date — the
+        key now carries the user id so each tenant earns the bonus."""
+        self._seed_daily_activity()
+        day = dt.date(2099, 7, 20)
+        mine = CalendarTask(user_id=1, title="Mía", date=day)
+        theirs = CalendarTask(user_id=2, title="Ajena", date=day)
+        self.db.add_all([mine, theirs])
+        self.db.commit()
+
+        from routers.calendar_tasks import _award_task_xp
+
+        mine.done = True
+        _award_task_xp(self.db, mine)
+        theirs.done = True
+        _award_task_xp(self.db, theirs)
+        self.db.commit()
+
+        bonus = self._xp_events("day_fully_planned")
+        self.assertEqual(len(bonus), 2)
+        self.assertEqual(
+            {e.dedup_key for e in bonus},
+            {f"day_fully_planned:1:{day}", f"day_fully_planned:2:{day}"},
+        )
+
+        # Same-user dedup still holds: re-completing mints no third award.
+        _award_task_xp(self.db, mine)
+        self.db.commit()
+        self.assertEqual(len(self._xp_events("day_fully_planned")), 2)
+
 
 class XPTableTest(CalendarTaskXPTestBase):
     def test_new_events_in_default_table(self) -> None:

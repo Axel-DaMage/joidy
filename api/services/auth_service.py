@@ -5,6 +5,8 @@ JWT Authentication Service.
 import ipaddress
 import logging
 import secrets
+from collections.abc import Generator, Iterator, MutableMapping
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -14,9 +16,10 @@ from config import settings
 from database import get_db
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from models.user import User
+from models.user import User, UserRole
 from services.env_file import get_effective_secret, get_persisted
-from services.exceptions import AuthenticationError
+from services.exceptions import AuthenticationError, ForbiddenError
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -192,18 +195,33 @@ def _create_token(
         claims["username"] = username
     if token_type == TOKEN_TYPE_REFRESH:
         claims["jti"] = jti or secrets.token_urlsafe(16)
-        if family_id:
-            claims["fam"] = family_id
+    if family_id:
+        # ``fam`` on refresh tokens traces the rotation chain; on access
+        # tokens it lets GET /auth/sessions flag the caller's own family
+        # (#2588).
+        claims["fam"] = family_id
     return jwt.encode(claims, secret, algorithm=ALGORITHM)
 
 
-def create_access_token(user_id: int, username: str = "user", role: str = "admin") -> str:
-    """Create a short-lived JWT access token (#1285)."""
+def create_access_token(
+    user_id: int,
+    username: str = "user",
+    role: str = "admin",
+    family_id: str | None = None,
+) -> str:
+    """Create a short-lived JWT access token (#1285).
+
+    ``family_id`` carries the session's refresh-token family into the ``fam``
+    claim so the sessions API can mark which listed family the calling
+    credential belongs to (#2588); tokens minted outside a session flow leave
+    it unset.
+    """
     return _create_token(
         user_id,
         username,
         TOKEN_TYPE_ACCESS,
         timedelta(minutes=settings.access_token_expire_minutes),
+        family_id=family_id,
         role=role,
     )
 
@@ -302,9 +320,64 @@ def _connection_host(conn: Any) -> str | None:
     return client.host if client else None
 
 
+def _enforce_active_user(db: Session, user_id: int) -> int:
+    """Reject a resolved ``user_id`` whose account was deactivated or deleted (#2587).
+
+    Access tokens are valid for hours and JWT verification alone knows nothing
+    about admin actions, so every ``get_current_user`` resolution re-checks the
+    users row: an inactive row → 403 (same ``Account disabled`` as
+    :func:`require_user`); a missing row means the account was deleted → 401 —
+    unless the users table is entirely empty, the legacy single-user mode where
+    ``user_id=1`` tokens and the loopback dev bypass have no row to check and
+    must keep working.
+    """
+    user = db.get(User, user_id)
+    if user is not None:
+        if not user.is_active:
+            raise ForbiddenError(detail="Account disabled")
+        return user_id
+    if db.scalar(select(User.id).limit(1)) is not None:
+        raise AuthenticationError(
+            detail="Not authenticated",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return user_id
+
+
+@contextmanager
+def db_session_from_scope(scope: MutableMapping[str, Any]) -> Iterator[Session]:
+    """Yield a short-lived DB session for auth checks outside FastAPI routes.
+
+    Auth surfaces that run below FastAPI's dependency layer — the ``/uploads``
+    ``SafeStaticFiles`` mount — cannot receive a session through
+    ``Depends(get_db)``, so ``_enforce_active_user`` needs another way in.
+    Resolving ``get_db`` through the ASGI app's ``dependency_overrides`` keeps
+    test (and embedder) overrides honored exactly like a routed endpoint;
+    unmodified, ``get_db`` itself yields a pooled ``SessionLocal`` that is
+    closed when this context exits (#2674).
+    """
+    app = scope.get("app")
+    get_db_fn = app.dependency_overrides.get(get_db, get_db) if app is not None else get_db
+    resolved = get_db_fn()
+    if isinstance(resolved, Session):
+        # Callable override returning a bare session — the caller owns it.
+        yield resolved
+        return
+    try:
+        db: Session = next(resolved)
+        yield db
+    finally:
+        # ``get_db`` and generator-style overrides must be resumed past their
+        # ``yield`` so their ``finally`` blocks run — the default ``get_db``
+        # closes its ``SessionLocal`` there.
+        if isinstance(resolved, Generator):
+            resolved.close()
+
+
 def get_current_user(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(security),
+    db: Session = Depends(get_db),
 ) -> int | None:
     """Dependency to get current user from Bearer token.
 
@@ -314,6 +387,10 @@ def get_current_user(
     token like any authenticated deployment.
     In production, auth is always required — missing AUTH_PASSWORD means
     no valid token can be issued, so all requests are rejected.
+
+    Once the users table is seeded it is authoritative (#2587): tokens whose
+    account was deactivated or deleted are rejected here, not just on
+    ``require_user``-gated routes.
     """
     auth_password = _effective_auth_password()
     if not auth_password:
@@ -324,7 +401,7 @@ def get_current_user(
             )
         client_host = _connection_host(request)
         if _is_loopback(client_host):
-            return 1
+            return _enforce_active_user(db, 1)
         # Non-loopback dev client: fall through to token validation.
         if not credentials:
             logger.warning(
@@ -343,12 +420,21 @@ def get_current_user(
             detail="Invalid or expired token",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    return user_id
+    return _enforce_active_user(db, user_id)
+
+
+# Header an INTERNAL_API_TOKEN caller may send to act on behalf of a
+# specific user (#2595). Per-user vault roots mean the vault watcher must
+# attribute file events to the owning user; the header is honoured *only*
+# alongside the service credential — a user JWT's own ``sub`` claim always
+# wins, so the header can never be used for privilege escalation.
+INTERNAL_USER_ID_HEADER = "X-User-Id"  # noqa: S105 — header name, not a password
 
 
 def get_current_user_or_internal(
     request: Request,
     credentials: HTTPAuthorizationCredentials = Depends(security),
+    db: Session = Depends(get_db),
 ) -> int | None:
     """Dedicated dependency for routes also reachable by internal services.
 
@@ -356,10 +442,25 @@ def get_current_user_or_internal(
     addition to a user JWT. The service token is validated here and never
     goes through ``/auth/login`` or ``verify_password`` — it is unrelated to
     ``AUTH_PASSWORD`` (#1275).
+
+    With the service token, an optional ``X-User-Id: <id>`` header selects
+    the tenancy context (per-user vault roots, #2595): the vault watcher
+    derives it from the ``.users/{id}`` path segment. A malformed or
+    non-positive value fails closed with 401 — a worker bug must not
+    silently collapse onto the bootstrap user and leak sibling data.
     """
     if credentials and verify_internal_token(credentials.credentials):
-        return 1
-    return get_current_user(request, credentials)
+        requested = request.headers.get(INTERNAL_USER_ID_HEADER)
+        if requested is None:
+            return 1
+        try:
+            user_id = int(requested.strip())
+        except (TypeError, ValueError):
+            raise AuthenticationError(detail="Invalid X-User-Id header") from None
+        if user_id < 1:
+            raise AuthenticationError(detail="Invalid X-User-Id header")
+        return user_id
+    return get_current_user(request, credentials, db)
 
 
 def get_current_user_obj(
@@ -379,7 +480,37 @@ def get_current_user_obj(
     for a since-deleted account. Callers decide how to treat a missing row;
     role checks must fail closed.
     """
-    user_id = get_current_user(request, credentials)
+    user_id = get_current_user(request, credentials, db)
     if user_id is None:
         return None
     return db.get(User, user_id)
+
+
+def require_user(user: User | None = Depends(get_current_user_obj)) -> User:
+    """Dependency resolving the authenticated request to an active ``User`` row.
+
+    Fails closed on every gap: no token / dev-bypass with no seeded row → 401
+    (``AuthenticationError``, ``WWW-Authenticate: Bearer``); a row the admin
+    deactivated → 403 — the account exists but may no longer act (#2587).
+    Role-gated routes layer :func:`require_admin` on top of this.
+    """
+    if user is None:
+        raise AuthenticationError(
+            detail="Not authenticated",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if not user.is_active:
+        raise ForbiddenError(detail="Account disabled")
+    return user
+
+
+def require_admin(user: User = Depends(require_user)) -> User:
+    """Dependency gating a route to admin accounts (#2587).
+
+    The check runs against the database row — not the JWT ``role`` claim —
+    so a demotion takes effect immediately instead of lingering until the
+    access token expires. Non-admin authenticated callers get a uniform 403.
+    """
+    if user.role != UserRole.ADMIN:
+        raise ForbiddenError(detail="Admin role required")
+    return user

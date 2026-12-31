@@ -54,7 +54,7 @@ class TestStartupCompletedXp:
         events = _xp_events(db_session, "ritual_startup_completed")
         assert len(events) == 1
         assert events[0].xp == 10
-        assert events[0].dedup_key == f"ritual:{_today().isoformat()}:ritual_startup_completed"
+        assert events[0].dedup_key == f"ritual:{USER}:{_today().isoformat()}:ritual_startup_completed"
 
     def test_complete_is_deduped_per_day(self, db_session):
         goal = _goal(db_session)
@@ -229,7 +229,7 @@ class TestStreakMilestones:
         monkeypatch.setattr(
             ritual_service,
             "record_system_checkin",
-            lambda db, key, day: _FakeStreak(),
+            lambda db, key, day, **_kw: _FakeStreak(),
         )
         monkeypatch.setattr(
             ritual_service,
@@ -274,9 +274,9 @@ class TestStreakMilestones:
         only — not again every following day (#1807)."""
         self._stub_checkin(monkeypatch, 30)
         today = _today()
-        ritual_service._checkin_ritual_streak(db_session, today)
-        ritual_service._checkin_ritual_streak(db_session, today + timedelta(days=1))
-        ritual_service._checkin_ritual_streak(db_session, today + timedelta(days=2))
+        ritual_service._checkin_ritual_streak(db_session, USER, today)
+        ritual_service._checkin_ritual_streak(db_session, USER, today + timedelta(days=1))
+        ritual_service._checkin_ritual_streak(db_session, USER, today + timedelta(days=2))
         assert _xp_count(db_session, "ritual_streak_milestone_7") == 1
         assert _xp_count(db_session, "ritual_streak_milestone_30") == 1
 
@@ -292,7 +292,7 @@ class TestStreakMilestones:
         )
         db_session.commit()
         self._stub_checkin(monkeypatch, 30)
-        ritual_service._checkin_ritual_streak(db_session, _today())
+        ritual_service._checkin_ritual_streak(db_session, USER, _today())
         assert _xp_count(db_session, "ritual_streak_milestone_7") == 1
         # Milestones not yet in the ledger still pay once.
         assert _xp_count(db_session, "ritual_streak_milestone_30") == 1
@@ -303,7 +303,7 @@ class TestStreakMilestones:
         class _FakeStreak:
             checkins: list = []
 
-        def fake_checkin(db, system_key, day):
+        def fake_checkin(db, system_key, day, **_kw):
             calls.append((system_key, day))
             return _FakeStreak()
 

@@ -58,7 +58,7 @@ privada. No copies solo `database/` si quieres conservar adjuntos y archivos
 administrados.
 
 La importación directa de una base de datos existente de PostgreSQL 16 no está
-incluida todavía. El spike de PGlite informa PostgreSQL 19 y no demuestra una
+incluida todavía. El runtime PGlite informa PostgreSQL 19 y no demuestra una
 migración de datos PG16; mantén la instalación Docker existente y su backup
 hasta que la ruta de migración se publique y valide.
 
@@ -192,8 +192,11 @@ En Windows el icono va a la zona de notificación de la barra de tareas.
   `desktop/src-tauri/tauri.conf.json` (`plugins.updater.pubkey`). Si se
   regenera el par de claves, hay que actualizar ese campo — y todas las
   installs previas dejan de poder actualizar (la firma no verifica).
-- Sin `TAURI_SIGNING_PRIVATE_KEY` el workflow compila y sube instaladores
-  sin firma del updater y no genera `latest.json`; avisa con `::warning::`.
+- Sin `TAURI_SIGNING_PRIVATE_KEY` el workflow **falla** antes de compilar
+  (#2315): un bundle sin clave publica un updater incapaz de verificar
+  actualizaciones y no genera `latest.json`. La única excepción es un
+  `workflow_dispatch` con `allow_unsigned=true` (smoke tests de pipeline);
+  los eventos `release: [published]` siempre fallan en cerrado.
 - En Windows, el workflow importa el PFX temporalmente y Tauri firma los
   artefactos Authenticode durante el build. Sin esos secretos, el build sigue
   siendo posible, pero Windows puede mostrar SmartScreen.

@@ -212,7 +212,7 @@ class _Plan:
     warnings: list[str] = field(default_factory=list)
 
 
-def scan_export(root: str, target_folder: str) -> _Plan:
+def scan_export(root: str, target_folder: str, user_id: int | None = 1) -> _Plan:
     """Walk the export tree and build the normalized write plan.
 
     ``root`` is the already-confined absolute export directory. Returns a
@@ -220,7 +220,7 @@ def scan_export(root: str, target_folder: str) -> _Plan:
     vault-rel POSIX target) for link rewriting.
     """
     plan = _Plan()
-    vault_root = get_effective_vault_path()
+    vault_root = get_effective_vault_path(user_id)
     target_abs = os.path.realpath(os.path.join(vault_root, *target_folder.split("/"))) if vault_root else ""
     csv_groups: dict[str, list[_PlanEntry]] = {}
     seen_targets: dict[str, str] = {}
@@ -313,21 +313,30 @@ def _atomic_write_bytes(path: str, data: bytes) -> None:
         raise
 
 
-def _is_regenerated_index(resolved: str) -> bool:
+def _is_regenerated_index(resolved: str, user_id: int | None = 1) -> bool:
     """True when the existing file is one of our generated index pages."""
     try:
-        with open_confined_vault_file(resolved, "r") as f:
+        with open_confined_vault_file(resolved, "r", user_id=user_id) as f:
             head = f.read(len(INDEX_MARKER) + 16)
     except (OSError, UnicodeDecodeError):
         return False
     return head.lstrip().startswith(INDEX_MARKER)
 
 
-def _emit_text(resolved: str, target_rel: str, content: str, *, generated: bool, dry_run: bool, report: dict) -> None:
+def _emit_text(
+    resolved: str,
+    target_rel: str,
+    content: str,
+    *,
+    generated: bool,
+    dry_run: bool,
+    report: dict,
+    user_id: int | None = 1,
+) -> None:
     """Write one text file, honoring the dedupe/collision policy."""
     existing: str | None = None
     try:
-        with open_confined_vault_file(resolved, "r") as f:
+        with open_confined_vault_file(resolved, "r", user_id=user_id) as f:
             existing = f.read()
     except FileNotFoundError:
         existing = None
@@ -340,13 +349,13 @@ def _emit_text(resolved: str, target_rel: str, content: str, *, generated: bool,
         if existing == content:
             report["skipped"].append(target_rel)
             return
-        if not (generated and _is_regenerated_index(resolved)):
+        if not (generated and _is_regenerated_index(resolved, user_id)):
             report["skipped"].append(target_rel)
             report["warnings"].append(f"skipped {target_rel}: existing file differs — not overwriting user content")
             return
         if not dry_run:
             try:
-                with open_confined_vault_file(resolved, "w") as f:
+                with open_confined_vault_file(resolved, "w", user_id=user_id) as f:
                     f.write(content)
             except OSError:
                 logger.warning("Import write failed: %s", resolved, exc_info=True)
@@ -357,7 +366,7 @@ def _emit_text(resolved: str, target_rel: str, content: str, *, generated: bool,
 
     if not dry_run:
         try:
-            with open_confined_vault_file(resolved, "w", create_parents=True) as f:
+            with open_confined_vault_file(resolved, "w", create_parents=True, user_id=user_id) as f:
                 f.write(content)
         except OSError:
             logger.warning("Import write failed: %s", resolved, exc_info=True)
@@ -396,12 +405,18 @@ def _emit_bytes(resolved: str, target_rel: str, data: bytes, *, dry_run: bool, r
     report["created"].append(target_rel)
 
 
-def _resolve_target(vault_root: str, target_rel: str) -> str | None:
+def _resolve_target(vault_root: str, target_rel: str, user_id: int | None = 1) -> str | None:
     candidate = os.path.join(vault_root, *target_rel.split("/"))
-    return resolve_confined_source_path(candidate, require_markdown=target_rel.lower().endswith(".md"))
+    return resolve_confined_source_path(candidate, require_markdown=target_rel.lower().endswith(".md"), user_id=user_id)
 
 
-def run_import(export_root: str, target_folder: str = DEFAULT_TARGET_FOLDER, *, dry_run: bool = False) -> dict:
+def run_import(
+    export_root: str,
+    target_folder: str = DEFAULT_TARGET_FOLDER,
+    *,
+    dry_run: bool = False,
+    user_id: int | None = 1,
+) -> dict:
     """Execute the import plan; return ``{created, updated, skipped, failed, warnings[]}``.
 
     ``export_root`` must already be a confined, existing directory (the router
@@ -409,16 +424,16 @@ def run_import(export_root: str, target_folder: str = DEFAULT_TARGET_FOLDER, *, 
     Per-file failures never abort the run — they land in ``failed``/``warnings``.
     """
     report: dict[str, list] = {"created": [], "updated": [], "skipped": [], "failed": [], "warnings": []}
-    vault_root = get_effective_vault_path()
+    vault_root = get_effective_vault_path(user_id)
     if not vault_root:
         report["warnings"].append("vault path is not configured")
         return report
 
-    plan = scan_export(export_root, target_folder)
+    plan = scan_export(export_root, target_folder, user_id)
     report["warnings"].extend(plan.warnings)
 
     for entry in plan.entries:
-        resolved = _resolve_target(vault_root, entry.target_rel)
+        resolved = _resolve_target(vault_root, entry.target_rel, user_id)
         if resolved is None:
             report["skipped"].append(entry.target_rel)
             report["warnings"].append(f"skipped {entry.target_rel}: target resolves outside vault confinement")
@@ -433,7 +448,9 @@ def run_import(export_root: str, target_folder: str = DEFAULT_TARGET_FOLDER, *, 
                 report["skipped"].append(entry.target_rel)
                 report["warnings"].append(f"skipped {entry.source_rel}: csv could not be parsed")
                 continue
-            _emit_text(resolved, entry.target_rel, rendered, generated=True, dry_run=dry_run, report=report)
+            _emit_text(
+                resolved, entry.target_rel, rendered, generated=True, dry_run=dry_run, report=report, user_id=user_id
+            )
             continue
 
         try:
@@ -453,7 +470,9 @@ def run_import(export_root: str, target_folder: str = DEFAULT_TARGET_FOLDER, *, 
         converted = convert_callouts(text)
         converted = convert_unknown_blocks(converted)
         converted = rewrite_links(converted, entry.source_rel, plan.link_map, report["warnings"])
-        _emit_text(resolved, entry.target_rel, converted, generated=False, dry_run=dry_run, report=report)
+        _emit_text(
+            resolved, entry.target_rel, converted, generated=False, dry_run=dry_run, report=report, user_id=user_id
+        )
 
     return report
 

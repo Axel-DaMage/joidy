@@ -328,6 +328,13 @@ def test_get_cors_origins_dev_fallback(monkeypatch):
     assert main_module._get_cors_origins() == ["*"]
 
 
+def test_get_cors_origins_desktop_empty(monkeypatch):
+    """Desktop env is production-hardened — no wildcard CORS fallback (#2315)."""
+    monkeypatch.setattr(settings, "cors_allowed_origins", "")
+    monkeypatch.setattr(settings, "app_env", "desktop")
+    assert main_module._get_cors_origins() == []
+
+
 # ─── SafeStaticFiles._unauthorized ────────────────────────────────────────────
 
 
@@ -346,3 +353,42 @@ def test_static_files_unauthorized_dev_bypass(monkeypatch):
     monkeypatch.setattr(settings, "app_env", "development")
     monkeypatch.setattr(settings, "auth_password", "")
     assert main_module.SafeStaticFiles._unauthorized(_scope()) is None
+
+
+def test_static_files_unauthorized_desktop_bypass(monkeypatch):
+    """Desktop keeps the no-AUTH_PASSWORD bypass (#2315): the bundled
+    single-user frontend serves <img>/<a> embeds without Bearer tokens, so
+    /uploads must stay open on loopback like development."""
+    monkeypatch.setattr(settings, "app_env", "desktop")
+    monkeypatch.setattr(settings, "auth_password", "")
+    assert main_module.SafeStaticFiles._unauthorized(_scope()) is None
+
+
+# ─── APP_ENV=desktop posture (#2315) ──────────────────────────────────────────
+
+
+def test_lifespan_desktop_allows_missing_auth_password(monkeypatch):
+    """Unlike production, desktop must NOT refuse to boot without
+    AUTH_PASSWORD — the bundled single-user app has none by design."""
+    monkeypatch.setattr(settings, "app_env", "desktop")
+    monkeypatch.setattr(settings, "auth_password", "")
+    monkeypatch.setattr("database.SessionLocal", lambda: _EmptyGoalsDB())
+    _run_lifespan()  # must not raise the production AUTH_PASSWORD guard
+
+
+def test_lifespan_desktop_refuses_placeholder_secret_key(monkeypatch):
+    """Desktop is production-hardened: a placeholder SECRET_KEY refuses to
+    boot (forgeable JWTs) rather than degrading to a warning (#2315)."""
+    monkeypatch.setattr(settings, "app_env", "desktop")
+    monkeypatch.setattr(settings, "auth_password", "")
+    monkeypatch.setattr(settings, "secret_key", "change_this_to_a_random_secret_key")
+    with pytest.raises(RuntimeError, match="SECRET_KEY"):
+        _run_lifespan()
+
+
+def test_debug_endpoint_disabled_under_desktop(client, monkeypatch):
+    """/debug is hidden under APP_ENV=desktop — same attack-surface posture
+    as production (#2315)."""
+    monkeypatch.setattr(settings, "app_env", "desktop")
+    resp = client.get("/debug")
+    assert resp.status_code == 404

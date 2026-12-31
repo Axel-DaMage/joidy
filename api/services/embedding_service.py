@@ -75,12 +75,13 @@ def record_embedding_failure(db: Session, note_id: int, error_message: str) -> N
     # a fresh SessionLocal and may execute before the creating transaction
     # commits. Recording must degrade to a no-op, not raise IntegrityError
     # (#1463).
-    if db.get(Note, note_id) is None:
+    note = db.get(Note, note_id)
+    if note is None:
         logger.debug("[embedding] failure not recorded — note_id=%s not visible in this session", note_id)
         return
     failure = db.query(EmbeddingFailure).filter(EmbeddingFailure.note_id == note_id).first()
     if failure is None:
-        failure = EmbeddingFailure(note_id=note_id, attempts=0)
+        failure = EmbeddingFailure(note_id=note_id, attempts=0, user_id=note.user_id)
         db.add(failure)
 
     failure.attempts += 1
@@ -113,12 +114,13 @@ def clear_embedding_failure(db: Session, note_id: int) -> None:
     db.commit()
 
 
-def get_retryable_embedding_notes(db: Session, limit: int = 20) -> list[Note]:
+def get_retryable_embedding_notes(db: Session, limit: int = 20, user_id: int = 1) -> list[Note]:
     """Get notes whose embeddings failed but are still retryable (not dead-lettered)."""
     now = datetime.now(UTC)
     max_attempts = settings.embedding_retry_max_attempts
     failures = (
         db.query(EmbeddingFailure)
+        .filter(EmbeddingFailure.user_id == user_id)
         .filter(EmbeddingFailure.attempts < max_attempts)
         .filter((EmbeddingFailure.next_retry_at.is_(None)) | (EmbeddingFailure.next_retry_at <= now))
         .order_by(EmbeddingFailure.updated_at.asc())
@@ -156,11 +158,12 @@ def _redact_error(text: str) -> str:
     return _PATH_RE.sub("<path>", text)
 
 
-def get_dead_letter_entries(db: Session, limit: int = 50) -> list[dict]:
+def get_dead_letter_entries(db: Session, limit: int = 50, user_id: int = 1) -> list[dict]:
     """Get embedding failures that exceeded max retry attempts (dead letter queue)."""
     max_attempts = settings.embedding_retry_max_attempts
     failures = (
         db.query(EmbeddingFailure)
+        .filter(EmbeddingFailure.user_id == user_id)
         .filter(EmbeddingFailure.attempts >= max_attempts)
         .order_by(EmbeddingFailure.updated_at.desc())
         .limit(limit)
@@ -177,9 +180,13 @@ def get_dead_letter_entries(db: Session, limit: int = 50) -> list[dict]:
     ]
 
 
-def reset_dead_letter_entry(db: Session, note_id: int) -> bool:
+def reset_dead_letter_entry(db: Session, note_id: int, user_id: int = 1) -> bool:
     """Reset a dead-lettered failure so it can be retried."""
-    failure = db.query(EmbeddingFailure).filter(EmbeddingFailure.note_id == note_id).first()
+    failure = (
+        db.query(EmbeddingFailure)
+        .filter(EmbeddingFailure.note_id == note_id, EmbeddingFailure.user_id == user_id)
+        .first()
+    )
     if not failure:
         return False
     failure.attempts = 0
@@ -189,10 +196,14 @@ def reset_dead_letter_entry(db: Session, note_id: int) -> bool:
     return True
 
 
-def purge_dead_letters(db: Session) -> int:
+def purge_dead_letters(db: Session, user_id: int = 1) -> int:
     """Remove all dead-lettered failures."""
     max_attempts = settings.embedding_retry_max_attempts
-    count = db.query(EmbeddingFailure).filter(EmbeddingFailure.attempts >= max_attempts).delete()
+    count = (
+        db.query(EmbeddingFailure)
+        .filter(EmbeddingFailure.user_id == user_id, EmbeddingFailure.attempts >= max_attempts)
+        .delete()
+    )
     db.commit()
     logger.info("Purged %d dead letter entries", count)
     return count
