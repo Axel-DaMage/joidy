@@ -179,7 +179,12 @@ def test_revoke_session_kills_whole_family(client: TestClient):
         rotated = client.post("/auth/refresh", json={"refresh_token": login["refresh_token"]})
         assert rotated.status_code == 200
         rotated_refresh = rotated.json()["refresh_token"]
+        rotated_access = rotated.json()["access_token"]
         family_id = _family_of(rotated_refresh)
+
+        listed = client.get("/auth/sessions", headers={"Authorization": f"Bearer {rotated_access}"}).json()["sessions"]
+        assert listed[0]["family_id"] == family_id
+        assert listed[0]["current"] is True
 
         response = client.delete(f"/auth/sessions/{family_id}")
         assert response.status_code == 200
@@ -225,6 +230,7 @@ def test_admin_revoke_all_sessions(client: TestClient, db_session):
     db_session.commit()
     target_one = _seed_token(db_session, user_id=7, family_id="fam-t1", jti="jti-t1", username="vic")
     target_two = _seed_token(db_session, user_id=7, family_id="fam-t2", jti="jti-t2", username="vic")
+    target_two_rotated = _seed_token(db_session, user_id=7, family_id="fam-t2", jti="jti-t2-rotated", username="vic")
     admin_own = _seed_token(db_session, user_id=1, family_id="fam-admin", jti="jti-admin")
 
     response = client.delete("/users/7/sessions")
@@ -234,9 +240,11 @@ def test_admin_revoke_all_sessions(client: TestClient, db_session):
 
     db_session.refresh(target_one)
     db_session.refresh(target_two)
+    db_session.refresh(target_two_rotated)
     db_session.refresh(admin_own)
     assert target_one.revoked_at is not None
     assert target_two.revoked_at is not None
+    assert target_two_rotated.revoked_at is not None
     # Only the target's families die — the admin's own session is untouched.
     assert admin_own.revoked_at is None
 

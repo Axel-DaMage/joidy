@@ -223,22 +223,31 @@ def revoke_by_family_id(db: Session, family_id: str, user_id: int) -> bool:
 def revoke_all_for_user(db: Session, user_id: int) -> int:
     """Revoke every family of ``user_id`` (deactivation/deletion #2587, admin revocation #2588).
 
-    Returns the number of rows marked — already-revoked rows are skipped so
-    re-running is idempotent.
+    Returns the number of distinct sessions (families) marked — rotation can
+    leave several token rows inside one family, while already-revoked rows are
+    skipped so re-running is idempotent.
     """
-    result = cast(
-        CursorResult,
-        db.execute(
-            update(RefreshToken)
-            .where(
+    family_ids = {
+        row[0]
+        for row in db.execute(
+            select(RefreshToken.family_id).where(
                 RefreshToken.user_id == user_id,
                 RefreshToken.revoked_at.is_(None),
             )
-            .values(revoked_at=_now())
-        ),
+        ).all()
+    }
+    if not family_ids:
+        return 0
+    db.execute(
+        update(RefreshToken)
+        .where(
+            RefreshToken.user_id == user_id,
+            RefreshToken.revoked_at.is_(None),
+        )
+        .values(revoked_at=_now())
     )
     db.commit()
-    return result.rowcount or 0
+    return len(family_ids)
 
 
 def purge_expired_tokens(db: Session) -> int:
