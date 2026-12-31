@@ -1350,24 +1350,26 @@ def get_events(
     }
 
 
-def _webhook_candidates(db: Session, repo_full_name: str) -> tuple[list[tuple[str, int]], int | None]:
-    """``(secret, owner_user_id)`` pairs a delivery may be signed with (#2594).
+def _webhook_candidates(db: Session, repo_full_name: str) -> tuple[list[tuple[str, int | None]], list[int]]:
+    """``(secret, owner_user_id | None)`` pairs a delivery may be signed with (#2594).
 
     Several users can now track the same upstream repo, so every per-repo
     secret on a matching ``GitHubRepo`` row is a candidate — the row's
     ``user_id`` tells us which tenant the event belongs to. The global
-    ``GITHUB_WEBHOOK_SECRET`` still covers manually configured hooks; a
-    delivery verified by it is attributed to the tracked repo's owner (or
-    resolved later from the sender's GitHub account).
+    ``GITHUB_WEBHOOK_SECRET`` still covers manually configured hooks; it is
+    paired with ``None`` because a globally verified delivery is shared repo
+    state — the caller fans it out over ``owner_ids`` (every tenant tracking
+    the repo) instead of attributing it to the first row only (#2661).
     """
     rows: list[GitHubRepo] = []
     if repo_full_name:
         rows = list(db.execute(select(GitHubRepo).where(GitHubRepo.full_name == repo_full_name)).scalars().all())
-    candidates = [(r.webhook_secret, r.user_id) for r in rows if r.webhook_secret]
-    owner_id = rows[0].user_id if rows else None
+    candidates: list[tuple[str, int | None]] = [(r.webhook_secret, r.user_id) for r in rows if r.webhook_secret]
+    # Every tenant tracking this repo — fan-out targets for the global secret.
+    owner_ids = list(dict.fromkeys(r.user_id for r in rows))
     if settings.github_webhook_secret:
-        candidates.append((settings.github_webhook_secret, owner_id or 1))
-    return candidates, owner_id
+        candidates.append((settings.github_webhook_secret, None))
+    return candidates, owner_ids
 
 
 @webhook_router.post("/webhook")
@@ -1400,28 +1402,40 @@ async def receive_webhook(
     if isinstance(payload.get("sender"), dict):
         sender = payload["sender"].get("login", "")
 
-    candidates, owner_id = await asyncio.to_thread(_webhook_candidates, db, repo_full_name)
+    candidates, owner_ids = await asyncio.to_thread(_webhook_candidates, db, repo_full_name)
     if not candidates or not x_hub_signature_256:
         raise HTTPException(status_code=401, detail="Invalid webhook signature")
-    event_user_id: int | None = None
+    matched_user_id: int | None = None
+    signature_ok = False
     for secret, candidate_user_id in candidates:
         expected = "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
         if hmac.compare_digest(expected, x_hub_signature_256):
-            event_user_id = candidate_user_id
+            matched_user_id = candidate_user_id
+            signature_ok = True
             break
-    if event_user_id is None:
+    if not signature_ok:
         raise HTTPException(status_code=401, detail="Invalid webhook signature")
 
-    if owner_id is None:
+    if matched_user_id is not None:
+        # A per-repo secret verified — the delivery lands in that tenant only.
+        event_user_ids = [matched_user_id]
+    elif owner_ids:
+        # The global secret verified: one shared hook serves the whole
+        # deployment, so the event fans out to every tenant tracking the
+        # repo — attributing it to rows[0].user_id starved the other
+        # owners (#2661 review).
+        event_user_ids = owner_ids
+    else:
         # The global secret verified a repo nobody tracks — attribute the
-        # event to the sender's linked account when known (#2594).
-        sender_id = None
+        # event to the sender's linked account when known (#2594), else the
+        # bootstrap user.
+        event_user_ids = [1]
         if isinstance(payload.get("sender"), dict):
             sender_id = payload["sender"].get("id")
-        if sender_id is not None:
-            token_row = await asyncio.to_thread(its.get_token_by_account, db, its.PROVIDER_GITHUB, sender_id)
-            if token_row:
-                event_user_id = token_row.user_id
+            if sender_id is not None:
+                token_row = await asyncio.to_thread(its.get_token_by_account, db, its.PROVIDER_GITHUB, sender_id)
+                if token_row:
+                    event_user_ids = [token_row.user_id]
 
     event_type = x_github_event or "unknown"
     action = payload.get("action", "")
@@ -1433,16 +1447,20 @@ async def receive_webhook(
         # creation): acknowledge without recording a bogus event.
         return {"status": "ignored", "event_type": event_type}
 
-    event = await asyncio.to_thread(
-        gh_svc.process_webhook_event,
-        db,
-        repo_full_name,
-        gh_event_type,
-        action,
-        sender,
-        payload,
-        event_user_id,
-    )
+    event = None
+    for uid in event_user_ids:
+        processed = await asyncio.to_thread(
+            gh_svc.process_webhook_event,
+            db,
+            repo_full_name,
+            gh_event_type,
+            action,
+            sender,
+            payload,
+            uid,
+        )
+        if event is None:
+            event = processed
 
     return {"status": "received", "event_id": event.id if event else None}
 

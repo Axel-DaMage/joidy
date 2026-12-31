@@ -23,6 +23,7 @@ from models.config import SystemConfig
 from models.gamification import UserStats
 from models.github import GitHubEvent, GitHubRepo
 from models.integration_token import IntegrationToken
+from models.mood_entry import MoodEntry
 from models.note import Note
 from models.sync_state import SyncState
 from models.telegram_user_link import TelegramUserLink
@@ -286,6 +287,67 @@ def test_webhook_rejects_unknown_signature(client, db_session):
     assert resp.status_code == 401
 
 
+def test_webhook_global_secret_fans_out_to_all_repo_owners(client, db_session, monkeypatch):
+    """PR #2661 review: a delivery verified by the global
+    GITHUB_WEBHOOK_SECRET is shared repo state — every tenant tracking the
+    repo gets their own event row, not just ``rows[0].user_id``."""
+    monkeypatch.setattr("routers.integrations.github.settings.github_webhook_secret", "global-secret")
+    repo1 = _add_repo(db_session, 1, "org/fanout-2661")
+    repo2 = _add_repo(db_session, 2, "org/fanout-2661")
+
+    payload = {
+        "repository": {"full_name": "org/fanout-2661"},
+        "sender": {"login": "alice", "id": 42},
+        "action": "opened",
+        "issue": {"number": 9, "id": 9009},
+    }
+    resp = _signed_webhook(client, "global-secret", payload)
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "received"
+    assert resp.json()["event_id"] is not None
+
+    # Scoped by repo name: earlier tests may leave committed event rows.
+    events = (
+        db_session.query(GitHubEvent)
+        .join(GitHubRepo, GitHubEvent.repo_id == GitHubRepo.id)
+        .filter(GitHubRepo.full_name == "org/fanout-2661")
+        .all()
+    )
+    by_user = {e.user_id: e for e in events}
+    assert sorted(by_user) == [1, 2]
+    assert by_user[1].repo_id == repo1.id
+    assert by_user[2].repo_id == repo2.id
+
+
+def test_webhook_per_repo_secret_does_not_fan_out(client, db_session, monkeypatch):
+    """The fan-out is scoped to the global secret: a delivery verified by one
+    tenant's per-repo secret still lands in that tenancy only — each user's
+    own hook delivers separately, so recording for every owner would
+    double-count when both hooks exist."""
+    monkeypatch.setattr("routers.integrations.github.settings.github_webhook_secret", "global-secret")
+    _add_repo(db_session, 1, "org/single-2661", secret="secret-u1")
+    repo2 = _add_repo(db_session, 2, "org/single-2661", secret="secret-u2")
+
+    payload = {
+        "repository": {"full_name": "org/single-2661"},
+        "sender": {"login": "alice", "id": 42},
+        "action": "opened",
+        "issue": {"number": 3, "id": 9003},
+    }
+    resp = _signed_webhook(client, "secret-u2", payload)
+    assert resp.status_code == 200
+
+    events = (
+        db_session.query(GitHubEvent)
+        .join(GitHubRepo, GitHubEvent.repo_id == GitHubRepo.id)
+        .filter(GitHubRepo.full_name == "org/single-2661")
+        .all()
+    )
+    assert len(events) == 1
+    assert events[0].user_id == 2
+    assert events[0].repo_id == repo2.id
+
+
 # ── telegram links ──────────────────────────────────────────────────────
 
 
@@ -469,3 +531,63 @@ def test_status_falls_back_to_bootstrap_stats_row_pre_2659(db_session):
     reply = telegram_service._cmd_status(db_session, 2)
     assert "XP: 321" in reply
     assert "Streak: 4" in reply
+
+
+# ── telegram allowlist link-path bypass (PR #2661 review) ────────────────
+
+
+def test_telegram_allowlist_bypasses_for_link_claim(db_session, monkeypatch):
+    """With TELEGRAM_ALLOWED_USER_ID restricted to the bootstrap sender, an
+    unmapped sender issuing /link must still reach the claim path —
+    otherwise the allowlist deadlocks onboarding for good."""
+    monkeypatch.setattr("config.settings.telegram_bot_token", "")
+    monkeypatch.setattr("config.settings.telegram_allowed_user_id", "111")
+
+    link = telegram_service.create_link_code(db_session, 2)
+    update = _tg_update(f"/link {link.link_code}", telegram_user_id=555, chat_id=777, update_id=990002)
+    result = asyncio.run(telegram_service.handle_update(db_session, update))
+
+    assert result["handled"] is True
+    assert result["command"] == "link"
+    assert "Linked" in result["reply"]
+    claimed = telegram_service.get_link_by_telegram_id(db_session, 555)
+    assert claimed is not None and claimed.user_id == 2
+
+
+def test_telegram_allowlist_bypasses_for_linked_sender(db_session, monkeypatch):
+    """A sender holding a claimed telegram_user_links row keeps reaching
+    their own account under a restricted allowlist — routing resolves to
+    the linked user, not the bootstrap tenant."""
+    monkeypatch.setattr("config.settings.telegram_bot_token", "")
+    monkeypatch.setattr("config.settings.telegram_allowed_user_id", "111")
+
+    link = telegram_service.create_link_code(db_session, 2)
+    assert telegram_service.claim_link_code(db_session, link.link_code, telegram_user_id=555, chat_id=777)
+
+    update = _tg_update("/checkin 3 bypasslinked", telegram_user_id=555, chat_id=777, update_id=990003)
+    result = asyncio.run(telegram_service.handle_update(db_session, update))
+
+    assert result["handled"] is True
+    assert result["command"] == "checkin"
+    mood = db_session.query(MoodEntry).filter(MoodEntry.note == "bypasslinked").one()
+    assert mood.user_id == 2
+
+
+def test_telegram_allowlist_still_gates_unmapped_senders(db_session, monkeypatch):
+    """The bypass is narrow: under a restricted allowlist an unmapped sender
+    is refused for every command but /link — which reaches the claim path
+    (a bad code earns the claim reply, not the allowlist refusal)."""
+    monkeypatch.setattr("config.settings.telegram_bot_token", "")
+    monkeypatch.setattr("config.settings.telegram_allowed_user_id", "111")
+
+    update = _tg_update("/note bypassblocked", telegram_user_id=999, chat_id=999, update_id=990004)
+    result = asyncio.run(telegram_service.handle_update(db_session, update))
+    assert result["handled"] is False
+    assert result["reason"] == "unauthorized"
+    assert db_session.query(Note).filter(Note.title == "bypassblocked").all() == []
+
+    update = _tg_update("/link WRONGCODE", telegram_user_id=999, chat_id=999, update_id=990005)
+    result = asyncio.run(telegram_service.handle_update(db_session, update))
+    assert result["handled"] is True
+    assert result["command"] == "link"
+    assert "Invalid" in result["reply"]

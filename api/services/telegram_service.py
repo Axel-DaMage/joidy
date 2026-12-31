@@ -17,6 +17,9 @@ Per-user routing (#2594): a shared bot serves every joidy account. The
 claims in-chat with ``/link <code>``. While *no* link exists at all the
 legacy single-user behavior holds (an allowed sender acts as user 1); once
 any link is claimed, unmapped senders are refused except ``/link``.
+Senders holding a claimed link and the ``/link`` claim path itself also
+bypass a configured ``TELEGRAM_ALLOWED_USER_ID`` — a restricted allowlist
+must not deadlock onboarding or lock linked senders out (#2661).
 
 Every incoming update is persisted to the ``telegram_events`` table for
 auditing and webhook retry de-duplication. Replies are sent back through
@@ -24,7 +27,8 @@ the Telegram ``sendMessage`` API when ``TELEGRAM_BOT_TOKEN`` is set.
 
 Configuration (all via Pydantic ``Settings`` / ``.env``):
 - ``TELEGRAM_BOT_TOKEN`` — required; without it the webhook answers 503.
-- ``TELEGRAM_ALLOWED_USER_ID`` — restricts the bot to one user.
+- ``TELEGRAM_ALLOWED_USER_ID`` — restricts the bot to one user (claimed-link
+  senders and ``/link`` still get through so the allowlist cannot deadlock).
 - ``TELEGRAM_WEBHOOK_SECRET`` — verified against Telegram's
   ``X-Telegram-Bot-Api-Secret-Token`` header when set.
 
@@ -698,7 +702,24 @@ async def handle_update(db: Session, update: dict[str, Any]) -> dict[str, Any]:
             await asyncio.to_thread(log_event, db, **base, status="ignored", response="duplicate update")
             return {"handled": False, "reason": "duplicate"}
 
-    if not is_authorized(base["telegram_user_id"]):
+    parsed = parse_command(text)
+
+    # ── Sender → joidy user resolution (#2594) ──────────────────────────
+    # A claimed telegram_user_links row decides the tenant. Without one the
+    # legacy single-user mapping holds *only* while no link exists at all;
+    # once any account is linked, unmapped senders are refused (except
+    # ``/link``, which is the claiming path itself). The lookup runs ahead of
+    # the allowlist gate so the gate can exempt the link paths below.
+    link = await asyncio.to_thread(get_link_by_telegram_id, db, base["telegram_user_id"])
+
+    # Allowlist gate (#2143) with a conservative link-path bypass (PR #2661
+    # review): a restricted TELEGRAM_ALLOWED_USER_ID would otherwise deadlock
+    # the bot — no unmapped sender could ever reach /link to onboard, and a
+    # sender holding a claimed link would be locked out of their own
+    # account. A claimed link row or the /link command itself therefore
+    # bypasses the allowlist; every other sender/command still requires it.
+    link_path = link is not None or (parsed is not None and parsed[0] == "link")
+    if not is_authorized(base["telegram_user_id"]) and not link_path:
         await asyncio.to_thread(
             _finish_event,
             db,
@@ -710,15 +731,7 @@ async def handle_update(db: Session, update: dict[str, Any]) -> dict[str, Any]:
         logger.info("Ignoring Telegram update from unauthorized user %s", base["telegram_user_id"])
         return {"handled": False, "reason": "unauthorized"}
 
-    parsed = parse_command(text)
-
-    # ── Sender → joidy user resolution (#2594) ──────────────────────────
-    # A claimed telegram_user_links row decides the tenant. Without one the
-    # legacy single-user mapping holds *only* while no link exists at all;
-    # once any account is linked, unmapped senders are refused (except
-    # ``/link``, which is the claiming path itself).
     joidy_user_id: int = TELEGRAM_USER_ID
-    link = await asyncio.to_thread(get_link_by_telegram_id, db, base["telegram_user_id"])
     if link is not None and link.user_id is not None:
         joidy_user_id = link.user_id
         if base["chat_id"] and link.chat_id != base["chat_id"]:
