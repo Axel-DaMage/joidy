@@ -61,7 +61,7 @@ def get_overview(db: Session, user_id: int, days: int = 180) -> dict:
         "xp_by_type": _xp_by_type(db, since),
         "seasonality": _seasonality(db, since),
         "mood_activity": _mood_activity(db, user_id, window_start, xp_map),
-        "goals": _goals(db),
+        "goals": _goals(db, user_id),
         "streaks": _streaks(db, stats),
         "github": _github(db, today),
         "summary": _summary(daily_activity, stats, days, prev),
@@ -209,15 +209,15 @@ def _pearson(xs: list[float], ys: list[float]) -> float | None:
     return round(min(1.0, max(-1.0, cov / denom)), 2)
 
 
-def _goals(db: Session) -> dict:
+def _goals(db: Session, user_id: int) -> dict:
     """Goal counts by state, per-temporality aggregates, and lifecycle funnel.
 
     Aggregated in SQL (``GROUP BY`` state / temporality) instead of scanning
     every goal row in Python (#1523). Averages are rounded in Python to keep
-    half-even rounding identical across PostgreSQL/SQLite backends. Goals stay
-    unscoped until #2592 adds ``Goal.user_id``.
+    half-even rounding identical across PostgreSQL/SQLite backends.
+    Scoped to ``user_id`` (#2592).
     """
-    state_rows = db.query(Goal.state, func.count(Goal.id)).group_by(Goal.state).all()
+    state_rows = db.query(Goal.state, func.count(Goal.id)).filter(Goal.user_id == user_id).group_by(Goal.state).all()
 
     by_state: dict[str, int] = {}
     funnel = {"created": 0, "activated": 0, "completed": 0, "abandoned": 0}
@@ -246,6 +246,7 @@ def _goals(db: Session) -> dict:
                 "avg_progress"
             ),
         )
+        .filter(Goal.user_id == user_id)
         .group_by(Goal.temporality)
         .all()
     )

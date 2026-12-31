@@ -67,6 +67,10 @@ class Goal(Base):
     __tablename__ = "goals"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    # Tenant owner (epic #2554, phase 3 — #2592). Existing rows backfilled to
+    # the bootstrap admin (id=1); every query filters on the authenticated
+    # user. Not a FK — same convention as the other user-scoped tables.
+    user_id: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     title: Mapped[str] = mapped_column(String(500), nullable=False)
     description: Mapped[str] = mapped_column(Text, default="")
 
@@ -123,6 +127,8 @@ class Goal(Base):
         Index("ix_goals_state", "state"),
         # get_completed_since filters on completed_at (#1524).
         Index("ix_goals_completed_at", "completed_at"),
+        # Per-user scoping (#2592).
+        Index("ix_goals_user_id", "user_id"),
     )
 
 

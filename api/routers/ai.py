@@ -218,7 +218,9 @@ def _recap_db_payload(db: Session, target_date: str, start: datetime, end: datet
     # XP and goals — query gamification events and goals
     from models.goal import Goal
 
-    goals_completed = db.query(Goal).filter(Goal.completed_at >= start, Goal.completed_at < end).count()
+    goals_completed = (
+        db.query(Goal).filter(Goal.user_id == user_id, Goal.completed_at >= start, Goal.completed_at < end).count()
+    )
 
     note_titles = [row[0] for row in db.query(Note.title).filter(*notes_filter).order_by(Note.id.asc()).limit(10).all()]
 
@@ -443,7 +445,13 @@ def _gather_chat_context(db: Session, user_id: int = 1) -> dict:
     Kept lightweight: only titles/counts are sent, never full note content,
     to limit PII exposure and token usage.
     """
-    goals = db.query(Goal).filter(Goal.state == GoalState.ACTIVE).order_by(Goal.created_at.desc()).limit(10).all()
+    goals = (
+        db.query(Goal)
+        .filter(Goal.user_id == user_id, Goal.state == GoalState.ACTIVE)
+        .order_by(Goal.created_at.desc())
+        .limit(10)
+        .all()
+    )
     goal_ctx = [
         {
             "title": g.title,
@@ -798,6 +806,7 @@ def _plan_suggest_db(
     open_tasks = (
         db.query(CalendarTask)
         .filter(
+            CalendarTask.user_id == user_id,
             CalendarTask.done.is_(False),
             or_(CalendarTask.date.is_(None), CalendarTask.date.between(week_start, week_end)),
         )

@@ -275,6 +275,7 @@ def _dedupe_ids(ids: list[int]) -> list[int]:
 
 def _validate_plan(
     db: Session,
+    user_id: int,
     primary_goal_id: int | None,
     secondary_goal_ids: list[int],
     light_task_ids: list[int],
@@ -290,7 +291,7 @@ def _validate_plan(
     secondary = [g for g in _dedupe_ids(secondary_goal_ids) if g != primary_goal_id]
     light = _dedupe_ids(light_task_ids)
     goal_ids = {*secondary, *([primary_goal_id] if primary_goal_id is not None else [])}
-    goals = {g.id: g for g in db.query(Goal).filter(Goal.id.in_(goal_ids)).all()}
+    goals = {g.id: g for g in db.query(Goal).filter(Goal.id.in_(goal_ids), Goal.user_id == user_id).all()}
     for goal_id in goal_ids:
         goal = goals.get(goal_id)
         if goal is None:
@@ -300,7 +301,10 @@ def _validate_plan(
                 detail=f"Goal {goal_id} is not plannable (state={goal.state.value})",
             )
     if light:
-        existing_tasks = {task.id for task in db.query(CalendarTask).filter(CalendarTask.id.in_(light)).all()}
+        existing_tasks = {
+            task.id
+            for task in db.query(CalendarTask).filter(CalendarTask.id.in_(light), CalendarTask.user_id == user_id).all()
+        }
         for task_id in light:
             if task_id not in existing_tasks:
                 raise RitualPlanTaskNotFound(detail=f"Light task {task_id} does not exist")
@@ -338,7 +342,7 @@ def complete_startup(
             raise RitualPlanModeInvalid(detail=f"Invalid plan_mode: {plan_mode!r}")
         if plan_mode == PLAN_MODE_COMMITTED and primary_goal_id is None:
             raise RitualPlanPrimaryRequired()
-        plan = _validate_plan(db, primary_goal_id, secondary_goal_ids, light_task_ids)
+        plan = _validate_plan(db, user_id, primary_goal_id, secondary_goal_ids, light_task_ids)
         now = datetime.now(UTC)
         session.startup_status = STARTUP_COMPLETED
         session.startup_step = RITUAL_STEPS[-1]
@@ -397,7 +401,7 @@ def commit_plan(
     if plan.get("plan_mode") == PLAN_MODE_OPEN:
         if primary_goal_id is None:
             raise RitualPlanPrimaryRequired()
-        validated = _validate_plan(db, primary_goal_id, secondary_goal_ids, light_task_ids)
+        validated = _validate_plan(db, user_id, primary_goal_id, secondary_goal_ids, light_task_ids)
         session.plan_json = {**plan, **validated, "plan_mode": PLAN_MODE_COMMITTED}
     # Already committed (or a legacy pre-#2510 plan): terminal — the call is
     # an idempotent no-op and the stored plan is left untouched.

@@ -75,7 +75,7 @@ def _dashboard_db_stats(db: Session, days: int, user_id: int) -> dict:
     """All sync DB aggregations for ``/dashboard`` — runs off the event loop
     (``asyncio.to_thread``) so the queries cannot starve other requests."""
     return {
-        "system": get_system_stats(db),
+        "system": get_system_stats(db, user_id),
         "activity": get_activity_stats(db, days),
         "mood_stats": get_mood_stats(db, user_id),
         "mood_history": [
