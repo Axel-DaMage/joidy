@@ -19,7 +19,13 @@ from models.planning import PlanningAssignment
 from services import shortlist_service as svc
 from services.timezone_utils import get_ritual_day
 
-TODAY = get_ritual_day()
+MODULE_NOW = svc.get_local_now()
+TODAY = get_ritual_day(MODULE_NOW)
+
+
+@pytest.fixture(autouse=True)
+def _freeze_shortlist_clock(monkeypatch):
+    monkeypatch.setattr(svc, "get_local_now", lambda: MODULE_NOW)
 
 
 def _goal(db, **kwargs) -> Goal:
