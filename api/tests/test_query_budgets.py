@@ -49,7 +49,9 @@ QUERY_BUDGETS: dict[str, int] = {
     # #2571 — +1: get_user_locale resolves the tenant's synced ui-preferences
     # blob (one IN lookup over the namespaced + legacy system_config keys).
     "POST /vault/write-daily": 8,
-    "POST /gamification/pomodoro": 26,
+    # #2571 — +1: pomodoro completion calls write_daily, whose get_user_locale
+    # performs the same per-tenant ui-preferences lookup as write-daily.
+    "POST /gamification/pomodoro": 27,
     "POST /calendar/tasks/{id}/done": 32,
     "DELETE /notes/{id}": 17,
     "POST /notes/bulk-delete": 19,
