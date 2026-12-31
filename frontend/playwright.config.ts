@@ -44,6 +44,14 @@ export default defineConfig({
     baseURL: process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:3000',
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
+    // Production builds register a service worker whose first activation
+    // calls clients.claim(); the app's controllerchange listener then does an
+    // unconditional window.location.reload() ~2-4s into every fresh context
+    // (#1310). That mid-test reload wipes non-URL state (open menus, modals,
+    // mounted lazy editors) and flakes any spec whose critical section is in
+    // flight when the SW activates. No spec exercises SW behaviour — block
+    // registration so every context loads the app once (#2294).
+    serviceWorkers: 'block',
   },
   projects: [
     {
