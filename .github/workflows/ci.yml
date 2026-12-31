@@ -152,6 +152,9 @@ jobs:
               - '**/Cargo.toml'
               - '**/Cargo.lock'
               - '.trivyignore'
+              # Distribution manifest — a PKGBUILD change must not slip
+              # past the security leg via docs_only (#2327).
+              - 'aur/**'
               - '.github/workflows/**'
               - '.github/actions/**'
             sbom:
@@ -161,6 +164,8 @@ jobs:
               - '**/package-lock.json'
               - '**/Cargo.toml'
               - '**/Cargo.lock'
+              # Distribution manifest — packaged content feeds the SBOM (#2327).
+              - 'aur/**'
               - 'REUSE.toml'
               - 'LICENSES/**'
               - 'scripts/generate_sbom.sh'

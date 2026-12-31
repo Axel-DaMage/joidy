@@ -1,7 +1,10 @@
 # SPDX-FileCopyrightText: 2025 D4MAG3_WIZ4RD and contributors
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-FROM node:22-alpine
+# Digest-pinned like the other service images (#2036 convention): a floating
+# `node:22-alpine` tag silently drifted the runtime away from CI's pinned
+# Node 22 builds (#2316). Dependabot refreshes the digest monthly.
+FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400
 
 ARG UID=1000
 ARG GID=1000

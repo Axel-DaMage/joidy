@@ -38,6 +38,12 @@ on:
         required: false
         default: true
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # Serialize, never cancel (#2327): builds take ~90min and a mid-flight
+  # kill can leave a release with half its installer assets attached.
+  cancel-in-progress: false
+
 # Fail closed: every job must declare its own permissions explicitly
 # (same convention as release.yml).
 permissions: {}
@@ -64,7 +70,9 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '22.19.0'
+          # Repo-canonical pin (#2133): every other workflow resolves the
+          # latest 22.x — an exact patch pin only goes stale (#2327).
+          node-version: '22'
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0

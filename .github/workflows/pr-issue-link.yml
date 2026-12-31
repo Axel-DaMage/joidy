@@ -16,6 +16,13 @@ on:
     # become enforceable when undrafted.
     types: [opened, edited, synchronize, reopened, labeled, unlabeled, ready_for_review]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # PR-scoped gate (#2327): rapid label toggles / edits queue runs on the
+  # same ref — an older run finishing last would leave stale check state,
+  # so the newest event wins.
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
