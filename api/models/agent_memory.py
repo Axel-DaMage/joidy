@@ -14,14 +14,14 @@ an opt-in ``POST /ai/memories/distill`` call.
 """
 
 from datetime import datetime
-from enum import Enum as PyEnum
+from enum import StrEnum
 
 from database import Base
 from sqlalchemy import DateTime, Enum, Index, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 
-def _enum_values(e: type[PyEnum]) -> list[str]:
+def _enum_values(e: type[StrEnum]) -> list[str]:
     """Persist the enum *values* (lowercase) — not the member names — so the
     API contract and the ai-service raw-SQL filters see ``'fact'`` rather
     than ``'FACT'`` (the codebase's uppercase-name convention would leak
@@ -29,7 +29,7 @@ def _enum_values(e: type[PyEnum]) -> list[str]:
     return [m.value for m in e]
 
 
-class AgentMemoryKind(str, PyEnum):
+class AgentMemoryKind(StrEnum):
     """Typed memory categories — also the unit of per-category user toggles."""
 
     FACT = "fact"  # durable statement about the user/world ("lives in Madrid")
@@ -38,7 +38,7 @@ class AgentMemoryKind(str, PyEnum):
     PERSON = "person"  # people in the user's life (names, roles, relations)
 
 
-class AgentMemorySource(str, PyEnum):
+class AgentMemorySource(StrEnum):
     """Provenance of a stored memory."""
 
     CONVERSATION = "conversation"  # extracted from a chat turn

@@ -180,7 +180,7 @@ Migración incremental (#2049): `api/services/goal_service.py` es el módulo de 
 
 **Inventario completo de routers registrados (`api/main.py`):**
 
-La API registra **41 módulos de routers** (34 en `api/routers/` + 7 en `api/routers/integrations/`), lo que equivale a **48 sitios de llamada `app.include_router(...)`** (47 activos en tiempo de ejecución; la bifurcación `system.router` / `system.disabled_router` es mutuamente excluyente según `POWER_MANAGEMENT_ENABLED`, y `vault_webhook` registra además el alias deprecado `deprecated_router` desde #2492).
+La API registra **42 módulos de routers** (35 en `api/routers/` + 7 en `api/routers/integrations/`), lo que equivale a **49 sitios de llamada `app.include_router(...)`** (48 activos en tiempo de ejecución; la bifurcación `system.router` / `system.disabled_router` es mutuamente excluyente según `POWER_MANAGEMENT_ENABLED`, y `vault_webhook` registra además el alias deprecado `deprecated_router` desde #2492).
 
 | Módulo | Prefijo | Autenticación | Propósito |
 |--------|---------|---------------|-----------|

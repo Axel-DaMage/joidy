@@ -301,4 +301,4 @@ async def extract_memories_endpoint(req: ExtractMemoriesRequest) -> dict[str, An
             if provider
             else f"Memory extraction failed ({type(exc).__name__})"
         )
-        raise HTTPException(status_code=500, detail=detail)
+        raise HTTPException(status_code=500, detail=detail) from exc

@@ -15,10 +15,10 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import agent_memory
-import database
 import pytest
 from config import settings
-from sqlalchemy import text
+from sqlalchemy import create_engine, text
+from sqlalchemy.pool import StaticPool
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS agent_memories (
@@ -43,19 +43,35 @@ CREATE TABLE IF NOT EXISTS system_config (
 
 
 @pytest.fixture
-def memory_db():
-    """Create the memory + settings tables on the test engine; wipe rows after."""
-    with database.engine.connect() as conn:
+def memory_db(monkeypatch):
+    """Create the memory + settings tables on a shared in-memory engine.
+
+    Plain ``sqlite:///:memory:`` gives each *thread* its own database under
+    SingletonThreadPool, and ``/chat`` recalls memories via
+    ``asyncio.to_thread`` — the worker thread would hit an empty DB
+    (``no such table: system_config``) and silently degrade to no injection.
+    ``StaticPool`` hands every thread the same connection
+    (``check_same_thread`` off), so fixture data is visible inside the
+    endpoint too.
+    """
+    eng = create_engine(
+        "sqlite:///:memory:",
+        poolclass=StaticPool,
+        connect_args={"check_same_thread": False},
+    )
+    monkeypatch.setattr(agent_memory, "engine", eng)
+    with eng.connect() as conn:
         for stmt in _DDL.strip().split(";"):
             stmt = stmt.strip()
             if stmt:
                 conn.execute(text(stmt))
         conn.commit()
-    yield database.engine
-    with database.engine.connect() as conn:
+    yield eng
+    with eng.connect() as conn:
         conn.execute(text("DELETE FROM agent_memories"))
         conn.execute(text("DELETE FROM system_config"))
         conn.commit()
+    eng.dispose()
 
 
 def _insert(engine, *, user_id=1, kind="fact", content="x", source="conversation", label=None, expires_at=None):
