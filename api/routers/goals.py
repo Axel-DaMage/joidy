@@ -549,7 +549,7 @@ def update_goal(
                 linked_note.content = sanitize_content(content)
                 db.commit()
                 write_to_vault(linked_note)
-                update_local_mtime(db, linked_note.id)
+                update_local_mtime(db, linked_note.id, user_id=linked_note.user_id)
                 db.commit()
 
     return _serialize_goal(goal, db)
@@ -1099,7 +1099,7 @@ def save_goal_content(
 
     if linked_note is not None:
         write_to_vault(linked_note)
-        update_local_mtime(db, linked_note.id)
+        update_local_mtime(db, linked_note.id, user_id=linked_note.user_id)
         db.commit()
 
     return _serialize_goal(goal, db)

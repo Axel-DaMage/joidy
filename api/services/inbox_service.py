@@ -636,7 +636,7 @@ def _move_vault_file(
         try:
             from services.sync_service import update_local_mtime
 
-            update_local_mtime(db, note.id)
+            update_local_mtime(db, note.id, user_id=note.user_id)
             db.commit()
         except Exception:
             logger.warning("update_local_mtime failed after move", exc_info=True)

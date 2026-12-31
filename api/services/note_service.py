@@ -411,7 +411,7 @@ def create_note(
         write_to_vault(note)
         from services.sync_service import update_local_mtime
 
-        update_local_mtime(db, note.id)
+        update_local_mtime(db, note.id, user_id=note.user_id)
         db.commit()
     invalidate_cache_groups("notes")
 
@@ -546,7 +546,7 @@ def update_note(
         write_to_vault(note)
         from services.sync_service import update_local_mtime
 
-        update_local_mtime(db, note.id)
+        update_local_mtime(db, note.id, user_id=note.user_id)
         db.commit()
     if content is not None:
         try:
