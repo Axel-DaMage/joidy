@@ -674,6 +674,7 @@
       "firstSeen": "첫 로그인",
       "expires": "만료",
       "revoke": "해지",
+      "revokeOthers": "다른 세션 모두 해지",
       "sessionRevoked": "세션을 해지했어요",
       "sessionsEmpty": "활성 세션이 없어요.",
       "apiDown": "프로필과 비밀번호 관리에는 사용자 API가 필요한데, 이 백엔드에서는 아직 사용할 수 없어요.",

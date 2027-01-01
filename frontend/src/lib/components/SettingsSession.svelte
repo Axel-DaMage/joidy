@@ -132,6 +132,8 @@
   let sessionsLoading = $state(true);
   let sessionsApiDown = $state(false);
   let revokingFamily = $state<string | null>(null);
+  let revokingOthers = $state(false);
+  const hasOtherSessions = $derived(sessionRows.some((s) => !s.isCurrent));
 
   function toRow(s: AuthSessionDto): SessionRow {
     return {
@@ -148,7 +150,11 @@
     try {
       // silent: a 404 just means the sessions API hasn't landed yet (#2588).
       const res = await api.auth.sessions({ silent: true });
-      sessionRows = (res?.sessions ?? []).map(toRow);
+      // Current session first; the API's last-activity order is preserved
+      // within each group (Array.sort is stable).
+      sessionRows = (res?.sessions ?? [])
+        .map(toRow)
+        .sort((a, b) => Number(b.isCurrent) - Number(a.isCurrent));
     } catch (e) {
       const status = (e as ApiRequestError)?.status;
       if (status === 404) {
@@ -172,6 +178,20 @@
       /* api already toasted the server detail */
     } finally {
       revokingFamily = null;
+    }
+  }
+
+  async function revokeOthers() {
+    if (revokingOthers) return;
+    revokingOthers = true;
+    try {
+      await api.auth.revokeOtherSessions();
+      sessionRows = sessionRows.filter((s) => s.isCurrent);
+      showNotification($t('settings.session.sessionRevoked'), 'success');
+    } catch {
+      /* api already toasted the server detail */
+    } finally {
+      revokingOthers = false;
     }
   }
 
@@ -337,6 +357,18 @@
         </li>
       {/each}
     </ul>
+    {#if hasOtherSessions}
+      <div class="row actions">
+        <button class="power-btn danger" onclick={revokeOthers} disabled={revokingOthers || revokingFamily !== null}>
+          {#if revokingOthers}
+            <LoaderCircle size={12} class="spin" />
+          {:else}
+            <Ban size={12} />
+          {/if}
+          {$t('settings.session.revokeOthers')}
+        </button>
+      </div>
+    {/if}
   {/if}
 </div>
 

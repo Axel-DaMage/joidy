@@ -100,6 +100,29 @@ def list_sessions(
     )
 
 
+@router.delete("/sessions/others")
+def revoke_other_sessions(
+    credentials: HTTPAuthorizationCredentials | None = Depends(security),
+    user_id: int = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Any:
+    """Revoke every session of the caller except the current one (#2730).
+
+    The "sign out everywhere else" action: stale logins accumulated over the
+    refresh-token lifetime are killed in one call while the presenting
+    session keeps working. The spared family comes from the access token's
+    ``fam`` claim; pre-#2588 tokens carry no claim, so every family is
+    revoked — the caller's access token still works until ``exp`` (the
+    documented stateless-JWT contract), after which they log in again.
+
+    Declared before ``/sessions/{family_id}`` so the literal path wins over
+    the parameter route.
+    """
+    keep = _bearer_family_id(credentials)
+    revoked = revoke_all_for_user(db, user_id, keep_family_id=keep)
+    return {"status": "ok", "revoked": revoked}
+
+
 @router.delete("/sessions/{family_id}")
 def revoke_session(
     family_id: str,
