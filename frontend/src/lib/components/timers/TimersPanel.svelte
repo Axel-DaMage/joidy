@@ -399,21 +399,21 @@
     justify-content: center;
     gap: var(--s2);
   }
-  /* Chip-sized controls (~32px) matching the .segctl-btn scale; the 40px
-     tap target survives as a transparent overlay (#2288). */
+  /* Chip-sized controls (~28px) matching the slimmed .segctl-btn scale; the
+     40px tap target survives as a transparent overlay (#2288). */
   .controls .btn {
     position: relative;
-    min-height: 32px;
+    min-height: 28px;
     padding: 0 var(--s3);
   }
   .controls .btn::before {
     content: '';
     position: absolute;
-    inset: -4px;
+    inset: -6px;
   }
   .controls .btn-icon {
-    width: 32px;
-    height: 32px;
+    width: 28px;
+    height: 28px;
   }
   .others {
     display: grid;
@@ -455,15 +455,15 @@
   }
   .other .btn-icon {
     position: relative;
-    width: 32px;
-    height: 32px;
+    width: 28px;
+    height: 28px;
     flex-shrink: 0;
   }
   /* 40px tap target (#2288). */
   .other .btn-icon::before {
     content: '';
     position: absolute;
-    inset: -4px;
+    inset: -6px;
   }
   .other-text .caption {
     overflow: hidden;

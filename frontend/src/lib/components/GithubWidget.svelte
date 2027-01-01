@@ -425,7 +425,7 @@
     /* Fixed footprint: the controls are visibility-hidden (not unmounted) on
        the notes tab, so the head row keeps identical height AND width across
        tabs — no layout shift in the panel below. */
-    min-height: 36px;
+    min-height: 30px;
   }
   .gh-ctrls-hidden .gh-search-wrap,
   .gh-ctrls-hidden .gh-filter-wrap {
@@ -434,13 +434,13 @@
 
   /* ── Tab switcher — shared .segctl chip chrome; shrink guard keeps the
      tabs from collapsing inside the header row. Tab chips are raised to the
-     same 36px as the action controls (the repo's a11y floor, #2055) so the
-     whole head reads as one control strip. ── */
+     same 30px as the action controls so the whole head reads as one
+     control strip; the 40px tap target survives on coarse pointers. ── */
   .gh-tabs {
     flex-shrink: 0;
   }
   .gh-tabs .segctl-btn {
-    min-height: 36px;
+    min-height: 30px;
   }
 
   .gh-updating {
@@ -460,7 +460,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    height: 36px;
+    height: 30px;
     padding: 0 8px;
     border: 1px solid var(--border);
     border-radius: var(--r);
@@ -491,14 +491,21 @@
     position: relative;
     display: grid;
     place-items: center;
-    width: 36px;
-    height: 36px;
+    width: 30px;
+    height: 30px;
     border: 1px solid var(--border);
     border-radius: var(--r);
     background: transparent;
     color: var(--text-muted);
     cursor: pointer;
     transition: color var(--t-fast), background var(--t-fast), border-color var(--t-fast);
+  }
+  /* 40px tap target (#2288): transparent overlay grows the hit area
+     without growing the 30px visual. */
+  .gh-icon-btn::before {
+    content: '';
+    position: absolute;
+    inset: -5px;
   }
   .gh-icon-btn:hover {
     color: var(--text-primary);
@@ -601,7 +608,7 @@
   }
 
   /* Absolutely anchored to the actions row's right edge so it overlays the
-     (hidden) controls' footprint — same 36px strip height as every other
+     (hidden) controls' footprint — same 30px strip height as every other
      header control. */
   .view-all-link {
     position: absolute;
@@ -610,7 +617,7 @@
     transform: translateY(-50%);
     display: inline-flex;
     align-items: center;
-    min-height: 36px;
+    min-height: 30px;
     font-size: 11px;
     color: var(--text-muted);
     text-decoration: none;
@@ -619,6 +626,12 @@
     font-family: var(--font-mono);
     transition: color var(--t-fast), background var(--t-fast);
   }
+  /* Same #2288 overlay: keeps the link's hit area at ~40px tall. */
+  .view-all-link::before {
+    content: '';
+    position: absolute;
+    inset: -5px -2px;
+  }
   .view-all-link:hover {
     color: var(--xp);
     background: var(--hover);
@@ -626,7 +639,7 @@
 
   /* ── Body — dynamic, scrolls inside the boxed panel ── */
   .github-body {
-    --gh-item-h: 32px;
+    --gh-item-h: 28px;
     display: flex;
     flex-direction: column;
     flex: 1 1 auto;
@@ -642,7 +655,7 @@
   .gh-item {
     display: flex; align-items: center; gap: 8px;
     min-height: var(--gh-item-h);
-    padding: 4px 12px; border-bottom: 1px solid var(--border-light);
+    padding: 3px 12px; border-bottom: 1px solid var(--border-light);
     text-decoration: none; color: var(--text-primary);
     transition: background var(--t-fast);
   }
@@ -666,8 +679,8 @@
     align-items: center;
     gap: var(--s2);
     width: 100%;
-    min-height: var(--gh-item-h, 32px);
-    padding: 4px 12px;
+    min-height: var(--gh-item-h, 28px);
+    padding: 3px 12px;
     border: none;
     border-bottom: 1px solid var(--border-light);
     background: transparent;

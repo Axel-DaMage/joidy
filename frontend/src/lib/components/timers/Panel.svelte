@@ -85,16 +85,16 @@
   }
   .head-actions :global(.btn) {
     position: relative;
-    min-height: 30px;
+    min-height: 28px;
     padding: var(--s1_5) var(--s2);
     font-size: 12px;
   }
   /* 40px tap target (#2288): transparent overlay grows the hit area
-     without growing the 30px visual. */
+     without growing the 28px visual. */
   .head-actions :global(.btn)::before {
     content: '';
     position: absolute;
-    inset: -5px -4px;
+    inset: -6px -4px;
   }
   .panel-body {
     flex: 1;
