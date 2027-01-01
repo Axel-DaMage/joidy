@@ -89,7 +89,7 @@
   ></textarea>
   <div class="qc-actions">
     <button
-      class="qc-btn qc-inbox-btn"
+      class="segctl-btn qc-btn"
       onclick={handleInboxCapture}
       disabled={submitting || submittingInbox || !text.trim()}
       aria-label={$_('quickCapture.toInbox')}
@@ -103,7 +103,7 @@
       <span>{$_('quickCapture.toInbox')}</span>
     </button>
     <button
-      class="qc-btn"
+      class="segctl-btn qc-btn qc-save"
       onclick={(e) => handleCapture({ x: e.clientX, y: e.clientY })}
       disabled={submitting || submittingInbox || !text.trim()}
       aria-label={$_('common.save')}
@@ -154,47 +154,23 @@
     color: var(--text-muted, rgba(255, 255, 255, 0.4));
   }
 
-  .qc-btn {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    padding: 6px 14px;
-    border: none;
-    border-radius: var(--r);
-    background: var(--accent, #e0e0e0);
-    color: var(--xp-contrast-text, var(--bg));
-    font-size: 12px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: opacity var(--t-fast);
-    align-self: flex-end;
-  }
-
+  /* Action pair — shared .segctl-btn chips of identical metrics; the
+     primary save keeps an accent treatment via .qc-save. */
   .qc-actions {
     display: flex;
     gap: 6px;
     justify-content: flex-end;
   }
 
-  .qc-inbox-btn {
-    background: var(--surface, rgba(255, 255, 255, 0.05));
-    border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
-    color: var(--text-muted, rgba(255, 255, 255, 0.6));
+  .qc-save {
+    border-color: var(--xp);
+    color: var(--xp);
   }
 
-  .qc-inbox-btn:not(:disabled):hover {
-    color: var(--text-primary, inherit);
-    border-color: var(--accent, #e0e0e0);
-  }
-
-  .qc-btn:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-
-  .qc-btn:not(:disabled):hover {
-    opacity: 0.85;
+  .qc-save:not(:disabled):hover {
+    border-color: var(--xp);
+    color: var(--xp);
+    background: color-mix(in srgb, var(--xp) 10%, transparent);
   }
 
   .qc-spinner {
@@ -231,7 +207,7 @@
     flex-shrink: 0;
   }
   .quick-capture.compact .qc-btn {
-    padding: 6px 10px;
+    padding: 0 10px;
   }
   .quick-capture.compact .qc-btn > span {
     display: none;

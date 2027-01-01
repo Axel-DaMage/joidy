@@ -786,6 +786,54 @@ textarea.input {
   opacity: 1;
 }
 
+/* ── Segmented controls ────────────────────────────────────────────────────────
+   Shared chip-style toggle pairs: every button carries its own 1px border so
+   active and inactive states have identical box metrics — only color changes. */
+.segctl {
+  display: inline-flex;
+  gap: var(--s1);
+  flex-wrap: wrap;
+}
+
+.segctl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  font-family: var(--font-mono);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    border-color var(--t-fast),
+    color var(--t-fast),
+    background var(--t-fast);
+}
+
+.segctl-btn:hover {
+  color: var(--text-primary);
+  border-color: var(--text-muted);
+}
+
+.segctl-btn.active,
+.segctl-btn[aria-pressed='true'] {
+  border-color: var(--xp);
+  color: var(--xp);
+  background: color-mix(in srgb, var(--xp) 10%, transparent);
+}
+
+.segctl-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 /* ── Progress bars ───────────────────────────────────────────────────────────── */
 .progress-track {
   height: 2px;

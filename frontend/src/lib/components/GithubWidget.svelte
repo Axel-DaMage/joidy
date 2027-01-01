@@ -179,10 +179,10 @@
 <div class="gh-panel">
   <div class="gh-panel-head">
     {#if githubConnected}
-      <div class="gh-seg" role="group" aria-label={$t('widgets.tabGithub')}>
+      <div class="segctl gh-tabs" role="group" aria-label={$t('widgets.tabGithub')}>
         <button
           type="button"
-          class={['gh-seg-btn', { active: activeTab === 'github' }]}
+          class={['segctl-btn', { active: activeTab === 'github' }]}
           aria-pressed={activeTab === 'github'}
           onclick={() => handleTabClick('github')}
         >
@@ -195,7 +195,7 @@
         </button>
         <button
           type="button"
-          class={['gh-seg-btn', { active: activeTab === 'recent-notes' }]}
+          class={['segctl-btn', { active: activeTab === 'recent-notes' }]}
           aria-pressed={activeTab === 'recent-notes'}
           onclick={() => handleTabClick('recent-notes')}
         >
@@ -417,39 +417,10 @@
     min-width: 0;
   }
 
-  /* ── Tab switcher — same segmented treatment as the app-header control ── */
-  .gh-seg {
-    display: flex;
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    overflow: hidden;
+  /* ── Tab switcher — shared .segctl chip chrome; shrink guard keeps the
+     tabs from collapsing inside the header row. ── */
+  .gh-tabs {
     flex-shrink: 0;
-  }
-  .gh-seg-btn {
-    min-height: 36px;
-    padding: 0 10px;
-    border: none;
-    border-left: 1px solid var(--border);
-    background: transparent;
-    color: var(--text-muted);
-    font-size: 11px;
-    font-weight: 600;
-    font-family: var(--font-mono);
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    transition: color var(--t-fast), background var(--t-fast);
-  }
-  .gh-seg-btn:first-child {
-    border-left: none;
-  }
-  .gh-seg-btn:hover {
-    color: var(--text-secondary);
-  }
-  .gh-seg-btn.active {
-    color: var(--xp);
-    background: color-mix(in srgb, var(--xp) 12%, transparent);
   }
 
   .gh-updating {
@@ -795,7 +766,7 @@
   }
 
   @media (pointer: coarse) {
-    .gh-seg-btn,
+    .gh-tabs .segctl-btn,
     .filter-btn {
       min-height: 44px;
     }

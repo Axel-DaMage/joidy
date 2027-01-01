@@ -353,10 +353,10 @@
       {/if}
     </label>
 
-    <div class="hist-seg" role="group" aria-label={$t('goalsPage.history.stateLabel')}>
+    <div class="segctl hist-seg" role="group" aria-label={$t('goalsPage.history.stateLabel')}>
       {#each HISTORY_STATE_FILTERS as s (s)}
         <button
-          class={{ active: historyStateFilter === s }}
+          class={['segctl-btn', { active: historyStateFilter === s }]}
           aria-pressed={historyStateFilter === s}
           onclick={() => (historyStateFilter = s)}
         >
@@ -366,10 +366,10 @@
       {/each}
     </div>
 
-    <div class="hist-seg" role="group" aria-label={$t('goalsPage.history.rangeLabel')}>
+    <div class="segctl hist-seg" role="group" aria-label={$t('goalsPage.history.rangeLabel')}>
       {#each HISTORY_RANGE_OPTIONS as r (r)}
         <button
-          class={{ active: historyRangeDays === r }}
+          class={['segctl-btn', { active: historyRangeDays === r }]}
           aria-pressed={historyRangeDays === r}
           onclick={() => (historyRangeDays = r)}
         >
@@ -629,36 +629,8 @@
     border: none;
     cursor: pointer;
   }
-  .hist-seg {
-    display: flex;
-    height: 32px;
-    padding: 2px;
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-  }
-  .hist-seg button {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--s1_5);
-    padding: 0 var(--s2_5);
-    font-size: 12px;
-    white-space: nowrap;
-    color: var(--text-secondary);
-    background: none;
-    border: none;
-    border-radius: var(--r);
-    cursor: pointer;
-    transition:
-      color var(--t-fast),
-      background var(--t-fast);
-  }
-  .hist-seg button:hover {
-    background: var(--hover);
-  }
-  .hist-seg button.active {
-    color: var(--xp);
-    background: color-mix(in srgb, var(--xp) 14%, transparent);
-  }
+  /* Filter chip groups — shared .segctl chrome; only the count badge
+     stays local. */
   .hist-seg-count {
     font-family: var(--font-mono);
     font-size: 10px;
@@ -832,7 +804,6 @@
     }
     .hist-seg {
       max-width: 100%;
-      overflow-x: auto;
     }
     .hist-ev-time {
       display: none;

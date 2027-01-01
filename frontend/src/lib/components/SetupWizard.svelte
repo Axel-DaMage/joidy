@@ -884,10 +884,10 @@ import { refreshRitual } from '$lib/stores/ritual';
               <span class="field-label" id="ob-secondary-label"
                 >{$t('setupWizard.secondaryLimit')}</span
               >
-              <div class="segmented" role="group" aria-labelledby="ob-secondary-label">
+              <div class="segctl ob-seg" role="group" aria-labelledby="ob-secondary-label">
                 <button
                   type="button"
-                  class={['seg', { active: secondaryMode === 'auto' }]}
+                  class={['segctl-btn', { active: secondaryMode === 'auto' }]}
                   onclick={() => {
                     secondaryMode = 'auto';
                     ritualEdited = true;
@@ -896,7 +896,7 @@ import { refreshRitual } from '$lib/stores/ritual';
                 >
                 <button
                   type="button"
-                  class={['seg', { active: secondaryMode === 'manual' }]}
+                  class={['segctl-btn', { active: secondaryMode === 'manual' }]}
                   onclick={() => {
                     secondaryMode = 'manual';
                     ritualEdited = true;
@@ -1338,30 +1338,11 @@ import { refreshRitual } from '$lib/stores/ritual';
     flex: 1;
   }
 
-  .segmented {
+  /* Secondary-limit pair — shared .segctl chip chrome; the row also hosts
+     the manual-limit input so it keeps block-flex + centering. */
+  .ob-seg {
     display: flex;
     align-items: center;
-    gap: 8px;
-  }
-
-  .seg {
-    flex: 0 0 auto;
-    padding: 8px 14px;
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    color: var(--text-secondary);
-    font-size: 12px;
-    font-family: var(--font-sans);
-    cursor: pointer;
-    transition:
-      border-color var(--t-fast),
-      color var(--t-fast);
-  }
-
-  .seg.active {
-    border-color: var(--xp);
-    color: var(--text-primary);
   }
 
   .seg-input {

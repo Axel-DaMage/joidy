@@ -201,35 +201,10 @@
     align-items: center;
     gap: var(--s2);
   }
-  .header-segmented {
-    display: flex;
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    overflow: hidden;
-  }
-  .header-segmented-btn {
+  /* Header trailing segmented control — shared .segctl chip chrome;
+     the 40px floor keeps short labels clickable. */
+  .header-seg .segctl-btn {
     min-width: 40px;
-    min-height: 26px;
-    padding: 0 10px;
-    border: none;
-    border-left: 1px solid var(--border);
-    background: transparent;
-    color: var(--text-muted);
-    font-size: 11px;
-    font-weight: 600;
-    font-family: var(--font-mono);
-    cursor: pointer;
-    transition: all var(--t-fast);
-  }
-  .header-segmented-btn:first-child {
-    border-left: none;
-  }
-  .header-segmented-btn:hover {
-    color: var(--text-secondary);
-  }
-  .header-segmented-btn.active {
-    color: var(--xp);
-    background: color-mix(in srgb, var(--xp) 12%, transparent);
   }
   .header-action {
     display: grid;
