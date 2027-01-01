@@ -119,7 +119,14 @@ class Concept(Base):
         secondary=concept_prerequisites,
         primaryjoin="Concept.id == concept_prerequisites.c.concept_id",
         secondaryjoin="Concept.id == concept_prerequisites.c.prerequisite_id",
-        backref="dependents",
+        back_populates="dependents",
+    )
+    dependents: Mapped[list["Concept"]] = relationship(
+        "Concept",
+        secondary=concept_prerequisites,
+        primaryjoin="Concept.id == concept_prerequisites.c.prerequisite_id",
+        secondaryjoin="Concept.id == concept_prerequisites.c.concept_id",
+        back_populates="prerequisites",
     )
     progress: Mapped[list["ConceptProgress"]] = relationship(
         "ConceptProgress", back_populates="concept", cascade="all, delete-orphan"

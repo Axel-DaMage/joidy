@@ -3460,7 +3460,7 @@
     "revokeError": "Błąd unieważniania linku udostępniania"
   },
   "shareModal": {
-    "publicHint": "Linki udostępniania działają obecnie tylko w tej sieci.",
+    "publicHint": "Linki udostępniania są na razie dostępne tylko z Twoich urządzeń.",
     "publicEnable": "Udostępnij linki publicznie",
     "publicEnabling": "Włączanie…",
     "publicEnabled": "Dostęp publiczny włączony — linki zadziałają publicznie za kilka sekund.",
@@ -3550,7 +3550,11 @@
     "gold": "Złoty",
     "green": "Zielony",
     "purple": "Purpurowy",
-    "orange": "Pomarańczowy"
+    "orange": "Pomarańczowy",
+    "yellow": "Żółty",
+    "sky": "Błękitny",
+    "indigo": "Indygo",
+    "crimson": "Karmazynowy"
   },
   "apiErrors": {
     "sessionExpired": "Twoja sesja wygasła. Zaloguj się ponownie.",

@@ -3460,7 +3460,7 @@
     "revokeError": "Erreur lors de la révocation du lien de partage"
   },
   "shareModal": {
-    "publicHint": "Les liens de partage ne fonctionnent actuellement que sur ce réseau.",
+    "publicHint": "Les liens de partage ne sont accessibles que depuis vos propres appareils pour l'instant.",
     "publicEnable": "Rendre les liens accessibles publiquement",
     "publicEnabling": "Activation…",
     "publicEnabled": "Accès public activé — les liens fonctionneront publiquement dans quelques secondes.",
@@ -3550,7 +3550,11 @@
     "gold": "Doré",
     "green": "Vert",
     "purple": "Pourpre",
-    "orange": "Orange"
+    "orange": "Orange",
+    "yellow": "Jaune",
+    "sky": "Bleu ciel",
+    "indigo": "Indigo",
+    "crimson": "Cramoisi"
   },
   "apiErrors": {
     "sessionExpired": "Votre session a expiré. Veuillez vous reconnecter.",
