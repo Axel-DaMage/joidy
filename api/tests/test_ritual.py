@@ -562,6 +562,15 @@ class TestRouter:
         assert client.post("/ritual/startup/step", json={"step": "bad step!"}).status_code == 422
         assert client.post("/ritual/startup/step", json={"step": ""}).status_code == 422
 
+    @pytest.mark.parametrize("pointer", ["light:checkin", "light:daily_note", "focus:checkin"])
+    def test_step_endpoint_accepts_route_scoped_pointer(self, client, pointer):
+        """#2683: the frontend persists the encoded resume pointer
+        ``"<route>:<step>"`` — the schema must accept ``:`` and the session
+        must store it verbatim so ``parseResumePointer`` can read it back."""
+        resp = client.post("/ritual/startup/step", json={"step": pointer})
+        assert resp.status_code == 200
+        assert resp.json()["startup_step"] == pointer
+
     def test_step_endpoint_accepts_data_payload(self, client):
         resp = client.post("/ritual/startup/step", json={"step": "empty", "data": {"energy": 3}})
         assert resp.status_code == 200
