@@ -456,7 +456,7 @@ def read_goal_file(goal_id: int, user_id: int | None = 1) -> dict | None:
     obj_dir = get_objectives_dir(user_id)
     if not obj_dir:
         return None
-    for f in obj_dir.glob(f"{goal_id}_*.md"):
+    for f in sorted(obj_dir.glob(f"{goal_id}_*.md"), key=lambda p: _goal_file_sort_key(p, goal_id)):
         content = f.read_text(encoding="utf-8")
         return _parse_goal_content(content)
     return None
@@ -483,13 +483,20 @@ def _parse_goal_content(content: str) -> dict:
         else:
             body_lines.append(line)
 
+    # The first real ``# Title`` heading wins: files written while a goal had
+    # an empty title start the body with bare ``#`` lines (``slugify("")``
+    # also produced the corrupt ``{id}_.md`` twin), so checking only
+    # ``body_lines[0]`` misses the actual title several lines down.
     title = ""
-    if body_lines:
-        first = body_lines[0].strip()
-        if first.startswith("# "):
-            title = first[1:].strip()
+    title_idx = 1
+    for i, line in enumerate(body_lines):
+        stripped = line.strip()
+        if stripped.startswith("# ") and stripped[2:].strip():
+            title = stripped[2:].strip()
+            title_idx = i + 1
+            break
 
-    body = "\n".join(body_lines[1:]).strip()
+    body = "\n".join(body_lines[title_idx:]).strip()
 
     return {
         "title": frontmatter.get("title", title),
@@ -521,15 +528,41 @@ def goal_file_source_path(filepath: Path, user_id: int | None = 1) -> str:
         return filepath.name
 
 
+def _goal_file_sort_key(filepath: Path, goal_id: int) -> tuple[bool, str]:
+    """Canonical-first ordering for ``{goal_id}_*.md`` candidates.
+
+    The corrupt empty-slug twin ``{goal_id}_.md`` (written when the goal had
+    an empty title) always sorts last so slugged files win regardless of the
+    arbitrary glob order.
+    """
+    return (filepath.stem == f"{goal_id}_", filepath.name)
+
+
+def _remove_stale_goal_twin(obj_dir: Path, goal_id: int, keep: Path | None = None) -> None:
+    """Delete the corrupt ``{goal_id}_.md`` twin when a canonical file exists.
+
+    The twin is ``joidy_managed`` and would shadow the good file on the next
+    vault restore, so it is safe to remove — but only after verifying the
+    marker, since the frontmatter check is what proves Joidy owns the file.
+    """
+    stale = obj_dir / f"{goal_id}_.md"
+    if stale == keep or not stale.is_file():
+        return
+    try:
+        parsed = _parse_goal_content(stale.read_text(encoding="utf-8"))
+    except Exception:
+        return
+    if str(parsed.get("joidy_managed", "")).lower() == "true":
+        stale.unlink()
+
+
 def update_goal_file(goal_id: int, title: str, content: str, metadata: dict, user_id: int | None = 1) -> Path | None:
     obj_dir = get_objectives_dir(user_id)
     if not obj_dir:
         return None
 
-    filepath = None
-    for f in obj_dir.glob(f"{goal_id}_*.md"):
-        filepath = f
-        break
+    matches = sorted(obj_dir.glob(f"{goal_id}_*.md"), key=lambda f: _goal_file_sort_key(f, goal_id))
+    filepath = matches[0] if matches else None
 
     if not filepath:
         s = slugify(title)
@@ -550,6 +583,7 @@ def update_goal_file(goal_id: int, title: str, content: str, metadata: dict, use
         content_lines.append(f"\n{content}\n")
 
     _atomic_write_text(filepath, "\n".join(content_lines))
+    _remove_stale_goal_twin(obj_dir, goal_id, keep=filepath)
     return filepath
 
 
@@ -558,10 +592,34 @@ def delete_goal_file(goal_id: int, user_id: int | None = 1) -> bool:
     if not obj_dir:
         return False
 
-    for f in obj_dir.glob(f"{goal_id}_*.md"):
-        f.unlink()
-        return True
-    return False
+    matches = sorted(obj_dir.glob(f"{goal_id}_*.md"), key=lambda f: _goal_file_sort_key(f, goal_id))
+    if not matches:
+        return False
+
+    # Delete the canonical file first, then any managed duplicates: leaving a
+    # stray ``joidy_managed`` twin behind would resurrect the goal on the next
+    # vault restore.
+    matches[0].unlink()
+    for f in matches[1:]:
+        try:
+            parsed = _parse_goal_content(f.read_text(encoding="utf-8"))
+        except Exception:
+            logger.warning("Skipping unreadable duplicate goal file: %s", f, exc_info=True)
+            continue
+        if str(parsed.get("joidy_managed", "")).lower() == "true":
+            f.unlink()
+    return True
+
+
+def _goal_candidate_score(filepath: Path, parsed: dict, goal_id: int) -> tuple:
+    """Rank duplicate files sharing one goal_id; the higher tuple wins.
+
+    A non-empty parsed title is the dominant signal — the corrupt ``{id}_.md``
+    twin has none — then a slugged filename beats the empty-slug twin, then
+    richer frontmatter (e.g. ``note_id`` present) breaks remaining ties. Equal
+    scores keep the first file in sorted order, so ranking is deterministic.
+    """
+    return (bool(parsed.get("title")), filepath.stem != f"{goal_id}_", len(parsed))
 
 
 def restore_goals_from_vault(db: Session, user_id: int | None = 1) -> dict:
@@ -581,6 +639,11 @@ def restore_goals_from_vault(db: Session, user_id: int | None = 1) -> dict:
     # re-applies note_id/tag_id/parent_id after all goals exist.
     pending_refs: list[tuple[int, dict]] = []
 
+    # Dedupe by goal_id first: a goal once synced with an empty title left a
+    # corrupt ``{id}_.md`` twin next to the canonical ``{id}_<slug>.md``, and
+    # the corrupt file sorts first — first-sorted wins would restore empty
+    # titles and shadow the good file.
+    candidates: dict[int, tuple[tuple, Path, dict]] = {}
     for f in sorted(obj_dir.glob("*.md")):
         try:
             content = f.read_text(encoding="utf-8")
@@ -604,6 +667,13 @@ def restore_goals_from_vault(db: Session, user_id: int | None = 1) -> dict:
         except (ValueError, TypeError):
             continue
 
+        score = _goal_candidate_score(f, parsed, goal_id)
+        current = candidates.get(goal_id)
+        if current is None or score > current[0]:
+            candidates[goal_id] = (score, f, parsed)
+
+    for goal_id in sorted(candidates):
+        _, f, parsed = candidates[goal_id]
         try:
             # Savepoint per goal: one malformed/corrupt file must not abort
             # the whole restore (e.g. legacy files with enum values written
