@@ -23,9 +23,7 @@
   aria-label={label}
   style="--m-i:{Math.min(index, 6)}"
 >
-  <div class="widget-content">
-    {@render children?.()}
-  </div>
+  {@render children?.()}
 </div>
 
 <style>
@@ -36,11 +34,6 @@
     overflow: hidden;
     box-shadow: none;
     flex-shrink: 1;
-    min-height: 0;
-  }
-
-  .widget-content {
-    width: 100%;
     min-height: 0;
   }
 
