@@ -250,33 +250,35 @@
             </span>
           </header>
 
-          {#if $ritualLoadState === 'unavailable'}
-            <p class="muted">{$t('today.ritual.unavailable')}</p>
-          {:else if !$ritualSession}
-            <p class="muted">{$t('today.ritual.loading')}</p>
-          {:else}
-            <p class="ritual-prop muted">{$t('today.ritual.valueProp')}</p>
-            <div class="ritual-actions">
-              {#if $ritualDoStartupAvailable}
+          <div class="ritual-body">
+            {#if $ritualLoadState === 'unavailable'}
+              <p class="muted">{$t('today.ritual.unavailable')}</p>
+            {:else if !$ritualSession}
+              <p class="muted">{$t('today.ritual.loading')}</p>
+            {:else}
+              <p class="ritual-prop muted">{$t('today.ritual.valueProp')}</p>
+              <div class="ritual-actions">
+                {#if $ritualDoStartupAvailable}
+                  <button
+                    type="button"
+                    class="btn btn-primary ritual-cta"
+                    onclick={() => requestStartup()}
+                  >
+                    <Sunrise size={14} />
+                    {$t('ritual.doStartup')}
+                  </button>
+                {/if}
                 <button
                   type="button"
-                  class="btn btn-primary ritual-cta"
-                  onclick={() => requestStartup()}
+                  class="ritual-skip"
+                  disabled={skipping}
+                  onclick={() => void skipRitual()}
                 >
-                  <Sunrise size={14} />
-                  {$t('ritual.doStartup')}
+                  {$t('today.ritual.skipToday')}
                 </button>
-              {/if}
-              <button
-                type="button"
-                class="ritual-skip"
-                disabled={skipping}
-                onclick={() => void skipRitual()}
-              >
-                {$t('today.ritual.skipToday')}
-              </button>
-            </div>
-          {/if}
+              </div>
+            {/if}
+          </div>
         </section>
       {/if}
 
@@ -629,8 +631,18 @@
   .ritual-prop {
     text-align: center;
   }
+  /* Body fills the card below the header and centers its content — the
+     .today-grid stretch leaves the card taller than the short value-prop
+     block when it sits next to a longer sibling panel. */
+  .ritual-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: var(--s2);
+  }
   .ritual-actions {
-    margin-top: auto;
     display: flex;
     flex-direction: column;
     align-items: center;
