@@ -2615,7 +2615,6 @@
     "checkInAllBtn": "Check-in de todas",
     "randomStreak": "Entrar em uma sequência aleatória",
     "randomStreakBtn": "Sequência aleatória",
-    "selectStreakHint": "Selecione uma sequência para ver detalhes",
     "deleteStreak": "Excluir sequência",
     "deleteConfirmPrefix": "Tem certeza de que deseja excluir",
     "deleteConfirmSuffix": "?",
@@ -2719,7 +2718,6 @@
       "minute": "Minuto",
       "inactive": "Inativos",
       "nextIn": "em {time}",
-      "emptyHint": "Um alarme avisa em uma hora fixa, uma vez ou nos dias que você escolher. Comece com um destes e ajuste-o:",
       "suggestions": "Alarmes sugeridos",
       "suggest": {
         "wake": "Despertar",
@@ -2750,11 +2748,6 @@
       "longBreak": "Pausa longa",
       "color": "Cor",
       "colorDefault": "Cor padrão",
-      "linkGoal": "Vincular meta",
-      "noGoal": "Sem meta",
-      "linkNote": "Vincular nota",
-      "notePlaceholder": "Buscar notas…",
-      "awardXp": "Conceder XP",
       "awardXpHint": "Concede XP de sessão de foco ao finalizar (≥20 min)",
       "repeat": "Reinício automático",
       "repeatHint": "Reinicia automaticamente toda vez que toca",
@@ -2777,8 +2770,7 @@
       "delta": "Dif.",
       "copy": "Copiar voltas",
       "copied": "Voltas copiadas para a área de transferência",
-      "currentLap": "Atual",
-      "hint": "Meça quanto tempo você leva em algo e marque voltas para comparar."
+      "currentLap": "Atual"
     },
     "alert": {
       "alarmTitle": "Alarme",
@@ -2804,7 +2796,6 @@
     },
     "launcher": {
       "title": "Novo temporizador",
-      "options": "Opções",
       "custom": "Outra duração",
       "namePlaceholder": "Para que serve? (opcional)",
       "oneMinute": "Um minuto",

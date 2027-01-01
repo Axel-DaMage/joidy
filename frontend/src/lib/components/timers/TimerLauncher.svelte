@@ -1,30 +1,24 @@
 <script lang="ts">
   /**
    * "New timer": one tap on a ready-made duration starts it; an exact duration
-   * takes one more row. Everything optional (color, goal, note, XP, repeat)
-   * stays folded behind Options and applies to both ways of starting.
+   * takes one more row. The only option left is the color swatch row — goal /
+   * note linking, XP award and repeat were removed from the launcher UI
+   * (they remain supported by the timer store for timers that already have
+   * them; linking returns later).
    */
-  import type { Goal, Note } from '$lib/api';
-  import { Play, Plus, SlidersHorizontal, Sparkles } from '$lib/icons';
+  import { Play, Plus, Sparkles } from '$lib/icons';
   import { t } from 'svelte-i18n';
-  import NoteLinkPicker from '$lib/components/NoteLinkPicker.svelte';
-  import Switch from '$lib/components/Switch.svelte';
   import { breakMins, workMins } from '$lib/stores/pomodoro';
   import { addTimer } from '$lib/stores/timers';
-  import { rise } from '$lib/utils/motion';
   import { GOAL_COLOR_PRESETS } from '$lib/utils/goalColors';
   import Panel from './Panel.svelte';
   import TimeSpinBox from './TimeSpinBox.svelte';
   import { hmsToMs } from './primitives';
 
   const {
-    goals,
-    notes,
     quiet,
     onStarted,
   }: {
-    goals: Goal[];
-    notes: Note[];
     /** Something is already running, so starting another is the secondary action. */
     quiet: boolean;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
@@ -54,24 +48,13 @@
   const hms = $state({ h: 0, m: 5, s: 0 });
   let label = $state('');
   let color = $state<string | null>(null);
-  let goalId = $state<number | null>(null);
-  let noteId = $state<number | null>(null);
-  let awardXp = $state(false);
-  let repeat = $state(false);
-  let optionsOpen = $state(false);
 
   const durationMs = $derived(hmsToMs(hms.h, hms.m, hms.s));
-  const optionCount = $derived(
-    [color, goalId, noteId].filter((v) => v !== null).length + Number(awardXp) + Number(repeat)
-  );
 
-  function start(name: string, ms: number, xp = awardXp) {
+  function start(name: string, ms: number, xp = false) {
     const id = addTimer(name, ms, {
       color: color ?? undefined,
-      goalId,
-      noteId,
       awardXp: xp,
-      repeat,
     });
     label = '';
     if (id) onStarted(id);
@@ -79,18 +62,6 @@
 </script>
 
 <Panel icon={Plus} title={$t('timers.launcher.title')} order={1}>
-  {#snippet actions()}
-    <button
-      type="button"
-      class="btn btn-ghost"
-      aria-expanded={optionsOpen}
-      onclick={() => (optionsOpen = !optionsOpen)}
-    >
-      <SlidersHorizontal size={14} />
-      {$t('timers.launcher.options')}
-      {#if optionCount > 0}<span class="count mono">{optionCount}</span>{/if}
-    </button>
-  {/snippet}
 
   <div class="launcher">
     <div class="presets" role="group" aria-label={$t('timers.timer.presets')}>
@@ -99,7 +70,7 @@
           type="button"
           class="preset-tile"
           title={p.awardXp ? $t('timers.timer.awardXpHint') : undefined}
-          onclick={() => start(label.trim() || p.name, p.minutes * 60_000, p.awardXp ?? awardXp)}
+          onclick={() => start(label.trim() || p.name, p.minutes * 60_000, p.awardXp)}
         >
           <span class="preset-time mono">{p.minutes}<small>min</small></span>
           <span class="preset-name">
@@ -147,51 +118,22 @@
       </button>
     </form>
 
-    {#if optionsOpen}
-      <div class="options" in:rise>
-        {#if goals.length > 0}
-          <label class="field">
-            <span class="label">{$t('timers.timer.linkGoal')}</span>
-            <select class="input" bind:value={goalId}>
-              <option value={null}>{$t('timers.timer.noGoal')}</option>
-              {#each goals as g (g.id)}
-                <option value={g.id}>{g.title}</option>
-              {/each}
-            </select>
-          </label>
-        {/if}
-        {#if notes.length > 0}
-          <div class="field">
-            <span class="label">{$t('timers.timer.linkNote')}</span>
-            <NoteLinkPicker {notes} bind:value={noteId} placeholder={$t('timers.timer.notePlaceholder')} />
-          </div>
-        {/if}
-        <div class="field">
-          <span class="label">{$t('timers.timer.color')}</span>
-          <div class="swatches" role="group" aria-label={$t('timers.timer.color')}>
-            {#each [null, ...COLORS] as c (c)}
-              <button
-                type="button"
-                class={['swatch', { on: color === c }]}
-                style:--swatch={c ?? 'var(--xp)'}
-                title={c ? $t(COLOR_NAME_BY_HEX.get(c) ?? 'timers.timer.colorDefault') : $t('timers.timer.colorDefault')}
-                aria-label={c ? $t(COLOR_NAME_BY_HEX.get(c) ?? 'timers.timer.colorDefault') : $t('timers.timer.colorDefault')}
-                aria-pressed={color === c}
-                onclick={() => (color = c)}
-              ></button>
-            {/each}
-          </div>
-        </div>
-        <div class="toggle" title={$t('timers.timer.awardXpHint')}>
-          <Switch checked={awardXp} ariaLabel={$t('timers.timer.awardXp')} onchange={(v) => (awardXp = v)} />
-          <span>{$t('timers.timer.awardXp')}</span>
-        </div>
-        <div class="toggle" title={$t('timers.timer.repeatHint')}>
-          <Switch checked={repeat} ariaLabel={$t('timers.timer.repeat')} onchange={(v) => (repeat = v)} />
-          <span>{$t('timers.timer.repeat')}</span>
-        </div>
+    <div class="color-row">
+      <span class="label">{$t('timers.timer.color')}</span>
+      <div class="swatches" role="group" aria-label={$t('timers.timer.color')}>
+        {#each [null, ...COLORS] as c (c)}
+          <button
+            type="button"
+            class={['swatch', { on: color === c }]}
+            style:--swatch={c ?? 'var(--xp)'}
+            title={c ? $t(COLOR_NAME_BY_HEX.get(c) ?? 'timers.timer.colorDefault') : $t('timers.timer.colorDefault')}
+            aria-label={c ? $t(COLOR_NAME_BY_HEX.get(c) ?? 'timers.timer.colorDefault') : $t('timers.timer.colorDefault')}
+            aria-pressed={color === c}
+            onclick={() => (color = c)}
+          ></button>
+        {/each}
       </div>
-    {/if}
+    </div>
   </div>
 </Panel>
 
@@ -201,9 +143,10 @@
     flex-direction: column;
     gap: var(--s3);
   }
-  .count {
-    font-size: 11px;
-    color: var(--xp-text);
+  .color-row {
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
   }
   .presets {
     display: grid;
@@ -263,21 +206,6 @@
   .start {
     min-height: 40px;
   }
-  .options {
-    display: flex;
-    align-items: flex-end;
-    flex-wrap: wrap;
-    gap: var(--s3) var(--s4);
-    padding-top: var(--s3);
-    border-top: 1px solid var(--border-light);
-  }
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: var(--s1_5);
-    flex: 1 1 170px;
-    min-width: 0;
-  }
   .swatches {
     display: flex;
     align-items: center;
@@ -309,14 +237,6 @@
   }
   .swatch.on {
     border-color: var(--text-primary);
-  }
-  .toggle {
-    display: flex;
-    align-items: center;
-    gap: var(--s1);
-    min-height: 40px;
-    font-size: 12px;
-    color: var(--text-secondary);
   }
   @media (pointer: coarse), (max-width: 640px) {
     .swatch {

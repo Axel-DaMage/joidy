@@ -2615,7 +2615,6 @@
     "checkInAllBtn": "Odnotuj wszystkie",
     "randomStreak": "Otwórz losową serię",
     "randomStreakBtn": "Losowa seria",
-    "selectStreakHint": "Wybierz serię, aby zobaczyć szczegóły",
     "deleteStreak": "Usuń serię",
     "deleteConfirmPrefix": "Czy na pewno chcesz usunąć",
     "deleteConfirmSuffix": "?",
@@ -2719,7 +2718,6 @@
       "minute": "Minuta",
       "inactive": "Nieaktywne",
       "nextIn": "za {time}",
-      "emptyHint": "Alarm włącza się o ustawionej godzinie, raz lub w wybrane dni. Zacznij od jednego z tych i dostosuj:",
       "suggestions": "Proponowane alarmy",
       "suggest": {
         "wake": "Pobudka",
@@ -2750,11 +2748,6 @@
       "longBreak": "Długa przerwa",
       "color": "Kolor",
       "colorDefault": "Domyślny kolor",
-      "linkGoal": "Powiąż cel",
-      "noGoal": "Brak celu",
-      "linkNote": "Powiąż notatkę",
-      "notePlaceholder": "Szukaj notatek…",
-      "awardXp": "Przyznaj XP",
       "awardXpHint": "Przyznaje XP za sesję fokus po jej zakończeniu (≥20 min)",
       "repeat": "Auto-restart",
       "repeatHint": "Uruchamia się ponownie automatycznie po każdym odliczaniu",
@@ -2777,8 +2770,7 @@
       "delta": "Różn.",
       "copy": "Kopiuj okrążenia",
       "copied": "Okrążenia skopiowane do schowka",
-      "currentLap": "Teraz",
-      "hint": "Mierz, ile coś trwa, i zaznaczaj okrążenia do porównania."
+      "currentLap": "Teraz"
     },
     "alert": {
       "alarmTitle": "Alarm",
@@ -2804,7 +2796,6 @@
     },
     "launcher": {
       "title": "Nowy minutnik",
-      "options": "Opcje",
       "custom": "Inny czas",
       "namePlaceholder": "Do czego służy? (opcjonalnie)",
       "oneMinute": "Jedna minuta",

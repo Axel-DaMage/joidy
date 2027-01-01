@@ -9,14 +9,15 @@ afterEach(() => {
 });
 
 describe('StopwatchPanel', () => {
-  it('keeps the same buttons and laps area in every state', async () => {
+  it('keeps the same buttons in every state and lists laps only when running', async () => {
     const { container, getByRole } = render(StopwatchPanel);
     const shape = () => [
       container.querySelectorAll('.controls button').length,
       container.querySelectorAll('.laps').length,
     ];
     const lap = getByRole('button', { name: 'Vuelta' }) as HTMLButtonElement;
-    expect(shape()).toEqual([3, 1]);
+    // Idle: no laps area at all (the hint text was removed).
+    expect(shape()).toEqual([3, 0]);
     expect(lap.disabled).toBe(true);
 
     await fireEvent.click(getByRole('button', { name: 'Iniciar' }));

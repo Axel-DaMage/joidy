@@ -2615,7 +2615,6 @@
     "checkInAllBtn": "Alles inchecken",
     "randomStreak": "Voer een willekeurige streak in",
     "randomStreakBtn": "Willekeurige streak",
-    "selectStreakHint": "Selecteer een streak om details te zien",
     "deleteStreak": "Streak verwijderen",
     "deleteConfirmPrefix": "Weet je zeker dat je wilt verwijderen",
     "deleteConfirmSuffix": "?",
@@ -2719,7 +2718,6 @@
       "minute": "Minuut",
       "inactive": "Inactief",
       "nextIn": "over {time}",
-      "emptyHint": "Een alarm gaat af op een ingestelde tijd, eenmalig of op de dagen die je kiest. Begin met een van deze en pas aan:",
       "suggestions": "Voorgestelde alarmen",
       "suggest": {
         "wake": "Wakker worden",
@@ -2750,11 +2748,6 @@
       "longBreak": "Lange pauze",
       "color": "Kleur",
       "colorDefault": "Standaardkleur",
-      "linkGoal": "Doel koppelen",
-      "noGoal": "Geen doel",
-      "linkNote": "Notitie koppelen",
-      "notePlaceholder": "Notities zoeken…",
-      "awardXp": "XP toekennen",
       "awardXpHint": "Ken XP voor een focussessie toe als die eindigt (≥20 min)",
       "repeat": "Automatisch herstarten",
       "repeatHint": "Automatisch herstarten elke keer dat die afgaat",
@@ -2777,8 +2770,7 @@
       "delta": "Verschil",
       "copy": "Rondes kopiëren",
       "copied": "Rondes naar klembord gekopieerd",
-      "currentLap": "Nu",
-      "hint": "Meet hoe lang iets duurt en markeer rondes om te vergelijken."
+      "currentLap": "Nu"
     },
     "alert": {
       "alarmTitle": "Alarm",
@@ -2804,7 +2796,6 @@
     },
     "launcher": {
       "title": "Nieuwe timer",
-      "options": "Opties",
       "custom": "Andere duur",
       "namePlaceholder": "Waarvoor is het? (optioneel)",
       "oneMinute": "Eén minuut",

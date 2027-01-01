@@ -2615,7 +2615,6 @@
     "checkInAllBtn": "Check-in di tutte",
     "randomStreak": "Entra in una serie casuale",
     "randomStreakBtn": "Serie casuale",
-    "selectStreakHint": "Seleziona una serie per vedere i dettagli",
     "deleteStreak": "Elimina serie",
     "deleteConfirmPrefix": "Sei sicuro di voler eliminare",
     "deleteConfirmSuffix": "?",
@@ -2719,7 +2718,6 @@
       "minute": "Minuto",
       "inactive": "Inattiva",
       "nextIn": "tra {time}",
-      "emptyHint": "Una sveglia suona a un'ora impostata, una volta o nei giorni che scegli. Parti da una di queste e regolala:",
       "suggestions": "Sveglie suggerite",
       "suggest": {
         "wake": "Svegliati",
@@ -2750,11 +2748,6 @@
       "longBreak": "Pausa lunga",
       "color": "Colore",
       "colorDefault": "Colore predefinito",
-      "linkGoal": "Collega obiettivo",
-      "noGoal": "Nessun obiettivo",
-      "linkNote": "Collega nota",
-      "notePlaceholder": "Cerca note…",
-      "awardXp": "Assegna XP",
       "awardXpHint": "Assegna gli XP della sessione di concentrazione al termine (≥20 min)",
       "repeat": "Riavvio automatico",
       "repeatHint": "Riavvia automaticamente ogni volta che scatta",
@@ -2777,8 +2770,7 @@
       "delta": "Diff",
       "copy": "Copia giri",
       "copied": "Giri copiati negli appunti",
-      "currentLap": "Ora",
-      "hint": "Misura quanto dura qualcosa e segna i giri per confrontarli."
+      "currentLap": "Ora"
     },
     "alert": {
       "alarmTitle": "Sveglia",
@@ -2804,7 +2796,6 @@
     },
     "launcher": {
       "title": "Nuovo timer",
-      "options": "Opzioni",
       "custom": "Altra durata",
       "namePlaceholder": "A cosa serve? (opzionale)",
       "oneMinute": "Un minuto",

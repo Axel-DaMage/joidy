@@ -2615,7 +2615,6 @@
     "checkInAllBtn": "Check-in de todas",
     "randomStreak": "Entrar a una racha random",
     "randomStreakBtn": "Racha random",
-    "selectStreakHint": "Selecciona una racha para ver detalles",
     "deleteStreak": "Eliminar racha",
     "deleteConfirmPrefix": "¿Estás seguro de que quieres eliminar",
     "deleteConfirmSuffix": "?",
@@ -2719,7 +2718,6 @@
       "minute": "Minuto",
       "inactive": "Inactivas",
       "nextIn": "en {time}",
-      "emptyHint": "Una alarma te avisa a una hora fija, una vez o los días que elijas. Empieza con una de estas y ajústala:",
       "suggestions": "Alarmas sugeridas",
       "suggest": {
         "wake": "Despertar",
@@ -2750,11 +2748,6 @@
       "longBreak": "Descanso largo",
       "color": "Color",
       "colorDefault": "Color por defecto",
-      "linkGoal": "Vincular meta",
-      "noGoal": "Sin meta",
-      "linkNote": "Vincular nota",
-      "notePlaceholder": "Buscar notas…",
-      "awardXp": "Otorgar XP",
       "awardXpHint": "Otorga XP de sesión de enfoque al finalizar (≥20 min)",
       "repeat": "Reinicio automático",
       "repeatHint": "Se reinicia automáticamente cada vez que suena",
@@ -2777,8 +2770,7 @@
       "delta": "Dif.",
       "copy": "Copiar vueltas",
       "copied": "Vueltas copiadas al portapapeles",
-      "currentLap": "Actual",
-      "hint": "Mide cuánto tardas en algo y marca vueltas para comparar."
+      "currentLap": "Actual"
     },
     "alert": {
       "alarmTitle": "Alarma",
@@ -2804,7 +2796,6 @@
     },
     "launcher": {
       "title": "Nuevo temporizador",
-      "options": "Opciones",
       "custom": "Otra duración",
       "namePlaceholder": "¿Para qué es? (opcional)",
       "oneMinute": "Un minuto",

@@ -2615,7 +2615,6 @@
     "checkInAllBtn": "모두 체크인",
     "randomStreak": "무작위 스트릭 입력",
     "randomStreakBtn": "무작위 스트릭",
-    "selectStreakHint": "스트릭을 선택하면 세부 사항이 보여요",
     "deleteStreak": "스트릭 삭제",
     "deleteConfirmPrefix": "정말 \"",
     "deleteConfirmSuffix": "\"을(를) 삭제할까요?",
@@ -2719,7 +2718,6 @@
       "minute": "분",
       "inactive": "비활성",
       "nextIn": "{time} 후",
-      "emptyHint": "알람은 정해진 시간에 한 번 또는 선택한 요일에 울려요. 이 중 하나로 시작해 조정하세요:",
       "suggestions": "추천 알람",
       "suggest": {
         "wake": "기상",
@@ -2750,11 +2748,6 @@
       "longBreak": "긴 휴식",
       "color": "색상",
       "colorDefault": "기본 색상",
-      "linkGoal": "목표 연결",
-      "noGoal": "목표 없음",
-      "linkNote": "노트 연결",
-      "notePlaceholder": "노트 검색…",
-      "awardXp": "XP 지급",
       "awardXpHint": "종료 시 집중 세션 XP 지급 (≥20분)",
       "repeat": "자동 재시작",
       "repeatHint": "울릴 때마다 자동으로 재시작",
@@ -2777,8 +2770,7 @@
       "delta": "차이",
       "copy": "랩 복사",
       "copied": "랩을 클립보드에 복사했어요",
-      "currentLap": "지금",
-      "hint": "무언가 걸리는 시간을 재고 랩을 찍어 비교하세요."
+      "currentLap": "지금"
     },
     "alert": {
       "alarmTitle": "알람",
@@ -2804,7 +2796,6 @@
     },
     "launcher": {
       "title": "새 타이머",
-      "options": "옵션",
       "custom": "다른 시간",
       "namePlaceholder": "무엇을 위한 건가요? (선택)",
       "oneMinute": "1분",

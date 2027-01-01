@@ -323,7 +323,7 @@
     </div>
   </Panel>
 
-  <TimerLauncher {goals} {notes} quiet={featured !== null} onStarted={(id) => (selectedKey = id)} />
+  <TimerLauncher quiet={featured !== null} onStarted={(id) => (selectedKey = id)} />
 </div>
 
 <style>

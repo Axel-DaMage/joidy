@@ -116,7 +116,6 @@
 
   {#if $alarms.length === 0}
     <div class="empty">
-      <p>{$t('timers.alarm.emptyHint')}</p>
       <ul class="alarm-list" aria-label={$t('timers.alarm.suggestions')}>
         {#each suggestions as s (s.label)}
           <li class="alarm-row">
@@ -154,12 +153,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--s3);
-  }
-  .empty p {
-    margin: 0;
-    font-size: 13px;
-    line-height: 1.5;
-    color: var(--text-secondary);
   }
   h3 {
     margin: var(--s3) 0 var(--s1);

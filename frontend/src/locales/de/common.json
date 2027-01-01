@@ -2615,7 +2615,6 @@
     "checkInAllBtn": "Alle einchecken",
     "randomStreak": "Zufällige Serie aufrufen",
     "randomStreakBtn": "Zufällige Serie",
-    "selectStreakHint": "Wähle eine Serie, um Details zu sehen",
     "deleteStreak": "Serie löschen",
     "deleteConfirmPrefix": "Möchtest du",
     "deleteConfirmSuffix": "wirklich löschen?",
@@ -2719,7 +2718,6 @@
       "minute": "Minute",
       "inactive": "Inaktiv",
       "nextIn": "in {time}",
-      "emptyHint": "Ein Alarm geht zu einer festen Uhrzeit los, einmalig oder an den Tagen, die du wählst. Beginne mit einem davon und passe ihn an:",
       "suggestions": "Alarmvorschläge",
       "suggest": {
         "wake": "Aufwachen",
@@ -2750,11 +2748,6 @@
       "longBreak": "Lange Pause",
       "color": "Farbe",
       "colorDefault": "Standardfarbe",
-      "linkGoal": "Ziel verknüpfen",
-      "noGoal": "Kein Ziel",
-      "linkNote": "Notiz verknüpfen",
-      "notePlaceholder": "Notizen suchen…",
-      "awardXp": "XP vergeben",
       "awardXpHint": "Fokus-Sitzungs-XP vergeben, wenn sie endet (≥20 Min.)",
       "repeat": "Auto-Neustart",
       "repeatHint": "Jedes Mal automatisch neu starten, wenn er abläuft",
@@ -2777,8 +2770,7 @@
       "delta": "Diff.",
       "copy": "Runden kopieren",
       "copied": "Runden in Zwischenablage kopiert",
-      "currentLap": "Jetzt",
-      "hint": "Miss, wie lange etwas dauert, und markiere Runden zum Vergleichen."
+      "currentLap": "Jetzt"
     },
     "alert": {
       "alarmTitle": "Alarm",
@@ -2804,7 +2796,6 @@
     },
     "launcher": {
       "title": "Neuer Timer",
-      "options": "Optionen",
       "custom": "Andere Dauer",
       "namePlaceholder": "Wofür ist er? (optional)",
       "oneMinute": "Eine Minute",
