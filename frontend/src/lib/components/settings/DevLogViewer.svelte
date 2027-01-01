@@ -37,6 +37,9 @@
   let fileMissing = $state(false);
   let logEl: HTMLElement | undefined = $state(undefined);
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
+  // Monotonic request id: responses from superseded loads are discarded so a
+  // slower earlier fetch can't overwrite newer results (#2684).
+  let loadSeq = 0;
 
   onMount(() => {
     loadServices();
@@ -54,6 +57,7 @@
   }
 
   async function loadLogs() {
+    const reqId = ++loadSeq;
     loading = true;
     error = '';
     fileMissing = false;
@@ -63,11 +67,13 @@
         level: level || undefined,
         search: search.trim() || undefined,
       });
+      if (reqId !== loadSeq) return;
       entries = data.lines;
       matched = data.matched;
       truncated = data.truncated;
       scrollToBottom();
     } catch (e) {
+      if (reqId !== loadSeq) return;
       entries = [];
       matched = 0;
       const status = (e as { status?: number }).status;
@@ -77,7 +83,7 @@
         error = e instanceof Error ? e.message : $t('developer.logsError');
       }
     } finally {
-      loading = false;
+      if (reqId === loadSeq) loading = false;
     }
   }
 
