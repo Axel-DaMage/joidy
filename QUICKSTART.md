@@ -53,7 +53,7 @@ mano. Edita `~/.config/joidy/.env` para añadir `GEMINI_API_KEY` (IA) u
 ## Opción 3 — Script de instalación (Linux / macOS)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.5.1/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.6.1/scripts/install.sh | bash
 joidy up
 ```
 
@@ -64,7 +64,7 @@ Para actualizar: `joidy update`.
 
 ```powershell
 # Requiere Docker Desktop con WSL2. Luego:
-irm https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.5.1/scripts/install.ps1 | iex
+irm https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.6.1/scripts/install.ps1 | iex
 joidy up
 ```
 
