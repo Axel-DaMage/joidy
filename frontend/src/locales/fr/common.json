@@ -3577,6 +3577,18 @@
     "plant_tree": {
       "title": "Arbre",
       "description": "Votre plante atteint l’étape de l’arbre"
+    },
+    "first_concept_mastered": {
+      "title": "Premier concept",
+      "description": "Maîtrisez votre premier concept"
+    },
+    "ten_concepts_mastered": {
+      "title": "Érudit",
+      "description": "Maîtrisez 10 concepts"
+    },
+    "path_complete": {
+      "title": "Éclaireur",
+      "description": "Terminez un parcours d'apprentissage"
     }
   },
   "colorNames": {

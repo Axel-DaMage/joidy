@@ -3577,6 +3577,18 @@
     "plant_tree": {
       "title": "樹木",
       "description": "植物が木のステージに到達"
+    },
+    "first_concept_mastered": {
+      "title": "最初のコンセプト",
+      "description": "最初のコンセプトを習得する"
+    },
+    "ten_concepts_mastered": {
+      "title": "学者",
+      "description": "10個のコンセプトを習得する"
+    },
+    "path_complete": {
+      "title": "開拓者",
+      "description": "学習パスを完了する"
     }
   },
   "colorNames": {

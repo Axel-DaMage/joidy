@@ -3577,6 +3577,18 @@
     "plant_tree": {
       "title": "Boom",
       "description": "Je plant bereikt de boombfase"
+    },
+    "first_concept_mastered": {
+      "title": "Eerste concept",
+      "description": "Beheers je eerste concept"
+    },
+    "ten_concepts_mastered": {
+      "title": "Geleerde",
+      "description": "Beheers 10 concepten"
+    },
+    "path_complete": {
+      "title": "Padvinder",
+      "description": "Voltooi een leerpad"
     }
   },
   "colorNames": {

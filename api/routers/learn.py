@@ -307,7 +307,12 @@ def master_concept(
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
 ) -> Any:
-    """Mark the concept mastered and propagate availability to dependents."""
+    """Mark the concept mastered and propagate availability to dependents.
+
+    Emits the evidence-scaled ``concept_mastered_tN`` XP award (and the
+    one-shot ``learning_path_completed`` bonus on full-path mastery, #2720);
+    the response's ``gamification`` key carries the award result.
+    """
     result = learn_service.master_concept(db, user_id, concept_id)
     _invalidate()
     return result

@@ -45,6 +45,24 @@ const ACHIEVEMENTS_CONFIG: Omit<Achievement, 'unlocked' | 'unlockedAt'>[] = [
     descriptionKey: 'achievements.plant_tree.description',
     icon: 'TreeDeciduous',
   },
+  {
+    id: 'first_concept_mastered',
+    titleKey: 'achievements.first_concept_mastered.title',
+    descriptionKey: 'achievements.first_concept_mastered.description',
+    icon: 'GraduationCap',
+  },
+  {
+    id: 'ten_concepts_mastered',
+    titleKey: 'achievements.ten_concepts_mastered.title',
+    descriptionKey: 'achievements.ten_concepts_mastered.description',
+    icon: 'Medal',
+  },
+  {
+    id: 'path_complete',
+    titleKey: 'achievements.path_complete.title',
+    descriptionKey: 'achievements.path_complete.description',
+    icon: 'Route',
+  },
 ];
 
 const STORAGE_KEY = 'joidy-achievements';

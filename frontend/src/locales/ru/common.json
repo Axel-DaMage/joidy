@@ -3577,6 +3577,18 @@
     "plant_tree": {
       "title": "Дерево",
       "description": "Ваше растение достигает стадии дерева"
+    },
+    "first_concept_mastered": {
+      "title": "Первое понятие",
+      "description": "Освойте первое понятие"
+    },
+    "ten_concepts_mastered": {
+      "title": "Учёный",
+      "description": "Освойте 10 понятий"
+    },
+    "path_complete": {
+      "title": "Первопроходец",
+      "description": "Завершите учебный маршрут"
     }
   },
   "colorNames": {

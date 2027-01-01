@@ -3577,6 +3577,18 @@
     "plant_tree": {
       "title": "나무",
       "description": "식물이 나무 단계에 도달"
+    },
+    "first_concept_mastered": {
+      "title": "첫 번째 개념",
+      "description": "첫 번째 개념을 마스터하세요"
+    },
+    "ten_concepts_mastered": {
+      "title": "학자",
+      "description": "개념 10개를 마스터하세요"
+    },
+    "path_complete": {
+      "title": "개척자",
+      "description": "학습 경로를 완료하세요"
     }
   },
   "colorNames": {
