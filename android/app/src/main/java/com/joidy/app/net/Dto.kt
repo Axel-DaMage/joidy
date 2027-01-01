@@ -168,6 +168,36 @@ data class PlanningAssignments(
     @SerialName("goal_ids") val goalIds: List<Int> = emptyList(),
 )
 
+// ── Notes (api/routers/notes.py) ──────────────────────────────────────────────
+
+/** POST /notes — quick capture sends `tags=["inbox"]` so the note routes into
+ *  the managed vault inbox folder (#1811) instead of staying folderless. */
+@Serializable
+data class NoteCreate(
+    val title: String,
+    val content: String = "",
+    val tags: List<String> = emptyList(),
+    val source: String = "joidy",
+)
+
+/** Response body of POST /notes (the `gamification` key is ignored). */
+@Serializable
+data class NoteDto(
+    val id: Int,
+    val title: String = "",
+    val content: String = "",
+    val source: String = "",
+    val tags: List<String> = emptyList(),
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null,
+)
+
+/** POST /goals — everything else defaults server-side (ONEOFF / COUNT / 1.0). */
+@Serializable
+data class GoalCreate(
+    val title: String,
+)
+
 // ── Personal streaks (api/routers/personal_streaks.py::_streak_to_dict) ───────
 
 @Serializable
@@ -280,4 +310,22 @@ data class ChatResponse(
 data class SseEvent(
     val event: String,
     val data: String,
+)
+
+// ── Chat history (GET /ai/chat/history) ───────────────────────────────────────
+
+/** Stored turn inside `chat_sessions.messages` — `ts` is epoch-millis and
+ *  `error` marks a failed assistant exchange (#1460). */
+@Serializable
+data class ChatHistoryMessage(
+    val role: String,
+    val content: String,
+    val ts: Long? = null,
+    val error: Boolean = false,
+)
+
+@Serializable
+data class ChatHistoryResponse(
+    @SerialName("session_id") val sessionId: Int? = null,
+    val messages: List<ChatHistoryMessage> = emptyList(),
 )
