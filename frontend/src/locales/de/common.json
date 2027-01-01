@@ -511,6 +511,7 @@
       "folderPickExisting": "Vorhandenen wählen",
       "folderInvalid": "Kein gültiger vault-relativer Ordnerpfad.",
       "writeHint": "Joidy schreibt seine generierten Dateien in die oben konfigurierten Ordner. Benutzernotizen werden niemals überschrieben.",
+      "foldersLoadError": "Die Vault-Ordnerliste konnte nicht geladen werden — die Auswahlfelder unten bieten eventuell keine vorhandenen Ordner an.",
       "directoryHint": "Pfad zu deinem Vault ausgehend von deinem `home`. Z. B. `~/Documents/notes/my-vault`. Nach dem Speichern expandiert `joidy up` `~` automatisch.",
       "import": {
         "title": "Aus Notion importieren",
@@ -519,10 +520,11 @@
         "pathPlaceholder": "staging/notion-export",
         "run": "Importieren",
         "running": "Importieren…",
-        "or": "oder",
-        "zipButton": ".zip hochladen",
+        "zipButton": "Notion-Export wählen (.zip)",
         "dryRun": "Probelauf (schreibt nichts)",
-        "hint": "Importiere einen Notion-Export im Format „Markdown & CSV“: zeige auf den entpackten Export-Ordner in deinem Vault oder lade die .zip-Datei hoch, die Notion dir gibt. Benutzerdateien werden niemals überschrieben.",
+        "hint": "Lade die .zip eines Notion-Exports im Format „Markdown & CSV“ hoch. Benutzerdateien werden niemals überschrieben.",
+        "advanced": "Erweitert",
+        "pathHint": "Für große Exporte, die das Upload-Limit überschreiten: Entpacke den Export in deinem Vault und verweise dieses Feld auf den Ordner, dann klicke auf Importieren.",
         "report": "Importbericht",
         "dryRunReport": "Probelauf-Bericht — es wurde nichts geschrieben",
         "created": "{count} erstellt",
@@ -758,11 +760,6 @@
       "hidden": "versteckt",
       "hiddenFem": "versteckt",
       "visible": "sichtbar"
-    },
-    "publicUrl": {
-      "title": "Öffentliche URL",
-      "placeholder": "https://notes.example.com",
-      "hint": "Von außen erreichbare Basis-URL dieser Joidy-Instanz. Share-Links und Live-Kollaborations-WebSockets nutzen sie, damit externe Gäste verbinden können; leer lassen bei rein lokaler Installation."
     },
     "app": {
       "hint": "Installiere Joidy auf deinem Gerät für schnellen Offline-Zugriff.",

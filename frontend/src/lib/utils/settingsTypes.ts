@@ -7,7 +7,6 @@ export interface SystemConfig {
   daily_notes_date_format: string;
   vault_inbox_folder: string;
   vault_templates_folder: string;
-  public_url: string;
   vault_objectives_folder: string;
   vault_skills_folder: string;
   github_token: string;

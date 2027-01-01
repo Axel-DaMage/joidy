@@ -86,48 +86,7 @@
     <span id="ni-title-label">{$_('settings.vault.import.title')}</span>
   </div>
 
-  <div class="row-label">
-    <span id="ni-target-label">{$_('settings.vault.import.targetFolder')}</span>
-  </div>
-  <ManagedFolderPicker
-    bind:value={targetFolder}
-    {folders}
-    labelId="ni-target-label"
-    placeholder="Notion"
-  />
-
-  <div class="row-label">
-    <span id="ni-path-label">{$_('settings.vault.import.pathLabel')}</span>
-  </div>
-  <div
-    style="display: flex; align-items: center; gap: 2px; padding: 0 10px; background: var(--elevated); border: 1px solid var(--border); border-radius: var(--r);"
-    class="input-wrapper"
-  >
-    <input
-      type="text"
-      class="setting-input mono"
-      style="border: none; background: transparent; flex: 1; padding-left: 2px;"
-      placeholder={$_('settings.vault.import.pathPlaceholder')}
-      aria-labelledby="ni-path-label"
-      autocomplete="off"
-      disabled={busy}
-      bind:value={exportPath}
-    />
-  </div>
-
   <div class="import-actions">
-    <button
-      type="button"
-      class="btn-secondary"
-      disabled={busy || !pathReady}
-      onclick={importFromPath}
-    >
-      {#if importing === 'path'}<span class="spin"><LoaderCircle size={11} /></span>{/if}
-      {importing === 'path'
-        ? $_('settings.vault.import.running')
-        : $_('settings.vault.import.run')}
-    </button>
-    <span class="or">{$_('settings.vault.import.or')}</span>
     <button
       type="button"
       class="btn-secondary"
@@ -156,6 +115,55 @@
     onchange={onZipPicked}
   />
   <p class="hint">{$_('settings.vault.import.hint')}</p>
+
+  <details class="advanced">
+    <summary>{$_('settings.vault.import.advanced')}</summary>
+    <div class="advanced-body">
+      <div class="row-label">
+        <span id="ni-target-label">{$_('settings.vault.import.targetFolder')}</span>
+      </div>
+      <ManagedFolderPicker
+        bind:value={targetFolder}
+        {folders}
+        labelId="ni-target-label"
+        placeholder="Notion"
+      />
+
+      <div class="row-label">
+        <span id="ni-path-label">{$_('settings.vault.import.pathLabel')}</span>
+      </div>
+      <div
+        style="display: flex; align-items: center; gap: 2px; padding: 0 10px; background: var(--elevated); border: 1px solid var(--border); border-radius: var(--r);"
+        class="input-wrapper"
+      >
+        <input
+          type="text"
+          class="setting-input mono"
+          style="border: none; background: transparent; flex: 1; padding-left: 2px;"
+          placeholder={$_('settings.vault.import.pathPlaceholder')}
+          aria-labelledby="ni-path-label"
+          autocomplete="off"
+          disabled={busy}
+          bind:value={exportPath}
+        />
+      </div>
+      <p class="hint">{$_('settings.vault.import.pathHint')}</p>
+
+      <div class="import-actions">
+        <button
+          type="button"
+          class="btn-secondary"
+          disabled={busy || !pathReady}
+          onclick={importFromPath}
+        >
+          {#if importing === 'path'}<span class="spin"><LoaderCircle size={11} /></span>{/if}
+          {importing === 'path'
+            ? $_('settings.vault.import.running')
+            : $_('settings.vault.import.run')}
+        </button>
+      </div>
+    </div>
+  </details>
 
   {#if error}
     <p class="feedback-err" role="alert">{error}</p>
@@ -274,9 +282,26 @@
     cursor: not-allowed;
   }
 
-  .or {
-    font-size: 10px;
-    color: var(--text-muted);
+  .advanced {
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: var(--surface);
+  }
+  .advanced summary {
+    padding: 6px 10px;
+    font-size: 11px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    user-select: none;
+  }
+  .advanced summary:hover {
+    color: var(--text-primary);
+  }
+  .advanced-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 0 10px 10px;
   }
 
   .dry-run {

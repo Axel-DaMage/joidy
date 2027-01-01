@@ -511,6 +511,7 @@
       "folderPickExisting": "Choose existing",
       "folderInvalid": "Not a valid vault-relative folder path.",
       "writeHint": "Joidy writes its generated files to the folders configured above. User notes are never overwritten.",
+      "foldersLoadError": "Could not load the vault folder list — the pickers below may not offer existing folders.",
       "directoryHint": "Path to your vault from your `home`. E.g. `~/Documents/notes/my-vault`. After saving, `joidy up` expands `~` automatically.",
       "import": {
         "title": "Import from Notion",
@@ -519,10 +520,11 @@
         "pathPlaceholder": "staging/notion-export",
         "run": "Import",
         "running": "Importing…",
-        "or": "or",
-        "zipButton": "Upload .zip",
+        "zipButton": "Choose Notion export (.zip)",
         "dryRun": "Dry run (no writes)",
-        "hint": "Import a Notion \"Markdown & CSV\" export: point at the unzipped export folder inside your vault, or upload the .zip Notion gives you. User files are never overwritten.",
+        "hint": "Upload the .zip of a Notion \"Markdown & CSV\" export. User files are never overwritten.",
+        "advanced": "Advanced",
+        "pathHint": "For large exports that exceed the upload limit: unzip the export inside your vault and point this field at that folder, then press Import.",
         "report": "Import report",
         "dryRunReport": "Dry-run report — nothing was written",
         "created": "{count} created",
@@ -758,11 +760,6 @@
       "hidden": "hidden",
       "hiddenFem": "hidden",
       "visible": "visible"
-    },
-    "publicUrl": {
-      "title": "Public URL",
-      "placeholder": "https://notes.example.com",
-      "hint": "Externally reachable base URL of this Joidy instance. Share links and live-collaboration WebSockets use it so remote guests can connect; leave empty for local-only installs."
     },
     "app": {
       "hint": "Install Joidy on your device for quick, offline access.",

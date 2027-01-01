@@ -511,6 +511,7 @@
       "folderPickExisting": "Choisir un existant",
       "folderInvalid": "Ce n’est pas un chemin de dossier valide dans le coffre.",
       "writeHint": "Joidy écrit ses fichiers générés dans les dossiers configurés ci-dessus. Les notes de l’utilisateur ne sont jamais écrasées.",
+      "foldersLoadError": "Impossible de charger la liste des dossiers du coffre — les sélecteurs ci-dessous pourraient ne pas proposer les dossiers existants.",
       "directoryHint": "Chemin vers votre coffre depuis votre `home`. Ex. : `~/Documents/notes/mon-coffre`. Après l’enregistrement, `joidy up` développe `~` automatiquement.",
       "import": {
         "title": "Importer depuis Notion",
@@ -519,10 +520,11 @@
         "pathPlaceholder": "staging/notion-export",
         "run": "Importer",
         "running": "Import…",
-        "or": "ou",
-        "zipButton": "Téléverser un .zip",
+        "zipButton": "Choisir un export Notion (.zip)",
         "dryRun": "Simulation (sans écriture)",
-        "hint": "Importez un export « Markdown & CSV » de Notion : indiquez le chemin du dossier décompressé dans votre coffre, ou téléversez directement le .zip fourni par Notion. Les fichiers de l’utilisateur ne sont jamais écrasés.",
+        "hint": "Téléversez le .zip d’un export « Markdown & CSV » de Notion. Les fichiers de l’utilisateur ne sont jamais écrasés.",
+        "advanced": "Avancé",
+        "pathHint": "Pour les gros exports qui dépassent la limite de téléversement : décompressez l’export dans votre coffre et pointez ce champ vers ce dossier, puis cliquez sur Importer.",
         "report": "Rapport d’import",
         "dryRunReport": "Rapport de simulation — rien n’a été écrit",
         "created": "{count} créés",
@@ -758,11 +760,6 @@
       "hidden": "masqué",
       "hiddenFem": "masquée",
       "visible": "visible"
-    },
-    "publicUrl": {
-      "title": "URL publique",
-      "placeholder": "https://notes.exemple.com",
-      "hint": "URL de base accessible de l’extérieur pour cette instance Joidy. Les liens de partage et les WebSockets de collaboration en direct l’utilisent pour que les invités distants se connectent ; laissez vide pour les installations locales."
     },
     "app": {
       "hint": "Installez Joidy sur votre appareil pour un accès rapide et hors ligne.",

@@ -429,6 +429,26 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db), user_id: 
     new_vault = update_data.get("vault_path", "")
     vault_changed = bool(new_vault) and new_vault != old_vault
 
+    # Restart-notice baselines: the AI and vault-git-sync settings are
+    # consumed by the ai-service / worker processes (not the API), so a
+    # change flags requires_restart for the panel (#42 pattern). Snapshot the
+    # pre-save .env values BEFORE the persistence loop mutates env_vars —
+    # the settings panel posts its whole config object on every save, so
+    # key presence alone used to flag a restart on every save (false
+    # positive); only an actual value change may trigger the notice.
+    ai_keys = {"openai_api_key", "openai_base_url", "llm_model", "embedding_model", "gemini_api_key"}
+    git_sync_keys = {
+        "git_sync_enabled",
+        "git_sync_commit_interval",
+        "git_sync_push_interval",
+        "git_sync_merge_strategy",
+    }
+    old_restart_values = {
+        short_key: env_vars.get(env_key, "")
+        for short_key, env_key in CONFIG_KEYS.items()
+        if short_key in ai_keys | git_sync_keys
+    }
+
     managed_folder_defaults = {
         "daily_notes_folder": "Diario",
         "vault_objectives_folder": "Objetivos",
@@ -506,22 +526,24 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db), user_id: 
             "recreate the stack for the new path to take effect: "
             "docker compose up -d --force-recreate worker api"
         )
-    # AI provider settings are consumed by the ai-service process (not the API):
-    # flag a restart so the panel can prompt the user (#42 pattern).
-    ai_keys = {"openai_api_key", "openai_base_url", "llm_model", "embedding_model", "gemini_api_key"}
-    if ai_keys & update_data.keys():
+
+    # AI provider / git-sync settings are consumed by the ai-service and
+    # worker processes (not the API): flag a restart so the panel can prompt
+    # the user (#42 pattern) — but only when a submitted value actually
+    # differs from the pre-save .env value captured above.
+    def _restart_value_changed(keys: set[str]) -> bool:
+        return any(
+            key in update_data and str(update_data[key]).strip() != str(old_restart_values.get(key, "")).strip()
+            for key in keys
+        )
+
+    if _restart_value_changed(ai_keys):
         result["requires_restart"] = True
         result["restart_reason"] = (
             "Cambios en la IA: reinicia el servicio de IA para aplicarlos "
             "(docker compose restart ai-service o el botón de Servicios)."
         )
-    git_sync_keys = {
-        "git_sync_enabled",
-        "git_sync_commit_interval",
-        "git_sync_push_interval",
-        "git_sync_merge_strategy",
-    }
-    if git_sync_keys & update_data.keys():
+    if _restart_value_changed(git_sync_keys):
         result["requires_restart"] = True
         git_sync_notice = (
             "Vault Git Sync settings updated: restart the worker service to apply them (docker compose restart worker)."

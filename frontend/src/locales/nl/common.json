@@ -511,6 +511,7 @@
       "folderPickExisting": "Bestaande kiezen",
       "folderInvalid": "Geen geldig kluisrelatief mappad.",
       "writeHint": "Joidy schrijft de gegenereerde bestanden naar de hierboven geconfigureerde mappen. Gebruikersnotities worden nooit overschreven.",
+      "foldersLoadError": "De lijst met kluismappen kon niet worden geladen — de kiezers hieronder bieden mogelijk geen bestaande mappen aan.",
       "directoryHint": "Pad naar je kluis vanuit je `home`. Bijv. `~/Documenten/notities/mijn-kluis`. Na opslaan expandeert `joidy up` `~` automatisch.",
       "import": {
         "title": "Importeren uit Notion",
@@ -519,10 +520,11 @@
         "pathPlaceholder": "staging/notion-export",
         "run": "Importeren",
         "running": "Importeren…",
-        "or": "of",
-        "zipButton": ".zip uploaden",
+        "zipButton": "Notion-export kiezen (.zip)",
         "dryRun": "Proefronde (schrijft niets)",
-        "hint": "Importeer een Notion \"Markdown & CSV\"-export: wijs naar de uitgepakte exportmap in je kluis, of upload de .zip die Notion je geeft. Gebruikersbestanden worden nooit overschreven.",
+        "hint": "Upload de .zip van een Notion \"Markdown & CSV\"-export. Gebruikersbestanden worden nooit overschreven.",
+        "advanced": "Geavanceerd",
+        "pathHint": "Voor grote exports die de uploadlimiet overschrijden: pak de export uit in je kluis en wijs dit veld naar die map, klik daarna op Importeren.",
         "report": "Importrapport",
         "dryRunReport": "Proefrapport — er is niets geschreven",
         "created": "{count} aangemaakt",
@@ -758,11 +760,6 @@
       "hidden": "verborgen",
       "hiddenFem": "verborgen",
       "visible": "zichtbaar"
-    },
-    "publicUrl": {
-      "title": "Openbare URL",
-      "placeholder": "https://notes.example.com",
-      "hint": "Extern bereikbare basis-URL van deze Joidy-installatie. Deellinks en live-samenwerkingswebsockets gebruiken die zodat externe gasten kunnen verbinden; laat leeg voor installaties die alleen lokaal draaien."
     },
     "app": {
       "hint": "Installeer Joidy op je apparaat voor snelle, offline toegang.",

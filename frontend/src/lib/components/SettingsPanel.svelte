@@ -112,7 +112,6 @@
     daily_notes_date_format: 'YYYY-MM-DD',
     vault_inbox_folder: '',
     vault_templates_folder: '',
-    public_url: '',
     vault_objectives_folder: '',
     vault_skills_folder: '',
     github_token: '',
@@ -185,7 +184,6 @@
         daily_notes_date_format: config.daily_notes_date_format || 'YYYY-MM-DD',
         vault_inbox_folder: config.vault_inbox_folder || '',
         vault_templates_folder: config.vault_templates_folder || '',
-        public_url: config.public_url || '',
         vault_objectives_folder: config.vault_objectives_folder || '',
         vault_skills_folder: config.vault_skills_folder || '',
         github_token: '',
@@ -344,7 +342,7 @@
           description={$t('settings.descriptions.advanced')}
           icon="Settings"
         >
-          <SettingsAdvanced bind:systemConfig />
+          <SettingsAdvanced />
         </SettingsSection>
       {:else if section === 'editor'}
         <SettingsSection

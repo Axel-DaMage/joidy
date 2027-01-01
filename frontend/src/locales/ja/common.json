@@ -511,6 +511,7 @@
       "folderPickExisting": "既存を選択",
       "folderInvalid": "ボールト内のフォルダーパスとして正しくありません。",
       "writeHint": "Joidyは生成ファイルを上記で設定したフォルダーに書き込みます。ユーザーのノートが上書きされることはありません。",
+      "foldersLoadError": "ボールトのフォルダー一覧を読み込めませんでした — 下のピッカーに既存フォルダーが表示されない場合があります。",
       "directoryHint": "ホームから見たボールトへのパスです。例: `~/Documents/notes/my-vault`。保存後、`joidy up` が `~` を自動的に展開します。",
       "import": {
         "title": "Notionからインポート",
@@ -519,10 +520,11 @@
         "pathPlaceholder": "staging/notion-export",
         "run": "インポート",
         "running": "インポート中…",
-        "or": "または",
-        "zipButton": ".zipをアップロード",
+        "zipButton": "Notionエクスポートを選択 (.zip)",
         "dryRun": "ドライラン (書き込みなし)",
-        "hint": "Notionの「Markdown & CSV」エクスポートをインポートします: ボールト内の展開済みエクスポートフォルダーを指定するか、Notionが生成する.zipをアップロードしてください。ユーザーのファイルが上書きされることはありません。",
+        "hint": "Notionの「Markdown & CSV」エクスポートの.zipをアップロードしてください。ユーザーのファイルが上書きされることはありません。",
+        "advanced": "詳細設定",
+        "pathHint": "アップロード上限を超える大きなエクスポートの場合: ボールト内でエクスポートを展開し、このフィールドにそのフォルダーを指定して「インポート」を押してください。",
         "report": "インポートレポート",
         "dryRunReport": "ドライランレポート — 何も書き込まれていません",
         "created": "{count}件作成",
@@ -758,11 +760,6 @@
       "hidden": "非表示",
       "hiddenFem": "非表示",
       "visible": "表示"
-    },
-    "publicUrl": {
-      "title": "公開URL",
-      "placeholder": "https://notes.example.com",
-      "hint": "このJoidyインスタンスの外部から到達可能なベースURLです。共有リンクやリアルタイムコラボのWebSocketで使用し、リモートのゲストが接続できます。ローカルのみで使う場合は空のままにしてください。"
     },
     "app": {
       "hint": "Joidyをデバイスにインストールして、すばやくオフラインでアクセスできます。",

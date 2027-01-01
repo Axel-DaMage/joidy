@@ -511,6 +511,7 @@
       "folderPickExisting": "Elegir existente",
       "folderInvalid": "No es una ruta de carpeta válida dentro del vault.",
       "writeHint": "Joidy escribe sus archivos generados en las carpetas configuradas arriba. Las notas de usuario nunca se sobrescriben.",
+      "foldersLoadError": "No se pudo cargar la lista de carpetas del vault — los selectores de abajo pueden no ofrecer las carpetas existentes.",
       "directoryHint": "Ruta a tu vault desde tu `home`. Ej: `~/Documentos/notas/mi-vault`. Al guardar, `joidy up` expande `~` automáticamente.",
       "import": {
         "title": "Importar desde Notion",
@@ -519,10 +520,11 @@
         "pathPlaceholder": "staging/notion-export",
         "run": "Importar",
         "running": "Importando…",
-        "or": "o",
-        "zipButton": "Subir .zip",
+        "zipButton": "Elegir export de Notion (.zip)",
         "dryRun": "Simulacro (sin escrituras)",
-        "hint": "Importa un export \"Markdown & CSV\" de Notion: indica la ruta de la carpeta descomprimida dentro de tu vault, o sube directamente el .zip que te da Notion. Los archivos del usuario nunca se sobrescriben.",
+        "hint": "Sube el .zip de un export \"Markdown & CSV\" de Notion. Los archivos del usuario nunca se sobrescriben.",
+        "advanced": "Avanzado",
+        "pathHint": "Para exports grandes que superan el límite de subida: descomprime el export dentro de tu vault y apunta este campo a esa carpeta, luego pulsa Importar.",
         "report": "Reporte de importación",
         "dryRunReport": "Reporte de simulacro — no se escribió nada",
         "created": "{count} creados",
@@ -758,11 +760,6 @@
       "hidden": "oculto",
       "hiddenFem": "oculta",
       "visible": "visible"
-    },
-    "publicUrl": {
-      "title": "URL pública",
-      "placeholder": "https://notes.example.com",
-      "hint": "URL base accesible desde fuera de esta instancia de Joidy. Los enlaces para compartir y los WebSocket de colaboración en vivo la usan para que los invitados remotos puedan conectarse; déjala vacía en instalaciones solo locales."
     },
     "app": {
       "hint": "Instala Joidy en tu dispositivo para acceso rápido y sin conexión.",

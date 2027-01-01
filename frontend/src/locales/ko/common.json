@@ -511,6 +511,7 @@
       "folderPickExisting": "기존 폴더 선택",
       "folderInvalid": "올바른 볼트 상대 폴더 경로가 아니에요.",
       "writeHint": "Joidy는 위에 설정된 폴더에 생성 파일을 써요. 사용자 노트는 절대 덮어쓰지 않아요.",
+      "foldersLoadError": "볼트 폴더 목록을 불러오지 못했어요 — 아래 선택기에 기존 폴더가 표시되지 않을 수 있어요.",
       "directoryHint": "`home`에서 볼트까지의 경로예요. 예: `~/Documents/notes/my-vault`. 저장 후 `joidy up`이 `~`를 자동으로 확장해요.",
       "import": {
         "title": "Notion에서 가져오기",
@@ -519,10 +520,11 @@
         "pathPlaceholder": "staging/notion-export",
         "run": "가져오기",
         "running": "가져오는 중…",
-        "or": "또는",
-        "zipButton": ".zip 업로드",
+        "zipButton": "Notion 내보내기 선택 (.zip)",
         "dryRun": "시험 실행 (쓰기 없음)",
-        "hint": "Notion \"Markdown & CSV\" 내보내기를 가져오세요: 볼트 안의 압축 해제된 내보내기 폴더를 지정하거나, Notion이 준 .zip을 업로드하세요. 사용자 파일은 절대 덮어쓰지 않아요.",
+        "hint": "Notion \"Markdown & CSV\" 내보내기의 .zip을 업로드하세요. 사용자 파일은 절대 덮어쓰지 않아요.",
+        "advanced": "고급",
+        "pathHint": "업로드 한도를 초과하는 큰 내보내기의 경우: 볼트 안에서 내보내기를 압축 해제하고 이 필드에 해당 폴더를 지정한 뒤 가져오기를 누르세요.",
         "report": "가져오기 보고서",
         "dryRunReport": "시험 실행 보고서 — 아무것도 쓰지 않았어요",
         "created": "{count}개 생성됨",
@@ -758,11 +760,6 @@
       "hidden": "숨김",
       "hiddenFem": "숨김",
       "visible": "표시"
-    },
-    "publicUrl": {
-      "title": "공개 URL",
-      "placeholder": "https://notes.example.com",
-      "hint": "이 Joidy 인스턴스의 외부 접근 기본 URL이에요. 공유 링크와 실시간 협업 WebSocket이 원격 게스트의 연결에 사용해요. 로컬 전용 설치는 비워두세요."
     },
     "app": {
       "hint": "빠르고 오프라인인 접근을 위해 Joidy를 기기에 설치하세요.",
