@@ -69,7 +69,7 @@ Reserved keys:
 | Key | Meaning |
 |-----|---------|
 | `joidy_generated: true` | Machine-owned file. The watcher **never imports** it (`_is_generated_file`); Joidy regenerates it wholesale inside managed sections (see §4). Written by the daily-note and skills writers. |
-| `joidy_managed: true` | Joidy-managed **but user-editable** file. Imported and synced like any note; edits flow back into Joidy (goal files are the only current producer). |
+| `joidy_managed: true` | Joidy-managed **but user-editable** file. Imported and synced like any note — **except** inside the objectives folder: files there are Goal-owned and excluded from the notes domain entirely (`is_objectives_vault_path`); they never become notes and note APIs answer them not-found (goal files are the only current producer). |
 | `goal_id` | Integer primary key of the goal a `joidy_managed` file represents; required by `/vault/restore-goals`. |
 | `title` | Optional display title; the importer prefers it over the filename-derived title. |
 | `date` | ISO date (`YYYY-MM-DD`) on generated daily notes; independent of the configurable filename pattern. |
@@ -168,8 +168,8 @@ Goal rows store the **vault-relative** path (`Objetivos/1_read.md`,
 
 | Area | Joidy reads | Joidy writes |
 |------|-------------|--------------|
-| Any non-hidden `*.md` | ✅ imported/synced (except `joidy_generated`) | ❌ never |
-| `joidy_managed` files (goals) | ✅ two-way sync, user-editable | ✅ full-file rewrite on goal changes |
+| Any non-hidden `*.md` | ✅ imported/synced (except `joidy_generated` and the objectives folder) | ❌ never |
+| `joidy_managed` files (goals, objectives folder) | ⚠️ Goal-domain only — never imported as notes | ✅ full-file rewrite on goal changes |
 | `joidy_generated` files (daily, skills) | ⚠️ watched but never imported | ✅ regenerated inside section markers only |
 | Dot-dirs (`.obsidian`, `.git`, `.trash`, …) | ❌ | ❌ (exception: git sync writes `.git/` internals and vault-root `.gitignore`, #768) |
 | Managed folders themselves | — | create-only; never emptied/deleted |

@@ -428,7 +428,9 @@ def create_goal(data: GoalCreate, user_id: int = Depends(get_current_user), db: 
             sync_goals=False,
             xp_eligible=False,
         )
-        note_id = note.id
+        # source_path=None can never hit the objectives-folder skip, but
+        # create_note's signature admits the sentinel — stay defensive.
+        note_id = note.id if note is not None else None
 
     goal_data = data.model_dump()
     goal_data["note_id"] = note_id

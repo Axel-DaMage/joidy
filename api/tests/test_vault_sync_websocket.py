@@ -409,9 +409,10 @@ class TestVaultEchoSuppression(VaultSyncBroadcastTestBase):
             finally:
                 _teardown_client(client)
 
-    def test_watcher_create_of_managed_file_broadcasts_nothing(self) -> None:
-        """A ``joidy_managed`` file is Joidy-authored: its first watcher
-        import creates the note without any broadcast (#2620)."""
+    def test_watcher_create_of_goal_file_is_skipped(self) -> None:
+        """A ``joidy_managed`` goal file lives in the managed objectives
+        folder — Goal-owned, not a note: the watcher POST answers a quiet
+        204 (the event is resolved, not an error) and creates nothing."""
         with self.Session() as db:
             client = _build_client(db)
             try:
@@ -433,13 +434,11 @@ class TestVaultEchoSuppression(VaultSyncBroadcastTestBase):
                         },
                         headers=_WORKER_HEADERS,
                     )
-                    self.assertEqual(res.status_code, 201)
+                    self.assertEqual(res.status_code, 204)
                     mock_vault.assert_not_called()
                     mock_created.assert_not_called()
 
-                note = db.get(Note, res.json()["id"])
-                assert note is not None
-                self.assertEqual(note.source, "obsidian")
+                self.assertEqual(db.query(Note).count(), 0)
             finally:
                 _teardown_client(client)
 

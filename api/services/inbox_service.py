@@ -967,6 +967,10 @@ def _triage_goal(
             sync_goals=False,
             user_id=user_id or 1,
         )
+        if note is None:
+            # Unreachable: source_path=None can never match the
+            # objectives-folder skip, but create_note's contract allows it.
+            raise InboxValidationError("note creation was skipped")
         _delete_goal(db, goal, user_id)
         return {
             "status": "ok",

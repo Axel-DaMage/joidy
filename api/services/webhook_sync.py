@@ -17,6 +17,7 @@ from pathlib import Path
 
 from models.note import Note
 from models.sync_state import SyncState
+from services.joidy_vault_writer import is_objectives_vault_path
 from services.note_service import (
     create_note,
     delete_note,
@@ -133,6 +134,13 @@ def process_webhook_event(
     if normalized is None or resolve_confined_source_path(normalized, user_id=user_id) is None:
         raise ValueError("Invalid path")
     path = normalized
+
+    # Goal files (managed objectives folder) belong to the Goal domain, not
+    # notes — acknowledge the event and move on. Same outcome the
+    # watcher's create-side 204 skip produces for live file events.
+    if is_objectives_vault_path(path, user_id):
+        logger.info("[webhook] Skipping objectives-folder event: %s %s", event, path)
+        return {"status": "ok", "note_id": None, "action": "skipped", "conflict": False}
 
     remote_mtime = to_utc_naive(datetime.fromtimestamp(mtime, tz=UTC)) if mtime else None
 

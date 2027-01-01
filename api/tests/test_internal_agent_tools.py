@@ -25,6 +25,7 @@ def _make_note(db_session, title="Metas 2026", content="# Metas\n\nAprender Rust
         source="joidy",
         source_path=None,
     )
+    assert note is not None
     return note
 
 

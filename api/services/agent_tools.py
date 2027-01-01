@@ -1102,6 +1102,10 @@ def _tool_create_note(db: Session, args: CreateNoteArgs, user_id: int = 1) -> di
         source_path=None,
         user_id=user_id,
     )
+    # source_path=None can never hit the objectives-folder skip sentinel —
+    # guard anyway so a future skip path degrades to a tool error, not a 500.
+    if note is None:
+        return {"status": "error", "error": "note not created"}
     return {"note_id": note.id, "title": note.title}
 
 
