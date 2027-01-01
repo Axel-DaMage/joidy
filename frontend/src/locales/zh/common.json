@@ -2615,7 +2615,6 @@
     "checkInAllBtn": "全部打卡",
     "randomStreak": "随机抽一个打卡",
     "randomStreakBtn": "随机打卡",
-    "selectStreakHint": "选择一个连续打卡查看详情",
     "deleteStreak": "删除打卡",
     "deleteConfirmPrefix": "确定要删除",
     "deleteConfirmSuffix": "吗？",
@@ -2719,7 +2718,6 @@
       "minute": "分",
       "inactive": "未启用",
       "nextIn": "{time} 后",
-      "emptyHint": "闹钟会在设定时间响一次或在你选的日期响。从下面一个开始并调整：",
       "suggestions": "建议闹钟",
       "suggest": {
         "wake": "起床",
@@ -2750,11 +2748,6 @@
       "longBreak": "长休息",
       "color": "颜色",
       "colorDefault": "默认颜色",
-      "linkGoal": "关联目标",
-      "noGoal": "无目标",
-      "linkNote": "关联笔记",
-      "notePlaceholder": "搜索笔记…",
-      "awardXp": "奖励 XP",
       "awardXpHint": "结束时奖励专注会话 XP（≥20 分钟）",
       "repeat": "自动重启",
       "repeatHint": "每次触发后自动重新开始",
@@ -2777,8 +2770,7 @@
       "delta": "差值",
       "copy": "复制计次",
       "copied": "计次已复制到剪贴板",
-      "currentLap": "当前",
-      "hint": "计时某事耗时并标记计次以比较。"
+      "currentLap": "当前"
     },
     "alert": {
       "alarmTitle": "闹钟",
@@ -2804,7 +2796,6 @@
     },
     "launcher": {
       "title": "新建计时器",
-      "options": "选项",
       "custom": "其他时长",
       "namePlaceholder": "用途是什么？（可选）",
       "oneMinute": "一分钟",

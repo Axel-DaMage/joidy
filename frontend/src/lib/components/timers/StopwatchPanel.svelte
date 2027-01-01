@@ -125,10 +125,8 @@
     </div>
   </div>
 
-  <div class="laps">
-    {#if idle}
-      <p class="muted">{$t('timers.stopwatch.hint')}</p>
-    {:else}
+  {#if !idle}
+    <div class="laps">
       <table>
         <thead>
           <tr class="label">
@@ -165,8 +163,8 @@
           {/each}
         </tbody>
       </table>
-    {/if}
-  </div>
+    </div>
+  {/if}
 </Panel>
 
 <style>
@@ -208,17 +206,6 @@
     margin-top: var(--s2);
     overflow-y: auto;
     scrollbar-gutter: stable;
-  }
-  .laps p {
-    height: 100%;
-    margin: 0;
-    display: grid;
-    place-content: center;
-    font-size: 12px;
-    text-align: center;
-    border: 1px dashed var(--border);
-    border-radius: var(--r);
-    box-sizing: border-box;
   }
   table {
     width: 100%;

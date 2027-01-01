@@ -2615,7 +2615,6 @@
     "checkInAllBtn": "Check in all",
     "randomStreak": "Enter a random streak",
     "randomStreakBtn": "Random streak",
-    "selectStreakHint": "Select a streak to see details",
     "deleteStreak": "Delete streak",
     "deleteConfirmPrefix": "Are you sure you want to delete",
     "deleteConfirmSuffix": "?",
@@ -2719,7 +2718,6 @@
       "minute": "Minute",
       "inactive": "Inactive",
       "nextIn": "in {time}",
-      "emptyHint": "An alarm goes off at a set time, once or on the days you pick. Start from one of these and adjust it:",
       "suggestions": "Suggested alarms",
       "suggest": {
         "wake": "Wake up",
@@ -2750,11 +2748,6 @@
       "longBreak": "Long break",
       "color": "Color",
       "colorDefault": "Default color",
-      "linkGoal": "Link goal",
-      "noGoal": "No goal",
-      "linkNote": "Link note",
-      "notePlaceholder": "Search notes…",
-      "awardXp": "Award XP",
       "awardXpHint": "Award focus-session XP when it finishes (≥20 min)",
       "repeat": "Auto-restart",
       "repeatHint": "Restart automatically each time it fires",
@@ -2777,8 +2770,7 @@
       "delta": "Diff",
       "copy": "Copy laps",
       "copied": "Laps copied to clipboard",
-      "currentLap": "Now",
-      "hint": "Time how long something takes and mark laps to compare."
+      "currentLap": "Now"
     },
     "alert": {
       "alarmTitle": "Alarm",
@@ -2804,7 +2796,6 @@
     },
     "launcher": {
       "title": "New timer",
-      "options": "Options",
       "custom": "Other duration",
       "namePlaceholder": "What is it for? (optional)",
       "oneMinute": "One minute",

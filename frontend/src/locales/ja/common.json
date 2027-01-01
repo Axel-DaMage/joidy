@@ -2615,7 +2615,6 @@
     "checkInAllBtn": "すべてチェックイン",
     "randomStreak": "ランダムなストリークに入る",
     "randomStreakBtn": "ランダムストリーク",
-    "selectStreakHint": "ストリークを選択すると詳細が表示されます",
     "deleteStreak": "ストリークを削除",
     "deleteConfirmPrefix": "本当に「",
     "deleteConfirmSuffix": "」を削除しますか?",
@@ -2719,7 +2718,6 @@
       "minute": "分",
       "inactive": "無効",
       "nextIn": "あと{time}",
-      "emptyHint": "アラームは設定した時刻に、1回または選んだ曜日に鳴ります。次のいずれかから始めて調整してください:",
       "suggestions": "おすすめのアラーム",
       "suggest": {
         "wake": "起床",
@@ -2750,11 +2748,6 @@
       "longBreak": "長めの休憩",
       "color": "色",
       "colorDefault": "デフォルトの色",
-      "linkGoal": "目標をリンク",
-      "noGoal": "目標なし",
-      "linkNote": "ノートをリンク",
-      "notePlaceholder": "ノートを検索…",
-      "awardXp": "XPを付与",
       "awardXpHint": "終了時にフォーカスセッションXPを付与します (20分以上)",
       "repeat": "自動再開",
       "repeatHint": "発火するたびに自動的に再開します",
@@ -2777,8 +2770,7 @@
       "delta": "差",
       "copy": "ラップをコピー",
       "copied": "ラップをクリップボードにコピーしました",
-      "currentLap": "現在",
-      "hint": "かかった時間を計測し、ラップを記録して比較します。"
+      "currentLap": "現在"
     },
     "alert": {
       "alarmTitle": "アラーム",
@@ -2804,7 +2796,6 @@
     },
     "launcher": {
       "title": "新しいタイマー",
-      "options": "オプション",
       "custom": "その他の時間",
       "namePlaceholder": "何のため? (任意)",
       "oneMinute": "1分",

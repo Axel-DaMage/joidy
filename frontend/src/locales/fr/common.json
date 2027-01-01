@@ -2615,7 +2615,6 @@
     "checkInAllBtn": "Check-in de toutes",
     "randomStreak": "Ouvrir une série au hasard",
     "randomStreakBtn": "Série au hasard",
-    "selectStreakHint": "Sélectionnez une série pour voir le détail",
     "deleteStreak": "Supprimer la série",
     "deleteConfirmPrefix": "Êtes-vous sûr de vouloir supprimer",
     "deleteConfirmSuffix": " ?",
@@ -2719,7 +2718,6 @@
       "minute": "Minute",
       "inactive": "Inactives",
       "nextIn": "dans {time}",
-      "emptyHint": "Une alarme sonne à une heure fixe, une fois ou les jours choisis. Partez de l’une de celles-ci et ajustez-la :",
       "suggestions": "Alarmes suggérées",
       "suggest": {
         "wake": "Réveil",
@@ -2750,11 +2748,6 @@
       "longBreak": "Longue pause",
       "color": "Couleur",
       "colorDefault": "Couleur par défaut",
-      "linkGoal": "Lier un objectif",
-      "noGoal": "Aucun objectif",
-      "linkNote": "Lier une note",
-      "notePlaceholder": "Rechercher des notes…",
-      "awardXp": "Accorder de l’XP",
       "awardXpHint": "Accorde l’XP de session de concentration à la fin (≥20 min)",
       "repeat": "Redémarrage auto",
       "repeatHint": "Redémarre automatiquement à chaque sonnerie",
@@ -2777,8 +2770,7 @@
       "delta": "Écart",
       "copy": "Copier les tours",
       "copied": "Tours copiés dans le presse-papiers",
-      "currentLap": "En cours",
-      "hint": "Mesurez la durée d’une activité et marquez des tours pour comparer."
+      "currentLap": "En cours"
     },
     "alert": {
       "alarmTitle": "Alarme",
@@ -2804,7 +2796,6 @@
     },
     "launcher": {
       "title": "Nouveau minuteur",
-      "options": "Options",
       "custom": "Autre durée",
       "namePlaceholder": "Pour quoi faire ? (facultatif)",
       "oneMinute": "Une minute",
