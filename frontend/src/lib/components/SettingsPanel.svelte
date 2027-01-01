@@ -63,13 +63,14 @@
     { id: 'vault', icon: 'Database' },
     { id: 'git-sync', icon: 'GitCommitHorizontal' },
     { id: 'integrations', icon: 'GitBranch' },
-    { id: 'ai', icon: 'Zap', devOnly: true },
     { id: 'app', icon: 'CloudDownload', installOnly: true },
     { id: 'desktop', icon: 'Monitor', desktopOnly: true },
     { id: 'session', icon: 'UserRound' },
     // Admin-only Users management (#2589) — session.role comes from the JWT.
     { id: 'users', icon: 'Users', adminOnly: true },
+    // Dev/ops cluster last: services → ai (devOnly) → developer dead last.
     { id: 'services', icon: 'Power' },
+    { id: 'ai', icon: 'Zap', devOnly: true },
     { id: 'developer', icon: 'Code' },
   ];
 
@@ -392,15 +393,6 @@
         >
           <SettingsIntegrations bind:systemConfig {isConfigured} />
         </SettingsSection>
-      {:else if section === 'ai'}
-        <SettingsSection
-          id="ai"
-          title={$t('settings.nav.ai')}
-          description={$t('settings.descriptions.ai')}
-          icon="Zap"
-        >
-          <SettingsAI bind:systemConfig {isConfigured} />
-        </SettingsSection>
       {:else if section === 'app'}
         <SettingsSection
           id="app"
@@ -445,6 +437,15 @@
           icon="Power"
         >
           <SettingsServices />
+        </SettingsSection>
+      {:else if section === 'ai'}
+        <SettingsSection
+          id="ai"
+          title={$t('settings.nav.ai')}
+          description={$t('settings.descriptions.ai')}
+          icon="Zap"
+        >
+          <SettingsAI bind:systemConfig {isConfigured} />
         </SettingsSection>
       {:else if section === 'developer'}
         <SettingsSection
