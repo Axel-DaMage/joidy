@@ -242,6 +242,7 @@ class UpdateGoalFileTest(VaultWriterTestBase):
 
         self.assertEqual(filepath, obj_dir / "62_real-goal.md")
         self.assertFalse((obj_dir / "62_.md").exists())
+        assert filepath is not None
         content = filepath.read_text(encoding="utf-8")
         self.assertIn("# Real Goal", content)
         self.assertIn("New body", content)
