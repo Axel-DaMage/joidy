@@ -25,7 +25,32 @@ vi.mock('./notifications', () => ({
   recordNotification: (...args: unknown[]) => recordMock(...args),
 }));
 
-vi.mock('./session', () => ({ SESSION_RESET_EVENT: 'joidy:session-reset' }));
+// Controllable auth gate (#2686): the watch must only poll while a
+// session exists. Mirrors the isAuthenticated store contract — subscribe
+// fires the current value synchronously and returns an unsubscribe.
+const sessionAuth = vi.hoisted(() => {
+  let authed = true;
+  const subs = new Set<(_v: boolean) => void>();
+  return {
+    setAuthed(v: boolean) {
+      authed = v;
+      for (const run of subs) run(v);
+    },
+    isAuthenticated: {
+      subscribe(run: (_v: boolean) => void) {
+        subs.add(run);
+        run(authed);
+        return () => {
+          subs.delete(run);
+        };
+      },
+    },
+  };
+});
+vi.mock('./session', () => ({
+  SESSION_RESET_EVENT: 'joidy:session-reset',
+  isAuthenticated: sessionAuth.isAuthenticated,
+}));
 vi.mock('$lib/utils/logger', () => ({
   logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), log: vi.fn(), debug: vi.fn() },
 }));
@@ -35,6 +60,7 @@ import {
   degradedIntegrations,
   refreshIntegrationHealth,
   applyIntegrationHealthEvent,
+  initIntegrationHealthWatch,
 } from './integrationHealth';
 
 const SEEN_KEY = 'joidy-integration-health-seen';
@@ -58,6 +84,7 @@ describe('integrationHealth watch (#2515)', () => {
     healthMock.mockReset();
     queueMock.mockReset();
     recordMock.mockReset();
+    sessionAuth.setAuthed(true);
   });
 
   it('holds the fetched snapshot and derives degraded names', async () => {
@@ -180,5 +207,31 @@ describe('integrationHealth watch (#2515)', () => {
     applyIntegrationHealthEvent({ type: 'integration_health', integration: 'github' });
     expect(get(integrationHealth)).toEqual({});
     expect(queueMock).not.toHaveBeenCalled();
+  });
+
+  it('stays idle while unauthenticated, polls after login, stops on logout (#2686)', async () => {
+    vi.useFakeTimers();
+    try {
+      sessionAuth.setAuthed(false);
+      healthMock.mockResolvedValue(snapshot({}));
+      const cleanup = initIntegrationHealthWatch();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(healthMock).not.toHaveBeenCalled();
+
+      // Login → immediate fetch, then the 5-minute cadence.
+      sessionAuth.setAuthed(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(healthMock).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+      expect(healthMock).toHaveBeenCalledTimes(2);
+
+      // Logout → interval + visibilitychange listener torn down.
+      sessionAuth.setAuthed(false);
+      await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+      expect(healthMock).toHaveBeenCalledTimes(2);
+      cleanup();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -331,11 +331,14 @@
     const cleanupOfflineSync = initOfflineSync();
     // Google grant watch (#2237): detects connected → disconnected (Testing
     // consent refresh tokens die after ~7 days) and raises the reconnect
-    // banner consumed by <GoogleReconnectBanner />.
+    // banner consumed by <GoogleReconnectBanner />. Session-gated internally
+    // (#2686): inert on the login screen and public /shared/* pages, starts
+    // on login, tears down on logout.
     const cleanupGoogleSession = initGoogleSessionWatch();
     // Integration health watch (#2515): holds the backend sweep's
     // per-provider snapshot, toasts once per degradation episode and feeds
-    // the persistent disconnected indicators.
+    // the persistent disconnected indicators. Session-gated like the watch
+    // above (#2686).
     const cleanupIntegrationHealth = initIntegrationHealthWatch();
     // Stale-chunk recovery (#1459): a deploy replaces hashed bundles while
     // open tabs still request the old ones — auto-reload once, then prompt.

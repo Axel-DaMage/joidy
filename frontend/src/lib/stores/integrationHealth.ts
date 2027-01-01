@@ -25,7 +25,7 @@ import {
   type IntegrationHealthEntry,
   type IntegrationHealthState,
 } from '$lib/api';
-import { SESSION_RESET_EVENT } from './session';
+import { SESSION_RESET_EVENT, isAuthenticated } from './session';
 import { queueNotificationIfActive } from './focusMode';
 import { recordNotification } from './notifications';
 import { logger } from '$lib/utils/logger';
@@ -51,6 +51,8 @@ const POLL_MS = 5 * 60 * 1000;
 const SEEN_KEY = 'joidy-integration-health-seen';
 
 let timer: ReturnType<typeof setInterval> | null = null;
+let onVisible: (() => void) | null = null;
+let unsubscribeAuth: (() => void) | null = null;
 
 function loadSeen(): Record<string, string> {
   if (!browser) return {};
@@ -156,27 +158,47 @@ export function applyIntegrationHealthEvent(msg: {
   }
 }
 
-/** Mount-time watch: immediate fetch + interval + re-check on tab focus.
- * Returns the cleanup (matches `initGoogleSessionWatch` semantics — a
- * re-init clears the previous interval, #2296). */
-export function initIntegrationHealthWatch(): () => void {
-  if (!browser) return () => {};
-  if (timer) {
-    clearInterval(timer);
-    timer = null;
-  }
-  const onVisible = () => {
+function startWatch(): void {
+  if (timer) return;
+  onVisible = () => {
     if (document.visibilityState === 'visible') void refreshIntegrationHealth();
   };
   void refreshIntegrationHealth();
   timer = setInterval(() => void refreshIntegrationHealth(), POLL_MS);
   document.addEventListener('visibilitychange', onVisible);
-  return () => {
+}
+
+function stopWatch(): void {
+  if (onVisible) {
     document.removeEventListener('visibilitychange', onVisible);
-    if (timer) {
-      clearInterval(timer);
-      timer = null;
-    }
+    onVisible = null;
+  }
+  if (timer) {
+    clearInterval(timer);
+    timer = null;
+  }
+}
+
+/** Mount-time watch: subscribes to the session and only polls while
+ * authenticated — every tick on the login screen or a public /shared/*
+ * page is a guaranteed 401 (#2686). Login starts the immediate fetch +
+ * interval + tab-focus re-check; logout tears them down (the session is
+ * set to null before SESSION_RESET_EVENT fires). A re-init replaces the
+ * previous subscription instead of leaking it (#2296). Returns the
+ * cleanup. */
+export function initIntegrationHealthWatch(): () => void {
+  if (!browser) return () => {};
+  unsubscribeAuth?.();
+  stopWatch();
+  const sub = isAuthenticated.subscribe((authed) => {
+    if (authed) startWatch();
+    else stopWatch();
+  });
+  unsubscribeAuth = sub;
+  return () => {
+    sub();
+    if (unsubscribeAuth === sub) unsubscribeAuth = null;
+    stopWatch();
   };
 }
 
