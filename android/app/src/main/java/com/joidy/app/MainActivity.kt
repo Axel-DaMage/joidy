@@ -17,6 +17,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.lifecycle.viewmodel.initializer
+import com.joidy.app.feature.capture.CaptureShortcuts
 import com.joidy.app.feature.timers.DeepLinks
 import com.joidy.app.login.LoginScreen
 import com.joidy.app.net.SessionState
@@ -32,18 +33,36 @@ class MainActivity : ComponentActivity() {
      *  (singleTask-safe: forwarded via onNewIntent). */
     private val pendingPairLink = MutableStateFlow<String?>(null)
 
+    /** joidy-capture:// links from launcher shortcuts (#2736) — routed to the
+     *  capture tab by AppShell. */
+    private val pendingCaptureLink = MutableStateFlow<String?>(null)
+
+    private fun routeIncomingLink(intent: Intent?) {
+        // Notification taps while the activity is already running — AppShell
+        // consumes the route and navigates (#2738).
+        intent?.getStringExtra(DeepLinks.EXTRA_ROUTE)?.let {
+            (application as JoidyApp).container.deepLinkRoute.value = it
+        }
+        val data = intent?.dataString ?: return
+        if (CaptureShortcuts.isCaptureLink(data)) {
+            pendingCaptureLink.value = data
+        } else {
+            pendingPairLink.value = data
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        pendingPairLink.value = intent?.dataString
+        routeIncomingLink(intent)
 
         val container = (application as JoidyApp).container
-        container.deepLinkRoute.value = intent?.getStringExtra(DeepLinks.EXTRA_ROUTE)
 
         setContent {
             JoidyTheme {
                 val state by container.sessionManager.state.collectAsStateWithLifecycle()
                 val pairLink by pendingPairLink.collectAsStateWithLifecycle()
+                val captureLink by pendingCaptureLink.collectAsStateWithLifecycle()
 
                 LaunchedEffect(Unit) { container.sessionManager.bootstrap() }
 
@@ -78,6 +97,8 @@ class MainActivity : ComponentActivity() {
                     is SessionState.Active -> AppShell(
                         profile = s.profile,
                         container = container,
+                        captureLink = captureLink,
+                        onCaptureLinkConsumed = { pendingCaptureLink.value = null },
                     )
                 }
             }
@@ -86,12 +107,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        intent.dataString?.let { pendingPairLink.value = it }
-        // Notification taps while the activity is already running — AppShell
-        // consumes the route and navigates.
-        intent.getStringExtra(DeepLinks.EXTRA_ROUTE)?.let {
-            (application as JoidyApp).container.deepLinkRoute.value = it
-        }
+        routeIncomingLink(intent)
     }
 }
 

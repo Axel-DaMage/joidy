@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import com.joidy.app.data.ProfileStore
 import com.joidy.app.data.TokenStore
+import com.joidy.app.feature.capture.CaptureShortcuts
 import com.joidy.app.feature.timers.TimerController
 import com.joidy.app.net.ApiFactory
 import com.joidy.app.net.SessionManager
@@ -18,6 +19,9 @@ class JoidyApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        // Launcher quick actions (#2736): "New note" / "Check-in" deep-link
+        // into the capture tab via joidy-capture:// intents on MainActivity.
+        CaptureShortcuts.register(this)
     }
 }
 
