@@ -674,6 +674,7 @@
       "firstSeen": "Eerst gezien",
       "expires": "Verloopt",
       "revoke": "Intrekken",
+      "revokeOthers": "Alle andere intrekken",
       "sessionRevoked": "Sessie ingetrokken",
       "sessionsEmpty": "Geen actieve sessies gevonden.",
       "apiDown": "Profiel- en wachtwoordbeheer vereist de gebruikers-API, die op deze backend nog niet beschikbaar is.",

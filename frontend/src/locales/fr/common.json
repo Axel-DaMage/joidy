@@ -674,6 +674,7 @@
       "firstSeen": "Première connexion",
       "expires": "Expire",
       "revoke": "Révoquer",
+      "revokeOthers": "Révoquer toutes les autres",
       "sessionRevoked": "Session révoquée",
       "sessionsEmpty": "Aucune session active trouvée.",
       "apiDown": "La gestion du profil et du mot de passe nécessite l’API utilisateurs, pas encore disponible sur ce backend.",
