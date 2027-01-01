@@ -787,7 +787,7 @@ First beta of the 2.0 series: the goals planning suite, native integrations and 
 - Responsive base layout and mobile streak actions.
 - CI pipeline: API tests, frontend typecheck, Docker build smoke test.
 
-[unreleased]: https://github.com/Axel-DaMage/joidy/compare/v2.6.1...HEAD
+[unreleased]: https://github.com/Axel-DaMage/joidy/compare/v2.7.0...HEAD
 [2.7.0]: https://github.com/Axel-DaMage/joidy/compare/v2.6.1...v2.7.0
 [2.5.0]: https://github.com/Axel-DaMage/joidy/compare/v2.4.4...v2.5.0
 [2.3.0]: https://github.com/Axel-DaMage/joidy/compare/v2.2.0...v2.3.0

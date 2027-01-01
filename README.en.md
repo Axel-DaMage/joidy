@@ -12,7 +12,7 @@
     <img src="https://img.shields.io/github/actions/workflow/status/Axel-DaMage/joidy/ci.yml?style=flat&labelColor=000000&color=10b981" alt="CI">
   </a>
   <a href="https://github.com/Axel-DaMage/joidy/releases">
-    <img src="https://img.shields.io/badge/JOIDY-v2.6.1-blue?style=flat&labelColor=000000" alt="JOIDY v2.6.1">
+    <img src="https://img.shields.io/badge/JOIDY-v2.7.0-blue?style=flat&labelColor=000000" alt="JOIDY v2.7.0">
   </a>
   <a href="https://github.com/Axel-DaMage/joidy/releases">
     <img src="https://img.shields.io/github/v/release/Axel-DaMage/joidy?include_prereleases&sort=semver&style=flat&labelColor=000000&color=10b981" alt="Release">
@@ -52,7 +52,7 @@ Personal knowledge management system with gamification — notes, goals, plannin
 ### Linux / macOS
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.6.1/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.7.0/scripts/install.sh | bash
 ```
 
 Clones the repo, generates secrets automatically and installs the `joidy` command. Then:
@@ -70,10 +70,10 @@ Docker Desktop on Windows requires WSL2. The simplest path:
 # 1. Install WSL2 with Ubuntu (as Administrator, one time only):
 wsl --install
 # 2. Reboot and open Ubuntu from the Start menu, then paste:
-#    curl -fsSL https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.6.1/scripts/install.sh | bash
+#    curl -fsSL https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.7.0/scripts/install.sh | bash
 ```
 
-> Native PowerShell (no WSL2): `irm https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.6.1/scripts/install.ps1 | iex`
+> Native PowerShell (no WSL2): `irm https://raw.githubusercontent.com/Axel-DaMage/joidy/v2.7.0/scripts/install.ps1 | iex`
 
 ### Other methods
 
