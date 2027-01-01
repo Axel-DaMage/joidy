@@ -206,85 +206,87 @@
       <span class="gh-panel-title">{$t('widgets.tabRecentNotes')}</span>
     {/if}
 
-    <div class="gh-head-actions">
-      {#if githubConnected && activeTab === 'github'}
-        <div class="gh-search-wrap">
-          <Search size={11} />
-          <input
-            class="gh-search"
-            type="search"
-            placeholder={$t('widgets.ghSearch')}
-            aria-label={$t('widgets.ghSearch')}
-            bind:value={ghSearch}
-          />
-        </div>
-        <div
-          class="gh-filter-wrap"
+    <!-- The github controls stay mounted on both tabs — visibility-toggled,
+         never unmounted — so .gh-head-actions keeps an identical footprint
+         and switching tabs can't shift the panel below. -->
+    <div class={['gh-head-actions', { 'gh-ctrls-hidden': !githubConnected || activeTab !== 'github' }]}>
+      <div class="gh-search-wrap">
+        <Search size={11} />
+        <input
+          class="gh-search"
+          type="search"
+          placeholder={$t('widgets.ghSearch')}
+          aria-label={$t('widgets.ghSearch')}
+          bind:value={ghSearch}
+        />
+      </div>
+      <div
+        class="gh-filter-wrap"
+        style="z-index: {filtersOpen ? 'var(--z-overlay)' : 'auto'};"
+      >
+        <button
+          type="button"
+          class={['gh-icon-btn gh-filter-toggle', { active: filtersOpen }]}
           style="z-index: {filtersOpen ? 'var(--z-overlay)' : 'auto'};"
+          bind:this={filterToggleEl}
+          onclick={toggleFilters}
+          title={$t('widgets.ghFilters')}
+          aria-label={$t('widgets.ghFilters')}
+          aria-haspopup="dialog"
+          aria-expanded={filtersOpen}
+          aria-controls="gh-filter-menu"
         >
-          <button
-            type="button"
-            class={['gh-icon-btn gh-filter-toggle', { active: filtersOpen }]}
-            style="z-index: {filtersOpen ? 'var(--z-overlay)' : 'auto'};"
-            bind:this={filterToggleEl}
-            onclick={toggleFilters}
-            title={$t('widgets.ghFilters')}
-            aria-label={$t('widgets.ghFilters')}
-            aria-haspopup="dialog"
-            aria-expanded={filtersOpen}
-            aria-controls="gh-filter-menu"
-          >
-            <SlidersHorizontal size={13} />
-            {#if hasActiveFilters}
-              <span class="gh-filter-dot" aria-hidden="true"></span>
-            {/if}
-          </button>
+          <SlidersHorizontal size={13} />
+          {#if hasActiveFilters}
+            <span class="gh-filter-dot" aria-hidden="true"></span>
+          {/if}
+        </button>
 
-          {#if filtersOpen}
-            <!-- Backdrop to close dropdown on outside click -->
-            <div
-              class="gh-filter-backdrop"
-              onclick={() => closeFilters(true)}
-              role="presentation"
-              tabindex="-1"
-            ></div>
-            <div
-              id="gh-filter-menu"
-              class="gh-filter-menu"
-              bind:this={filterMenuEl}
-              role="dialog"
-              aria-label={$t('widgets.ghFilters')}
-            >
-              <div class="gh-filters-stack">
-                <div class="gh-filter-group">
-                  <span class="gh-filter-label">{$t('widgets.ghGroupType')}</span>
-                  <div class="gh-filters">
-                    <button type="button" class={['filter-btn', { active: ghType === 'all' }]} aria-pressed={ghType === 'all'} onclick={() => onSetType('all')}>{$t('widgets.ghAll')}</button>
-                    <button type="button" class={['filter-btn', { active: ghType === 'issues' }]} aria-pressed={ghType === 'issues'} onclick={() => onSetType('issues')}>{$t('widgets.ghIssues')}</button>
-                    <button type="button" class={['filter-btn', { active: ghType === 'prs' }]} aria-pressed={ghType === 'prs'} onclick={() => onSetType('prs')}>PRs</button>
-                  </div>
+        {#if filtersOpen}
+          <!-- Backdrop to close dropdown on outside click -->
+          <div
+            class="gh-filter-backdrop"
+            onclick={() => closeFilters(true)}
+            role="presentation"
+            tabindex="-1"
+          ></div>
+          <div
+            id="gh-filter-menu"
+            class="gh-filter-menu"
+            bind:this={filterMenuEl}
+            role="dialog"
+            aria-label={$t('widgets.ghFilters')}
+          >
+            <div class="gh-filters-stack">
+              <div class="gh-filter-group">
+                <span class="gh-filter-label">{$t('widgets.ghGroupType')}</span>
+                <div class="gh-filters">
+                  <button type="button" class={['filter-btn', { active: ghType === 'all' }]} aria-pressed={ghType === 'all'} onclick={() => onSetType('all')}>{$t('widgets.ghAll')}</button>
+                  <button type="button" class={['filter-btn', { active: ghType === 'issues' }]} aria-pressed={ghType === 'issues'} onclick={() => onSetType('issues')}>{$t('widgets.ghIssues')}</button>
+                  <button type="button" class={['filter-btn', { active: ghType === 'prs' }]} aria-pressed={ghType === 'prs'} onclick={() => onSetType('prs')}>PRs</button>
                 </div>
-                <div class="gh-filter-group">
-                  <span class="gh-filter-label">{$t('widgets.ghGroupScope')}</span>
-                  <div class="gh-filters">
-                    <button type="button" class={['filter-btn', { active: ghFilter === 'created' }]} aria-pressed={ghFilter === 'created'} onclick={() => onSetFilter('created')}>{$t('widgets.ghCreated')}</button>
-                    <button type="button" class={['filter-btn', { active: ghFilter === 'assigned' }]} aria-pressed={ghFilter === 'assigned'} onclick={() => onSetFilter('assigned')}>{$t('widgets.ghAssigned')}</button>
-                  </div>
+              </div>
+              <div class="gh-filter-group">
+                <span class="gh-filter-label">{$t('widgets.ghGroupScope')}</span>
+                <div class="gh-filters">
+                  <button type="button" class={['filter-btn', { active: ghFilter === 'created' }]} aria-pressed={ghFilter === 'created'} onclick={() => onSetFilter('created')}>{$t('widgets.ghCreated')}</button>
+                  <button type="button" class={['filter-btn', { active: ghFilter === 'assigned' }]} aria-pressed={ghFilter === 'assigned'} onclick={() => onSetFilter('assigned')}>{$t('widgets.ghAssigned')}</button>
                 </div>
-                <div class="gh-filter-group">
-                  <span class="gh-filter-label">{$t('widgets.ghGroupState')}</span>
-                  <div class="gh-filters">
-                    <button type="button" class={['filter-btn', { active: ghState === 'all' }]} aria-pressed={ghState === 'all'} onclick={() => (ghState = 'all')}>{$t('widgets.ghStateAll')}</button>
-                    <button type="button" class={['filter-btn', { active: ghState === 'open' }]} aria-pressed={ghState === 'open'} onclick={() => (ghState = 'open')}>{$t('widgets.ghStateOpen')}</button>
-                    <button type="button" class={['filter-btn', { active: ghState === 'closed' }]} aria-pressed={ghState === 'closed'} onclick={() => (ghState = 'closed')}>{$t('widgets.ghStateClosed')}</button>
-                    <button type="button" class={['filter-btn', { active: ghState === 'merged' }]} aria-pressed={ghState === 'merged'} onclick={() => (ghState = 'merged')}>{$t('widgets.ghStateMerged')}</button>
-                  </div>
+              </div>
+              <div class="gh-filter-group">
+                <span class="gh-filter-label">{$t('widgets.ghGroupState')}</span>
+                <div class="gh-filters">
+                  <button type="button" class={['filter-btn', { active: ghState === 'all' }]} aria-pressed={ghState === 'all'} onclick={() => (ghState = 'all')}>{$t('widgets.ghStateAll')}</button>
+                  <button type="button" class={['filter-btn', { active: ghState === 'open' }]} aria-pressed={ghState === 'open'} onclick={() => (ghState = 'open')}>{$t('widgets.ghStateOpen')}</button>
+                  <button type="button" class={['filter-btn', { active: ghState === 'closed' }]} aria-pressed={ghState === 'closed'} onclick={() => (ghState = 'closed')}>{$t('widgets.ghStateClosed')}</button>
+                  <button type="button" class={['filter-btn', { active: ghState === 'merged' }]} aria-pressed={ghState === 'merged'} onclick={() => (ghState = 'merged')}>{$t('widgets.ghStateMerged')}</button>
                 </div>
               </div>
             </div>
-          {/if}
-        </div>
-      {:else}
+          </div>
+        {/if}
+      </div>
+      {#if !githubConnected || activeTab !== 'github'}
         <a href={resolve('/notes')} class="view-all-link">{$t('widgets.viewAllNotes')}</a>
       {/if}
     </div>
@@ -410,17 +412,31 @@
   }
 
   .gh-head-actions {
+    position: relative;
     display: flex;
     align-items: center;
     gap: var(--s2);
     flex-shrink: 0;
     min-width: 0;
+    /* Fixed footprint: the controls are visibility-hidden (not unmounted) on
+       the notes tab, so the head row keeps identical height AND width across
+       tabs — no layout shift in the panel below. */
+    min-height: 36px;
+  }
+  .gh-ctrls-hidden .gh-search-wrap,
+  .gh-ctrls-hidden .gh-filter-wrap {
+    visibility: hidden;
   }
 
   /* ── Tab switcher — shared .segctl chip chrome; shrink guard keeps the
-     tabs from collapsing inside the header row. ── */
+     tabs from collapsing inside the header row. Tab chips are raised to the
+     same 36px as the action controls (the repo's a11y floor, #2055) so the
+     whole head reads as one control strip. ── */
   .gh-tabs {
     flex-shrink: 0;
+  }
+  .gh-tabs .segctl-btn {
+    min-height: 36px;
   }
 
   .gh-updating {
@@ -580,11 +596,21 @@
     background: color-mix(in srgb, var(--xp) 12%, transparent);
   }
 
+  /* Absolutely anchored to the actions row's right edge so it overlays the
+     (hidden) controls' footprint — same 36px strip height as every other
+     header control. */
   .view-all-link {
+    position: absolute;
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    display: inline-flex;
+    align-items: center;
+    min-height: 36px;
     font-size: 11px;
     color: var(--text-muted);
     text-decoration: none;
-    padding: 4px 8px;
+    padding: 0 8px;
     border-radius: var(--r);
     font-family: var(--font-mono);
     transition: color var(--t-fast), background var(--t-fast);
@@ -768,6 +794,10 @@
   @media (pointer: coarse) {
     .gh-tabs .segctl-btn,
     .filter-btn {
+      min-height: 44px;
+    }
+    .gh-head-actions,
+    .view-all-link {
       min-height: 44px;
     }
     .gh-search-wrap {
