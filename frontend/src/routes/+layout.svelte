@@ -595,11 +595,11 @@
         <div class="header-trailing">
           {#each $appHeaderTabs.trailing as control, ci (ci)}
             {#if control.type === 'segmented'}
-              <div class="header-segmented" role="group" aria-label={control.label}>
+              <div class="segctl header-seg" role="group" aria-label={control.label}>
                 {#each control.options as opt (opt.id)}
                   <button
                     type="button"
-                    class={['header-segmented-btn', { active: control.activeId === opt.id }]}
+                    class={['segctl-btn', { active: control.activeId === opt.id }]}
                     aria-pressed={control.activeId === opt.id}
                     title={opt.title}
                     onclick={() => control.onSelect(opt.id)}>{opt.label}</button

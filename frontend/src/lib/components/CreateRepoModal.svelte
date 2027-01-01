@@ -301,10 +301,10 @@
       <div class="field-row">
         <div class="field">
           <span class="label-text">{$t('createRepo.visibilityLabel')}</span>
-          <div class="segmented" role="radiogroup" aria-label={$t('createRepo.visibilityLabel')}>
+          <div class="segctl vis-seg" role="radiogroup" aria-label={$t('createRepo.visibilityLabel')}>
             <button
               type="button"
-              class={['seg-btn', { active: isPrivate }]}
+              class={['segctl-btn', { active: isPrivate }]}
               disabled={submitting}
               onclick={() => (isPrivate = true)}
             >
@@ -313,7 +313,7 @@
             </button>
             <button
               type="button"
-              class={['seg-btn', { active: !isPrivate }]}
+              class={['segctl-btn', { active: !isPrivate }]}
               disabled={submitting}
               onclick={() => (isPrivate = false)}
             >
@@ -489,33 +489,10 @@
     color: var(--error);
   }
 
-  .segmented {
-    display: flex;
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    overflow: hidden;
-    background: var(--surface);
-  }
-
-  .seg-btn {
+  /* Visibility pair — shared .segctl chip chrome, buttons split the
+     field width evenly. */
+  .vis-seg .segctl-btn {
     flex: 1;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 5px;
-    padding: 7px 8px;
-    font-size: 11px;
-    background: transparent;
-    border: none;
-    color: var(--text-muted);
-    cursor: pointer;
-    transition: background var(--t-fast), color var(--t-fast);
-  }
-
-  .seg-btn.active {
-    background: var(--hover);
-    color: var(--text-primary);
-    font-weight: 600;
   }
 
   .checkbox-row {

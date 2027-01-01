@@ -596,14 +596,14 @@
   <div class="pln-right">
     <CalendarLayerToggles layers={['planning', 'google', 'tasks', 'streaks', 'notes']} />
 
-    <div class="pln-view-toggle" role="group" aria-label={$t('goalsPage.calendar')}>
+    <div class="segctl pln-view-toggle" role="group" aria-label={$t('goalsPage.calendar')}>
       <button
-        class={{ active: plnView === 'month' }}
+        class={['segctl-btn', { active: plnView === 'month' }]}
         aria-pressed={plnView === 'month'}
         onclick={() => setPlanningView('month')}>{$t('goalsPage.viewMonth')}</button
       >
       <button
-        class={{ active: plnView === 'week' }}
+        class={['segctl-btn', { active: plnView === 'week' }]}
         aria-pressed={plnView === 'week'}
         onclick={() => setPlanningView('week')}>{$t('goalsPage.viewWeek')}</button
       >
@@ -624,24 +624,24 @@
   {#if poolOpen}
     <aside class="pln-pool">
       <div class="pln-pool-head">
-        <div class="pln-pool-filter" role="group" aria-label={$t('goalsPage.sortBy')}>
+        <div class="segctl pln-pool-filter" role="group" aria-label={$t('goalsPage.sortBy')}>
           <button
-            class={{ active: poolFilter === 'recent' }}
+            class={['segctl-btn', { active: poolFilter === 'recent' }]}
             aria-pressed={poolFilter === 'recent'}
             onclick={() => (poolFilter = 'recent')}>{$t('goalsPage.poolRecent')}</button
           >
           <button
-            class={{ active: poolFilter === 'active' }}
+            class={['segctl-btn', { active: poolFilter === 'active' }]}
             aria-pressed={poolFilter === 'active'}
             onclick={() => (poolFilter = 'active')}>{$t('goalsPage.poolActive')}</button
           >
           <button
-            class={{ active: poolFilter === 'completed' }}
+            class={['segctl-btn', { active: poolFilter === 'completed' }]}
             aria-pressed={poolFilter === 'completed'}
             onclick={() => (poolFilter = 'completed')}>{$t('goalsPage.poolCompleted')}</button
           >
           <button
-            class={{ active: poolFilter === 'failed' }}
+            class={['segctl-btn', { active: poolFilter === 'failed' }]}
             aria-pressed={poolFilter === 'failed'}
             onclick={() => (poolFilter = 'failed')}>{$t('goalsPage.poolFailed')}</button
           >
@@ -1189,43 +1189,10 @@
     flex-wrap: wrap;
   }
 
+  /* View toggle + pool filter — shared .segctl chip chrome; local rules
+     only carry the layout (no-shrink, fill widths). */
   .pln-view-toggle {
-    display: flex;
-    align-items: center;
-    height: 28px;
-    box-sizing: border-box;
     flex-shrink: 0;
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    overflow: hidden;
-  }
-  .pln-view-toggle button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    height: 100%;
-    box-sizing: border-box;
-    min-width: 64px;
-    padding: 0 14px;
-    font-size: 11px;
-    font-family: var(--font-mono);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    white-space: nowrap;
-    background: var(--surface);
-    color: var(--text-muted);
-    border: none;
-    cursor: pointer;
-    transition:
-      color var(--t-fast),
-      background var(--t-fast);
-  }
-  .pln-view-toggle button + button {
-    border-left: 1px solid var(--border);
-  }
-  .pln-view-toggle button.active {
-    color: var(--xp);
-    background: color-mix(in srgb, var(--xp) 10%, transparent);
   }
 
   .pln-main {
@@ -1257,44 +1224,11 @@
     display: flex;
     flex: 1;
     min-width: 0;
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    overflow: hidden;
   }
-  .pln-pool-filter button {
-    flex: 8;
+  .pln-pool-filter .segctl-btn {
+    flex: 1;
     min-width: 0;
-    padding: 5px 2px;
-    border: none;
-    background: transparent;
-    color: var(--text-muted);
-    font-size: 10.5px;
-    font-family: inherit;
-    cursor: pointer;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    transition: all var(--t-fast);
-  }
-  .pln-pool-filter button + button {
-    border-left: 1px solid var(--border);
-  }
-  .pln-pool-filter button:nth-child(1) {
-    flex-grow: 9;
-  }
-  .pln-pool-filter button:nth-child(2) {
-    flex-grow: 8;
-  }
-  .pln-pool-filter button:nth-child(3) {
-    flex-grow: 10;
-  }
-  .pln-pool-filter button:hover {
-    color: var(--text-secondary);
-  }
-  .pln-pool-filter button.active {
-    color: var(--xp);
-    background: color-mix(in srgb, var(--xp) 12%, transparent);
-    font-weight: 600;
+    padding: 0 8px;
   }
   .pln-pool-list {
     flex: 1;

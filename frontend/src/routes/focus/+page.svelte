@@ -362,19 +362,21 @@
         </div>
 
         <!-- Mode selection + enabled toggle -->
-        <div class="mode-row" role="radiogroup" aria-label={$t('focusPage.modeLabel')}>
+        <div class="mode-row">
           <ListFilter size={13} color="var(--text-muted)" />
-          {#each ['blocklist', 'allowlist'] as mode (mode)}
-            <button
-              type="button"
-              class={['mode-btn', { active: ruleset.mode === mode }]}
-              role="radio"
-              aria-checked={ruleset.mode === mode}
-              onclick={() => setMode(mode as FocusFilterMode)}
-            >
-              {$t(`focusPage.modes.${mode}`)}
-            </button>
-          {/each}
+          <div class="segctl" role="radiogroup" aria-label={$t('focusPage.modeLabel')}>
+            {#each ['blocklist', 'allowlist'] as mode (mode)}
+              <button
+                type="button"
+                class={['segctl-btn', { active: ruleset.mode === mode }]}
+                role="radio"
+                aria-checked={ruleset.mode === mode}
+                onclick={() => setMode(mode as FocusFilterMode)}
+              >
+                {$t(`focusPage.modes.${mode}`)}
+              </button>
+            {/each}
+          </div>
           <label class="enabled-toggle">
             <input
               type="checkbox"
@@ -671,26 +673,6 @@
     display: flex;
     align-items: center;
     gap: 6px;
-  }
-  .mode-btn {
-    padding: 5px 12px;
-    font-size: 11px;
-    font-family: var(--font-sans);
-    border: 1px solid var(--border);
-    border-radius: var(--r-full);
-    background: transparent;
-    color: var(--text-muted);
-    cursor: pointer;
-    transition: all var(--t-fast);
-  }
-  .mode-btn:hover {
-    color: var(--text-primary);
-    border-color: var(--text-muted);
-  }
-  .mode-btn.active {
-    background: var(--xp);
-    border-color: var(--xp);
-    color: var(--xp-contrast-text, var(--bg));
   }
   .enabled-toggle {
     display: inline-flex;

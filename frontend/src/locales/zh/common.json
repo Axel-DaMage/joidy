@@ -1944,18 +1944,7 @@
     "dismissSuggestion": "忽略建议",
     "previewEmpty": "写点内容即可查看预览…",
     "shareNote": "分享笔记",
-    "share": "分享",
-    "properties": "属性",
-    "propertiesAdd": "添加属性",
-    "propertiesRemove": "移除属性",
-    "propertiesManaged": "由 Joidy 管理 — 锁定的属性会自动重新生成",
-    "propertiesLocked": "由 Joidy 管理 — 只读",
-    "propertiesComplex": "复杂值 — 请以原始 YAML 编辑",
-    "propertiesRaw": "此行原样保留（未解析）",
-    "propertiesKeyPlaceholder": "键",
-    "propertiesValuePlaceholder": "值",
-    "propertiesListHint": "a, b, c",
-    "propertiesEmpty": "无属性"
+    "share": "分享"
   },
   "goalEditor": {
     "zenMode": "禅模式（Esc 退出）",
