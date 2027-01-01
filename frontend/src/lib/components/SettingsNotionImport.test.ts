@@ -40,6 +40,16 @@ describe('SettingsNotionImport (#2527)', () => {
     apiMock.vaultImport.notionUpload.mockResolvedValue(REPORT);
   });
 
+  it('keeps target folder + staged path inside a collapsed Advanced disclosure', () => {
+    const { container } = render(SettingsNotionImport, { props: { folders: [] } });
+    const details = container.querySelector('details.advanced');
+    expect(details).toBeTruthy();
+    expect(details?.hasAttribute('open')).toBe(false);
+    // The staged-path input and the folder picker live inside the disclosure.
+    expect(details?.querySelector('input[aria-labelledby="ni-path-label"]')).toBeTruthy();
+    expect(details?.querySelector('select[aria-labelledby="ni-target-label"]')).toBeTruthy();
+  });
+
   it('imports a staged export path via POST /vault/import/notion', async () => {
     const { getByText, getByPlaceholderText } = render(SettingsNotionImport, {
       props: { folders: ['Notion'] },

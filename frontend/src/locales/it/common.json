@@ -511,6 +511,7 @@
       "folderPickExisting": "Scegli esistente",
       "folderInvalid": "Percorso di cartella non valido relativo al vault.",
       "writeHint": "Joidy scrive i file generati nelle cartelle configurate sopra. Le note dell'utente non vengono mai sovrascritte.",
+      "foldersLoadError": "Impossibile caricare l'elenco delle cartelle del vault — i selettori qui sotto potrebbero non offrire le cartelle esistenti.",
       "directoryHint": "Percorso del tuo vault dalla tua `home`. Es. `~/Documenti/note/il-mio-vault`. Dopo il salvataggio, `joidy up` espande `~` automaticamente.",
       "import": {
         "title": "Importa da Notion",
@@ -519,10 +520,11 @@
         "pathPlaceholder": "staging/notion-export",
         "run": "Importa",
         "running": "Importazione…",
-        "or": "oppure",
-        "zipButton": "Carica .zip",
+        "zipButton": "Scegli export Notion (.zip)",
         "dryRun": "Prova a secco (nessuna scrittura)",
-        "hint": "Importa un export Notion \"Markdown e CSV\": punta alla cartella dell'export decompresso dentro il tuo vault, oppure carica lo .zip che Notion ti fornisce. I file dell'utente non vengono mai sovrascritti.",
+        "hint": "Carica lo .zip di un export Notion \"Markdown e CSV\". I file dell'utente non vengono mai sovrascritti.",
+        "advanced": "Avanzate",
+        "pathHint": "Per export grandi che superano il limite di upload: decomprimi l'export dentro il tuo vault e punta questo campo a quella cartella, poi premi Importa.",
         "report": "Report di importazione",
         "dryRunReport": "Report della prova a secco — nulla è stato scritto",
         "created": "{count} creati",
@@ -759,11 +761,6 @@
       "hidden": "nascosto",
       "hiddenFem": "nascosta",
       "visible": "visibile"
-    },
-    "publicUrl": {
-      "title": "URL pubblico",
-      "placeholder": "https://note.esempio.com",
-      "hint": "URL base raggiungibile dall'esterno di questa istanza Joidy. I link di condivisione e i WebSocket di collaborazione live lo usano per permettere agli ospiti remoti di connettersi; lascia vuoto per installazioni solo locali."
     },
     "app": {
       "hint": "Installa Joidy sul tuo dispositivo per un accesso rapido e offline.",

@@ -511,6 +511,7 @@
       "folderPickExisting": "Escolher existente",
       "folderInvalid": "Não é um caminho de pasta válido dentro do cofre.",
       "writeHint": "O Joidy grava seus arquivos gerados nas pastas configuradas acima. As notas do usuário nunca são sobrescritas.",
+      "foldersLoadError": "Não foi possível carregar a lista de pastas do cofre — os seletores abaixo podem não oferecer as pastas existentes.",
       "directoryHint": "Caminho do seu cofre a partir do seu `home`. Ex.: `~/Documentos/notas/meu-cofre`. Ao salvar, o `joidy up` expande o `~` automaticamente.",
       "import": {
         "title": "Importar do Notion",
@@ -519,10 +520,11 @@
         "pathPlaceholder": "staging/notion-export",
         "run": "Importar",
         "running": "Importando…",
-        "or": "ou",
-        "zipButton": "Enviar .zip",
+        "zipButton": "Escolher export do Notion (.zip)",
         "dryRun": "Simulação (sem gravações)",
-        "hint": "Importe um export \"Markdown & CSV\" do Notion: indique o caminho da pasta descompactada dentro do seu cofre, ou envie diretamente o .zip que o Notion fornece. Os arquivos do usuário nunca são sobrescritos.",
+        "hint": "Envie o .zip de um export \"Markdown & CSV\" do Notion. Os arquivos do usuário nunca são sobrescritos.",
+        "advanced": "Avançado",
+        "pathHint": "Para exports grandes que excedem o limite de upload: descompacte o export dentro do seu cofre e aponte este campo para essa pasta, depois pressione Importar.",
         "report": "Relatório de importação",
         "dryRunReport": "Relatório de simulação — nada foi gravado",
         "created": "{count} criados",
@@ -759,11 +761,6 @@
       "hidden": "oculto",
       "hiddenFem": "oculta",
       "visible": "visível"
-    },
-    "publicUrl": {
-      "title": "URL pública",
-      "placeholder": "https://notes.example.com",
-      "hint": "URL base acessível de fora desta instância do Joidy. Os links de compartilhamento e os WebSockets de colaboração ao vivo a usam para que convidados remotos possam se conectar; deixe-a vazia em instalações somente locais."
     },
     "app": {
       "hint": "Instale o Joidy no seu dispositivo para acesso rápido e offline.",

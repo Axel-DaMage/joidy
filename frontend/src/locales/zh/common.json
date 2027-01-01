@@ -511,6 +511,7 @@
       "folderPickExisting": "选择已有文件夹",
       "folderInvalid": "不是有效的笔记库相对路径。",
       "writeHint": "Joidy 将生成的文件写入上方配置的文件夹。用户笔记永远不会被覆盖。",
+      "foldersLoadError": "无法加载笔记库文件夹列表 — 下方的选择器可能不提供现有文件夹。",
       "directoryHint": "你的笔记库相对 `home` 的路径，例如 `~/Documents/notes/my-vault`。保存后 `joidy up` 会自动展开 `~`。",
       "import": {
         "title": "从 Notion 导入",
@@ -519,10 +520,11 @@
         "pathPlaceholder": "staging/notion-export",
         "run": "导入",
         "running": "正在导入…",
-        "or": "或",
-        "zipButton": "上传 .zip",
+        "zipButton": "选择 Notion 导出文件 (.zip)",
         "dryRun": "试运行（不写入）",
-        "hint": "导入 Notion 的“Markdown & CSV”导出：指向笔记库内解压后的导出文件夹，或上传 Notion 提供的 .zip。用户文件永远不会被覆盖。",
+        "hint": "上传 Notion “Markdown & CSV” 导出的 .zip。用户文件永远不会被覆盖。",
+        "advanced": "高级选项",
+        "pathHint": "对于超出上传限制的大型导出：在笔记库内解压导出文件，将此字段指向该文件夹，然后点击“导入”。",
         "report": "导入报告",
         "dryRunReport": "试运行报告 — 未写入任何内容",
         "created": "已创建 {count} 项",
@@ -759,11 +761,6 @@
       "hidden": "隐藏",
       "hiddenFem": "隐藏",
       "visible": "可见"
-    },
-    "publicUrl": {
-      "title": "公开 URL",
-      "placeholder": "https://notes.example.com",
-      "hint": "此 Joidy 实例对外可访问的基础 URL。分享链接和实时协作 WebSocket 会用到它，以便远程访客连接；仅本地安装可留空。"
     },
     "app": {
       "hint": "将 Joidy 安装到你的设备，以便快速、离线访问。",

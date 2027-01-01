@@ -45,7 +45,6 @@ function makeConfig(): SystemConfig {
     daily_notes_date_format: 'YYYY-MM-DD',
     vault_inbox_folder: '',
     vault_templates_folder: '',
-    public_url: '',
     vault_objectives_folder: '',
     vault_skills_folder: '',
     github_token: '',

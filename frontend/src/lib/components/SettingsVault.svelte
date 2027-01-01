@@ -19,14 +19,18 @@
   let { systemConfig = $bindable(), isConfigured }: Props = $props();
 
   // Existing vault folders for the managed-folder pickers (#2481). The
-  // listing is a convenience — failure still leaves the "new folder" input.
+  // listing is a convenience — failure still leaves the "new folder" input,
+  // but it must be surfaced: an empty list otherwise looks like "the vault
+  // has no folders".
   let vaultFolders: string[] = $state([]);
+  let foldersLoadFailed = $state(false);
 
   onMount(async () => {
     try {
       const res = await api.folders.list();
       vaultFolders = res.folders;
     } catch (e) {
+      foldersLoadFailed = true;
       logger.warn('[settingsVault] vault folder listing failed:', e);
     }
   });
@@ -141,6 +145,11 @@
       {$_('settings.vault.templatesFolderHint')}
     </p>
   </div>
+  {#if foldersLoadFailed}
+    <p class="hint load-error" role="alert">
+      {$_('settings.vault.foldersLoadError')}
+    </p>
+  {/if}
   <p class="hint">
     {$_('settings.vault.writeHint')}
   </p>
@@ -177,6 +186,9 @@
     background: var(--elevated);
     padding: 1px 4px;
     border-radius: 2px;
+  }
+  .hint.load-error {
+    color: var(--warning);
   }
 
 

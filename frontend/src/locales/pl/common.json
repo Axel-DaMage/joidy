@@ -511,6 +511,7 @@
       "folderPickExisting": "Wybierz istniejący",
       "folderInvalid": "Nieprawidłowa ścieżka folderu względem sejfu.",
       "writeHint": "Joidy zapisuje generowane pliki w folderach skonfigurowanych powyżej. Notatki użytkownika nigdy nie są nadpisywane.",
+      "foldersLoadError": "Nie udało się wczytać listy folderów sejfu — selektory poniżej mogą nie oferować istniejących folderów.",
       "directoryHint": "Ścieżka do Twojego sejfu od katalogu `home`. Np. `~/Documents/notes/moj-sejf`. Po zapisie `joidy up` rozwija `~` automatycznie.",
       "import": {
         "title": "Import z Notion",
@@ -519,10 +520,11 @@
         "pathPlaceholder": "staging/notion-export",
         "run": "Importuj",
         "running": "Importowanie…",
-        "or": "lub",
-        "zipButton": "Prześlij .zip",
+        "zipButton": "Wybierz eksport Notion (.zip)",
         "dryRun": "Próba (bez zapisów)",
-        "hint": "Importuj eksport Notion „Markdown & CSV”: wskaż folder rozpakowanego eksportu w sejfie albo prześlij .zip, który daje Notion. Pliki użytkownika nigdy nie są nadpisywane.",
+        "hint": "Prześlij .zip eksportu Notion „Markdown & CSV”. Pliki użytkownika nigdy nie są nadpisywane.",
+        "advanced": "Zaawansowane",
+        "pathHint": "Dla dużych eksportów przekraczających limit przesyłania: rozpakuj eksport w sejfie i wskaż tym polem ten folder, a następnie naciśnij Importuj.",
         "report": "Raport importu",
         "dryRunReport": "Raport próbny — nic nie zapisano",
         "created": "{count} utworzono",
@@ -759,11 +761,6 @@
       "hidden": "ukryty",
       "hiddenFem": "ukryta",
       "visible": "widoczny"
-    },
-    "publicUrl": {
-      "title": "Publiczny URL",
-      "placeholder": "https://notes.example.com",
-      "hint": "Zewnętrznie osiągalny bazowy URL tej instancji Joidy. Linki udostępniania i WebSockety współpracy na żywo używają go, aby zdalni goście mogli się połączyć; zostaw puste przy instalacjach czysto lokalnych."
     },
     "app": {
       "hint": "Zainstaluj Joidy na swoim urządzeniu dla szybkiego, offline'owego dostępu.",

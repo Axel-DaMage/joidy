@@ -263,3 +263,51 @@ def test_config_keys_lists_deprecated_alias(client: TestClient):
     assert keys["vault_path"]["env_key"] == "JOIDY_VAULT_PATH"
     assert keys["obsidian_vault_path"]["deprecated"] is True
     assert keys["obsidian_vault_path"]["alias_of"] == "vault_path"
+
+
+# ── requires_restart scoping ──────────────────────────────────────────────
+# The settings panel posts its whole config object on every save, so the
+# AI / git-sync restart notices must fire only when a submitted value
+# actually changed — resubmitting the stored value is a no-op save and must
+# not nag the user with a restart prompt.
+
+
+def test_post_config_unchanged_ai_keys_do_not_flag_restart(client: TestClient, persisted_env):
+    """Resubmitting the configured AI values flags no restart."""
+    persisted_env.write_text("LLM_MODEL=gpt-4o\nOPENAI_BASE_URL=https://api.example.com\n")
+    resp = client.post(
+        "/config",
+        json={"llm_model": "gpt-4o", "openai_base_url": "https://api.example.com"},
+    )
+    assert resp.status_code == 200
+    assert "requires_restart" not in resp.json()
+
+
+def test_post_config_changed_ai_key_flags_restart(client: TestClient, persisted_env):
+    """A real value change keeps flagging requires_restart."""
+    persisted_env.write_text("LLM_MODEL=gpt-4o\n")
+    resp = client.post("/config", json={"llm_model": "gpt-4o-mini"})
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["requires_restart"] is True
+    assert data["restart_reason"]
+
+
+def test_post_config_unchanged_git_sync_keys_do_not_flag_restart(client: TestClient, persisted_env):
+    """SettingsVaultGit self-saves — unchanged values must not flag a restart."""
+    persisted_env.write_text("GIT_SYNC_ENABLED=true\nGIT_SYNC_COMMIT_INTERVAL=30\n")
+    resp = client.post(
+        "/config",
+        json={"git_sync_enabled": "true", "git_sync_commit_interval": "30"},
+    )
+    assert resp.status_code == 200
+    assert "requires_restart" not in resp.json()
+
+
+def test_post_config_changed_git_sync_key_flags_restart(client: TestClient, persisted_env):
+    persisted_env.write_text("GIT_SYNC_COMMIT_INTERVAL=30\n")
+    resp = client.post("/config", json={"git_sync_commit_interval": "60"})
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["requires_restart"] is True
+    assert "worker" in data["restart_reason"]
