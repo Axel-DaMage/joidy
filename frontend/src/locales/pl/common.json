@@ -2526,6 +2526,29 @@
       "reset": "Zresetuj postęp",
       "lockedHint": "Najpierw opanuj wymagania, aby odblokować to pojęcie.",
       "mutationError": "Nie udało się zapisać zmiany."
+    },
+    "study": {
+      "panelTitle": "Sesja nauki",
+      "timer": "Timer nauki",
+      "startFocus": "Rozpocznij sesję skupienia",
+      "pause": "Wstrzymaj timer",
+      "resume": "Wznów timer",
+      "focusLockedHint": "Odblokuj ten koncept, aby rozpocząć powiązaną sesję.",
+      "focusLinked": "Sesja skupienia powiązana z tym konceptem",
+      "focusUnlinked": "Sesja skupienia aktywna — niepowiązana z tym konceptem",
+      "focusOther": "Sesja skupienia aktywna — powiązana z innym konceptem",
+      "noItems": "Brak elementów nauki.",
+      "note": "Notatka vault",
+      "noteLoading": "Ładowanie notatki…",
+      "noteError": "Nie udało się załadować notatki vault.",
+      "noteMissing": "Zarządzana notatka jest niedostępna — vault może nie być zamontowany.",
+      "evidence": "XP rośnie wraz z dowodami: elementy checklisty, powiązane sesje skupienia i edycje zarządzanej notatki.",
+      "xpAwarded": "+{xp} XP",
+      "masteredAt": "Opanowano {date}",
+      "resetCount": "Resetów: {count}",
+      "deleteProgress": "Usuń postęp",
+      "deleteTitle": "Usunąć postęp konceptu?",
+      "deleteMessage": "Stan checklisty i mistrzostwo tego konceptu zostaną usunięte. Koncept katalogowy zostaje zachowany."
     }
   },
   "layout": {

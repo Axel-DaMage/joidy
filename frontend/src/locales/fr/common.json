@@ -2526,6 +2526,29 @@
       "reset": "Réinitialiser la progression",
       "lockedHint": "Maîtrisez d'abord les prérequis pour débloquer ce concept.",
       "mutationError": "Le changement n'a pas pu être enregistré."
+    },
+    "study": {
+      "panelTitle": "Session d'étude",
+      "timer": "Minuteur d'étude",
+      "startFocus": "Démarrer une session de concentration",
+      "pause": "Mettre le minuteur en pause",
+      "resume": "Reprendre le minuteur",
+      "focusLockedHint": "Débloquez ce concept pour démarrer une session liée.",
+      "focusLinked": "Session de concentration liée à ce concept",
+      "focusUnlinked": "Session de concentration active — non liée à ce concept",
+      "focusOther": "Session de concentration active — liée à un autre concept",
+      "noItems": "Pas encore d'éléments d'étude.",
+      "note": "Note du vault",
+      "noteLoading": "Chargement de la note…",
+      "noteError": "Impossible de charger la note du vault.",
+      "noteMissing": "La note gérée n'est pas disponible — le vault n'est peut-être pas monté.",
+      "evidence": "L'XP évolue avec les preuves : éléments de la checklist, sessions de concentration liées et modifications de la note gérée.",
+      "xpAwarded": "+{xp} XP",
+      "masteredAt": "Maîtrisé le {date}",
+      "resetCount": "{count} réinitialisations",
+      "deleteProgress": "Supprimer la progression",
+      "deleteTitle": "Supprimer la progression du concept ?",
+      "deleteMessage": "L'état de la checklist et la maîtrise de ce concept seront supprimés. Le concept du catalogue est conservé."
     }
   },
   "layout": {

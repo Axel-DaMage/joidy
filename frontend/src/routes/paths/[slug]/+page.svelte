@@ -2,13 +2,13 @@
   // /paths/[slug] — per-path DAG canvas (#2718, epic #2713): the full
   // prerequisite DAG with pan/zoom/drag physics, progressive disclosure of
   // mastered subtrees (session-only collapse set), a keyboard-reachable
-  // node list (a11y fallback) and a lightweight concept detail panel —
-  // the full study flow lands with #2719.
+  // node list (a11y fallback) and the study-session overlay panel (#2719)
+  // — managed note, checklist, focus timer and mastery actions.
   import { onMount } from 'svelte';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import { page } from '$app/state';
   import { resolve } from '$app/paths';
-  import { afterNavigate } from '$app/navigation';
+  import { afterNavigate, replaceState } from '$app/navigation';
   import { t } from 'svelte-i18n';
   import {
     api,
@@ -17,7 +17,9 @@
     type LearnPathGraph,
   } from '$lib/api';
   import { devMode } from '$lib/stores/settings';
+  import { applyGamificationResult } from '$lib/stores/gamification';
   import DynamicIcon from '$lib/components/DynamicIcon.svelte';
+  import LearnStudyPanel from '$lib/components/LearnStudyPanel.svelte';
   import { ArrowLeft, Check, Route, Search, X, RefreshCw } from '$lib/icons';
   import { logger } from '$lib/utils/logger';
   import {
@@ -168,8 +170,25 @@
     if (openDetail) selectNode(id);
   }
 
+  /** Keep the deep-linkable `?concept=` param in sync with the selection —
+   * a copied URL re-opens the same study panel (#2719). Shallow
+   * `replaceState` only: it must not re-fire navigation callbacks (the
+   * calendar page documents the same Kit 3 contract). */
+  function syncConceptParam(id: number | null) {
+    if (typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('focus');
+    if (id === null) url.searchParams.delete('concept');
+    else url.searchParams.set('concept', String(id));
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- url.pathname already includes the base path; resolve() would prepend it twice
+    void replaceState(`${url.pathname}${url.search}${url.hash}`, page.state).catch((e) =>
+      logger.error(e)
+    );
+  }
+
   async function selectNode(id: number) {
     selectedId = id;
+    syncConceptParam(id);
     detailLoading = true;
     mutationError = '';
     try {
@@ -182,6 +201,12 @@
     }
   }
 
+  function closeDetail() {
+    selectedId = null;
+    detail = null;
+    syncConceptParam(null);
+  }
+
   async function mutate(action: 'master' | 'reset') {
     if (selectedId === null || mutating) return;
     mutating = true;
@@ -190,6 +215,12 @@
       detail = await (action === 'master'
         ? api.learn.masterConcept(selectedId)
         : api.learn.resetConcept(selectedId));
+      // The master response carries the evidence-scaled award (#2720) — XP
+      // toast, level-up and milestone celebrations route through the shared
+      // gamification pipeline. `null` on a re-master no-op: nothing to show.
+      if (action === 'master' && detail.gamification) {
+        applyGamificationResult(detail.gamification);
+      }
       await reloadGraph();
     } catch (e) {
       logger.error('[paths] mutation failed:', e);
@@ -201,6 +232,26 @@
 
   const markMastered = () => mutate('master');
   const resetMastery = () => mutate('reset');
+
+  /** Drop the user's progress row entirely (#2719: delete progress only,
+   * never the catalog concept). The panel closes afterwards — a re-open
+   * would re-materialize the row the user just removed. */
+  async function deleteProgress() {
+    if (selectedId === null || mutating) return;
+    const id = selectedId;
+    mutating = true;
+    mutationError = '';
+    try {
+      await api.learn.deleteProgress(id);
+      closeDetail();
+      await reloadGraph();
+    } catch (e) {
+      logger.error('[paths] deleteProgress failed:', e);
+      mutationError = (e as { userMessage?: string }).userMessage ?? $t('learn.detail.mutationError');
+    } finally {
+      mutating = false;
+    }
+  }
 
   async function toggleItem(index: number, checked: boolean) {
     if (!detail || mutating) return;
@@ -239,16 +290,36 @@
     void load();
   }
 
+  /** `?concept=<id>` is the shareable study-target deep link (#2719); the
+   * older `?focus=` behaves identically — both pan to the node and open its
+   * panel. */
+  // Structural: `page.url` exposes a ReadonlyURLSearchParams (get-only),
+  // `nav.to.url` a plain URL — both satisfy this shape.
+  function deepLinkTarget(
+    url: { searchParams: { get(_name: string): string | null } } | undefined
+  ): number | null {
+    if (!url) return null;
+    return (
+      Number(url.searchParams.get('concept')) ||
+      Number(url.searchParams.get('focus')) ||
+      null
+    );
+  }
+
   onMount(() => {
-    pendingFocus = Number(page.url.searchParams.get('focus')) || null;
+    pendingFocus = deepLinkTarget(page.url);
     syncSlug(page.params.slug);
   });
   afterNavigate((nav) => {
-    syncSlug(nav.to?.params?.slug as string | undefined);
-    const focus = Number(nav.to?.url?.searchParams.get('focus')) || null;
-    if (focus !== null) {
-      if (graph) jumpTo(focus, true);
-      else pendingFocus = focus;
+    const nextSlug = nav.to?.params?.slug as string | undefined;
+    const slugChanged = nextSlug !== undefined && nextSlug !== slug;
+    syncSlug(nextSlug);
+    const target = deepLinkTarget(nav.to?.url);
+    if (target !== null) {
+      // A slug change means the non-null `graph` still describes the old
+      // path — park the target until the fresh graph arrives.
+      if (!slugChanged && graph) jumpTo(target, true);
+      else pendingFocus = target;
     }
   });
 </script>
@@ -322,6 +393,20 @@
         {:else}
           <div class="loading-state caption">{$t('learn.loadingGraph')}</div>
         {/if}
+
+        {#if selectedId !== null}
+          <LearnStudyPanel
+            {detail}
+            loading={detailLoading}
+            {mutating}
+            {mutationError}
+            onClose={closeDetail}
+            onToggleItem={toggleItem}
+            onMaster={markMastered}
+            onReset={resetMastery}
+            onDeleteProgress={deleteProgress}
+          />
+        {/if}
       </div>
 
       <aside class="path-sidebar">
@@ -356,73 +441,6 @@
             >{$t(`learn.states.${s}`)}</button>
           {/each}
         </div>
-
-        {#if selectedId !== null}
-          <div class="detail-card">
-            {#if detailLoading && !detail}
-              <div class="caption detail-loading">{$t('learn.loadingGraph')}</div>
-            {:else if detail}
-              <div class="detail-head">
-                <span class="state-tag" data-state={detail.state}>{$t(`learn.states.${detail.state}`)}</span>
-                <button class="detail-close" onclick={() => { selectedId = null; detail = null; }} aria-label={$t('common.close')}>
-                  <X size={12} />
-                </button>
-              </div>
-              <h4 class="detail-title">{detail.title}</h4>
-              {#if detail.summary}<p class="detail-summary caption">{detail.summary}</p>{/if}
-
-              {#if detail.study_items.length > 0}
-                <div class="detail-section label">
-                  {$t('learn.detail.checklist')}
-                  <span class="mono detail-progress">{$t('learn.detail.progress', { values: { done: detail.done_items.length, total: detail.total_items } })}</span>
-                </div>
-                <ul class="detail-items">
-                  {#each detail.study_items as item, i (i)}
-                    <li>
-                      <label class={{ disabled: detail.state === 'locked' }}>
-                        <input
-                          type="checkbox"
-                          checked={detail.done_items.includes(i)}
-                          disabled={detail.state === 'locked' || mutating}
-                          onchange={(e) => toggleItem(i, e.currentTarget.checked)}
-                        />
-                        <span class="caption">{item}</span>
-                      </label>
-                    </li>
-                  {/each}
-                </ul>
-              {/if}
-
-              {#if detail.prerequisite_ids.length > 0}
-                <div class="detail-prereqs caption">
-                  {$t('learn.detail.prereqCount', { values: { count: detail.prerequisite_ids.length } })}
-                </div>
-              {/if}
-              {#if detail.note_path}
-                <div class="detail-note caption" title={detail.note_path}>{$t('learn.detail.note', { values: { path: detail.note_path } })}</div>
-              {/if}
-
-              {#if mutationError}<p class="detail-error caption">{mutationError}</p>{/if}
-
-              <div class="detail-actions">
-                {#if detail.state === 'available'}
-                  <button class="btn btn-primary" disabled={mutating} onclick={markMastered}>
-                    <Check size={13} />
-                    {$t('learn.detail.markMastered')}
-                  </button>
-                {:else if detail.state === 'mastered'}
-                  <button class="btn btn-ghost" disabled={mutating} onclick={resetMastery}>
-                    {$t('learn.detail.reset')}
-                  </button>
-                {:else}
-                  <span class="caption locked-hint">{$t('learn.detail.lockedHint')}</span>
-                {/if}
-              </div>
-            {:else}
-              <div class="caption detail-loading">{$t('learn.loadError')}</div>
-            {/if}
-          </div>
-        {/if}
 
         <div class="nodes-scroll">
           {#each filteredNodes as n (n.id)}
@@ -651,147 +669,6 @@
     border-color: var(--accent);
     color: var(--accent);
     background: color-mix(in srgb, var(--accent) 10%, transparent);
-  }
-
-  .detail-card {
-    margin: var(--s2) var(--s3);
-    padding: var(--s3);
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    background: var(--surface);
-    flex-shrink: 0;
-    max-height: 45%;
-    overflow-y: auto;
-  }
-
-  .detail-loading {
-    color: var(--text-muted);
-  }
-
-  .detail-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: var(--s1_5);
-  }
-
-  .detail-close {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 20px;
-    height: 20px;
-    border: none;
-    background: transparent;
-    color: var(--text-muted);
-    cursor: pointer;
-    border-radius: var(--r-sm);
-  }
-  .detail-close:hover {
-    color: var(--text-primary);
-    background: var(--elevated);
-  }
-
-  .state-tag {
-    font-size: 8px;
-    font-family: var(--font-mono);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    padding: 1px 6px;
-    border-radius: var(--r-sm);
-    width: fit-content;
-    border: 1px solid var(--border);
-    color: var(--text-secondary);
-  }
-  .state-tag[data-state='available'] {
-    color: var(--accent);
-    border-color: var(--accent);
-  }
-  .state-tag[data-state='mastered'] {
-    color: var(--success);
-    border-color: var(--success);
-  }
-  .state-tag[data-state='locked'] {
-    color: var(--text-muted);
-    border-style: dashed;
-  }
-
-  .detail-title {
-    margin: 0 0 var(--s1);
-    font-size: 14px;
-    color: var(--text-primary);
-  }
-
-  .detail-summary {
-    margin: 0 0 var(--s2);
-    color: var(--text-secondary);
-  }
-
-  .detail-section {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    color: var(--text-muted);
-    margin: var(--s2) 0 var(--s1);
-  }
-  .detail-progress {
-    font-size: 10px;
-  }
-
-  .detail-items {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--s1);
-  }
-  .detail-items label {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--s2);
-    cursor: pointer;
-    color: var(--text-secondary);
-  }
-  .detail-items label.disabled {
-    cursor: not-allowed;
-    opacity: 0.55;
-  }
-  .detail-items input {
-    margin-top: 2px;
-    accent-color: var(--accent);
-  }
-
-  .detail-prereqs {
-    margin-top: var(--s2);
-    color: var(--text-muted);
-  }
-  .detail-note {
-    margin-top: var(--s1);
-    color: var(--text-muted);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .detail-error {
-    margin-top: var(--s2);
-    color: var(--danger, var(--xp));
-  }
-
-  .detail-actions {
-    margin-top: var(--s3);
-    display: flex;
-    align-items: center;
-    gap: var(--s2);
-  }
-  .detail-actions .btn {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--s1_5);
-  }
-  .locked-hint {
-    color: var(--text-muted);
-    font-style: italic;
   }
 
   .nodes-scroll {

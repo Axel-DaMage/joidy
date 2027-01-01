@@ -2526,6 +2526,29 @@
       "reset": "Reiniciar progreso",
       "lockedHint": "Domina primero los prerrequisitos para desbloquear este concepto.",
       "mutationError": "No se pudo guardar el cambio."
+    },
+    "study": {
+      "panelTitle": "Sesión de estudio",
+      "timer": "Temporizador de estudio",
+      "startFocus": "Iniciar sesión de enfoque",
+      "pause": "Pausar temporizador",
+      "resume": "Reanudar temporizador",
+      "focusLockedHint": "Desbloquea este concepto para iniciar una sesión vinculada.",
+      "focusLinked": "Sesión de enfoque vinculada a este concepto",
+      "focusUnlinked": "Sesión de enfoque activa — no vinculada a este concepto",
+      "focusOther": "Sesión de enfoque activa — vinculada a otro concepto",
+      "noItems": "Aún no hay ítems de estudio.",
+      "note": "Nota del vault",
+      "noteLoading": "Cargando nota…",
+      "noteError": "No se pudo cargar la nota del vault.",
+      "noteMissing": "La nota gestionada no está disponible — puede que el vault no esté montado.",
+      "evidence": "El XP escala con la evidencia: ítems de la lista, sesiones de enfoque vinculadas y ediciones en la nota gestionada.",
+      "xpAwarded": "+{xp} XP",
+      "masteredAt": "Dominado el {date}",
+      "resetCount": "{count} reinicios",
+      "deleteProgress": "Eliminar progreso",
+      "deleteTitle": "¿Eliminar el progreso del concepto?",
+      "deleteMessage": "Se eliminarán el estado de la lista y la maestría de este concepto. El concepto del catálogo se conserva."
     }
   },
   "layout": {

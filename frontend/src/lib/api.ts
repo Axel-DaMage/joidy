@@ -265,6 +265,31 @@ async function req<T>(
   return exec();
 }
 
+/** Raw-text GET for endpoints that do not answer JSON — the auth-gated
+ * `/vault/files/*` mount (#2495) streams bytes, so the JSON-parsing `req`
+ * can't serve it. Same auth contract as `req`: Bearer header plus one silent
+ * refresh retry; the caller maps failures to its own UI state (always
+ * silent — no global toast from a preview fetch). */
+async function reqText(path: string, opts?: RequestOptions): Promise<string> {
+  const doFetch = () => {
+    const token = getToken();
+    const headers: Record<string, string> = { ...(opts?.headers ?? {}) };
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    return fetch(`${BASE}${path}`, { method: 'GET', headers, signal: opts?.signal });
+  };
+  let res = await doFetch();
+  if (res.status === 401 && (await refreshAccessToken())) {
+    res = await doFetch();
+  }
+  if (!res.ok) {
+    const raw = await res.text().catch(() => res.statusText);
+    const err = new Error(`API GET ${path} → ${res.status}: ${raw}`) as ApiRequestError;
+    err.status = res.status;
+    throw err;
+  }
+  return res.text();
+}
+
 /** Shared request options for the Spotify namespace (#45): silent errors (the
  * UI maps status codes to dedicated states) plus the optional
  * `X-Spotify-Token` header override when a manual token is configured. */
@@ -455,6 +480,10 @@ export interface LearnConceptDetail extends LearnNode {
   note_path: string | null;
   mastered_at: string | null;
   reset_count: number;
+  /** Present only on the POST …/master response (#2720): the evidence-scaled
+   * mastery award — `null` when the concept was already mastered or the
+   * one-shot award was already granted (e.g. reset → re-master). */
+  gamification?: GamificationResult | null;
 }
 
 /** Prerequisite edge: `source` (dependent) requires `target` (prerequisite). */
@@ -1647,6 +1676,8 @@ export interface FocusSessionDto {
   user_id?: number;
   client_session_id?: string;
   note_id?: number | null;
+  /** Learning Paths study link (#2720) — set at session start. */
+  concept_id?: number | null;
   planned_minutes?: number;
   status?: string;
   distraction_count?: number;
@@ -3520,6 +3551,8 @@ export const api = {
     startSession: (data: {
       client_session_id: string;
       note_id?: number | string | null;
+      /** Learning Paths study link (#2719): server-verified at start. */
+      concept_id?: number | null;
       planned_minutes: number;
     }) => req<FocusSessionDto>('POST', '/focus/sessions', data, { silent: true }),
     sendEvent: (
@@ -3568,6 +3601,12 @@ export const api = {
     // folder's .md files.
     templates: (opts?: RequestOptions) =>
       req<VaultTemplatesResponse>('GET', '/vault/templates', undefined, opts),
+    /** Raw vault-file read through the auth-gated `/vault/files` mount (#2719).
+     * The study panel uses it for the managed concept note, which is
+     * `joidy_generated` on disk and therefore never becomes a notes row.
+     * `path` is the vault-relative path (`note_path` on the learn detail). */
+    readFile: (path: string, opts?: RequestOptions) =>
+      reqText(`/vault/files/${path.split('/').map(encodeURIComponent).join('/')}`, opts),
   },
   vaultGit: {
     getConditions: (vaultId = 'default') =>

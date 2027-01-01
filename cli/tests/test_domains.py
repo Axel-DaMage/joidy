@@ -317,7 +317,8 @@ def test_inbox_ritual_focus_calendar_planning_mood_folders_analytics_export(invo
         if p == "/focus/sessions" and req.method == "GET":
             return httpx.Response(200, json=[{"id": 1}])
         if p == "/focus/sessions" and req.method == "POST":
-            return httpx.Response(200, json={"id": 2, "planned_minutes": 30})
+            body = json.loads(req.content)
+            return httpx.Response(200, json={"id": 2, "planned_minutes": 30, "concept_id": body.get("concept_id")})
         if p == "/focus/sessions/2/finish":
             return httpx.Response(200, json={"id": 2, "status": "completed"})
         if p == "/focus/stats":
@@ -401,6 +402,8 @@ def test_inbox_ritual_focus_calendar_planning_mood_folders_analytics_export(invo
     assert output_json(invoke("ritual", "close", "--retro", "Solid"))["closed"] is True
     assert output_json(invoke("focus", "ls"))[0]["id"] == 1
     assert output_json(invoke("focus", "start", "--minutes", "30"))["id"] == 2
+    # #2719: --concept-id links the session to a Learning Paths concept.
+    assert output_json(invoke("focus", "start", "--minutes", "30", "--concept-id", "42"))["concept_id"] == 42
     assert output_json(invoke("focus", "finish", "2", "--elapsed", "1800"))["status"] == "completed"
     assert output_json(invoke("focus", "stats"))["total_minutes"] == 90
     assert output_json(invoke("focus", "rules")) == {"blocked": []}
