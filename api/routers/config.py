@@ -9,7 +9,7 @@ from database import get_db
 from fastapi import APIRouter, Depends, HTTPException, Request
 from models.user import User, UserRole
 from pydantic import BaseModel
-from services import collab_service, inbox_service, template_service
+from services import collab_service, inbox_service, learn_vault_service, template_service
 from services.auth_service import get_current_user, hash_password
 from services.env_file import (  # noqa: F401  (ENV_FILE re-exported)
     ENV_FILE,
@@ -95,12 +95,15 @@ DEPRECATED_ENV_FALLBACKS = {
 # the public base URL used for share links and guest collab WebSockets.
 # ``vault_templates_folder`` is DB-backed too (#2530); "" resets it to the
 # default templates folder.
+# ``vault_learn_folder`` is DB-backed as well (#2717); "" resets it to
+# ``Aprendizaje``.
 CLEARABLE_KEYS = {
     "github_token",
     "github_username",
     "daily_notes_folder",
     "vault_inbox_folder",
     "vault_templates_folder",
+    "vault_learn_folder",
     "public_url",
     # Public (non-secret) value, so "" is an unambiguous "clear the topic"
     # request — the Gmail push-watch settings row uses it to un-configure
@@ -150,7 +153,7 @@ PUBLIC_KEYS = {
 # ``.env`` keys (vault path, managed folder names, git sync, secrets) and the
 # deployment-wide ``public_url`` — is global and admin-only for non-bootstrap
 # users.
-_PER_USER_CONFIG_KEYS = {"vault_inbox_folder", "vault_templates_folder"}
+_PER_USER_CONFIG_KEYS = {"vault_inbox_folder", "vault_templates_folder", "vault_learn_folder"}
 
 
 def _require_global_config_rights(db: Session, user_id: int | None, keys: list[str]) -> None:
@@ -205,6 +208,7 @@ class ConfigResponse(BaseModel):
     ritual_day_cutoff_hour: str | None = None
     vault_inbox_folder: str | None = None
     vault_templates_folder: str | None = None
+    vault_learn_folder: str | None = None
     public_url: str | None = None
     git_sync_enabled: str | None = None
     git_sync_commit_interval: str | None = None
@@ -226,6 +230,7 @@ class ConfigUpdate(BaseModel):
     vault_attachments_folder: str | None = None
     vault_inbox_folder: str | None = None
     vault_templates_folder: str | None = None
+    vault_learn_folder: str | None = None
     public_url: str | None = None
     github_token: str | None = None
     github_username: str | None = None
@@ -300,6 +305,14 @@ def get_config(db: Session = Depends(get_db), user_id: int = Depends(get_current
     response_data["vault_templates_folder"] = template_service.get_templates_folder(db, user_id)
     if stored_templates is not None and stored_templates.strip():
         configured.append("vault_templates_folder")
+
+    # Learning-notes folder (#2717): DB-backed like the templates folder —
+    # effective value always present (default "Aprendizaje"); "configured"
+    # only when the user stored a custom name.
+    stored_learn = ConfigRepository(db).get(learn_vault_service._learn_config_key(user_id))
+    response_data["vault_learn_folder"] = learn_vault_service.get_learn_folder(db, user_id)
+    if stored_learn is not None and stored_learn.strip():
+        configured.append("vault_learn_folder")
 
     # Public base URL (#771): DB-backed setting used to build absolute share
     # links and the guest collab WebSocket URL. Absent by default — share
@@ -412,6 +425,17 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db), user_id: 
         except TemplatesValidationError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    # Learning-notes folder (#2717): DB-backed like vault_templates_folder.
+    # Notes re-derive (and physically move to) their location on the next
+    # sync, so a rename never requires the user to move files by hand.
+    learn_folder_result: dict | None = None
+    if "vault_learn_folder" in update_data:
+        raw_learn = update_data.pop("vault_learn_folder")
+        try:
+            learn_folder_result = learn_vault_service.set_learn_folder(db, raw_learn, user_id)
+        except learn_vault_service.LearnFolderValidationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     # Public base URL for share links / guest collab (#771): DB-backed like
     # vault_inbox_folder — changing it must not require a container restart.
     if "public_url" in update_data:
@@ -519,6 +543,8 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db), user_id: 
         result["vault_inbox_folder"] = inbox_folder_result
     if templates_folder_result is not None:
         result["vault_templates_folder"] = templates_folder_result
+    if learn_folder_result is not None:
+        result["vault_learn_folder"] = learn_folder_result
     if vault_changed:
         result["requires_restart"] = True
         result["restart_reason"] = (
@@ -558,6 +584,7 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db), user_id: 
 SYSTEM_CONFIG_KEYS = (
     "vault_inbox_folder",
     "vault_templates_folder",
+    "vault_learn_folder",
     "public_url",
 )
 
@@ -608,6 +635,7 @@ def get_key_description(key: str) -> str:
         "vault_attachments_folder": "Relative folder inside your vault for note attachments (images/files, #2495)",
         "vault_inbox_folder": "Relative folder inside your vault for unified inbox captures",
         "vault_templates_folder": "Relative folder inside your vault for note templates",
+        "vault_learn_folder": "Relative folder inside your vault for managed learning-path notes",
         "public_url": "Public base URL for share links and guest collaboration",
         "github_token": "GitHub Personal Access Token",
         "github_username": "GitHub username",

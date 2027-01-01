@@ -214,7 +214,9 @@ def test_open_is_idempotent_and_derives_state(client: TestClient, db_session):
     detail = second.json()
     assert detail["study_items"] == ["item-0", "item-1"]
     assert detail["done_items"] == []
-    assert detail["note_path"] is None
+    # Since #2717 every open materializes the managed vault note —
+    # note_path is the vault-relative location of that note.
+    assert detail["note_path"] == f"Aprendizaje/{_path_.slug}/a/b.md"
     assert detail["reset_count"] == 0
 
 
