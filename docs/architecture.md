@@ -180,7 +180,7 @@ Migración incremental (#2049): `api/services/goal_service.py` es el módulo de 
 
 **Inventario completo de routers registrados (`api/main.py`):**
 
-La API registra **47 módulos de routers** (40 en `api/routers/` + 7 en `api/routers/integrations/`), lo que equivale a **56 sitios de llamada `app.include_router(...)`** (55 activos en tiempo de ejecución; la bifurcación `system.router` / `system.disabled_router` es mutuamente excluyente según `POWER_MANAGEMENT_ENABLED`, y `vault_webhook` registra además el alias deprecado `deprecated_router` desde #2492).
+La API registra **48 módulos de routers** (41 en `api/routers/` + 7 en `api/routers/integrations/`), lo que equivale a **57 sitios de llamada `app.include_router(...)`** (56 activos en tiempo de ejecución; la bifurcación `system.router` / `system.disabled_router` es mutuamente excluyente según `POWER_MANAGEMENT_ENABLED`, y `vault_webhook` registra además el alias deprecado `deprecated_router` desde #2492).
 
 | Módulo | Prefijo | Autenticación | Propósito |
 |--------|---------|---------------|-----------|
@@ -248,7 +248,7 @@ api/
 │   ├── rate_limit.py
 │   ├── request_id.py
 │   └── security_headers.py
-├── routers/                     # 40 routers + 7 de integraciones
+├── routers/                     # 41 routers + 7 de integraciones
 │   ├── achievements.py, agent_docs.py, agent_tools.py, ai.py, analytics.py, auth.py,
 │   ├── calendar_tasks.py, collaboration.py, config.py, export.py, focus.py, folders.py,
 │   ├── gamification.py, goals.py, internal_tools.py, diagnostics.py,
@@ -265,7 +265,7 @@ api/
 │       ├── health.py
 │       ├── spotify.py
 │       └── strava.py
-├── services/                    # 64 módulos de lógica de negocio + email_providers/
+├── services/                    # 67 módulos de lógica de negocio + email_providers/
 │   ├── agent_tools.py, auth_service.py, gamification_engine.py, xp_curve.py, goal_service.py,
 │   ├── note_service.py, personal_streak_service.py, ritual_service.py,
 │   ├── focus_service.py, tag_graph.py, skill_tree.py, embedding_service.py,

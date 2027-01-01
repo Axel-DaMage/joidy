@@ -5,8 +5,8 @@ Read-only health report powering ``GET /vault/doctor`` and ``joidy vault
 doctor``:
 
 - configured managed-folder names must resolve (inbox / objectives /
-  daily / skills — a name that fails validation falls back to its default
-  and is reported);
+  daily / skills / learning notes — a name that fails validation falls
+  back to its default and is reported);
 - managed-marker conventions must hold — no ``joidy:begin``/``joidy:end``
   sections without a ``joidy_managed``/``joidy_generated`` marker, no
   unbalanced section markers, and no Joidy markers outside the resolved
@@ -37,6 +37,11 @@ from services.joidy_vault_writer import (
     _split_frontmatter,
     get_vault_path,
     validate_managed_folder,
+)
+from services.learn_vault_service import (
+    DEFAULT_LEARN_FOLDER,
+    _learn_config_key,
+    get_learn_folder,
 )
 from services.vault_paths import get_effective_vault_path, resolve_confined_source_path
 from sqlalchemy.orm import Session
@@ -91,6 +96,21 @@ def _folder_entries(db: Session, vault_root: str | None, user_id: int | None = 1
             inbox_raw or None,
             inbox_resolved,
             inbox_resolved == inbox_clean,
+        )
+    )
+    # Learning-notes folder (#2717): DB-backed like the inbox — its key is
+    # per-user (#2595) so each tenancy root validates its own folder.
+    learn_key = _learn_config_key(user_id)
+    learn_raw = ConfigRepository(db).get(learn_key)
+    learn_resolved = get_learn_folder(db, user_id)
+    learn_clean = (learn_raw or "").strip() or DEFAULT_LEARN_FOLDER
+    folders.append(
+        (
+            "learn",
+            f"system_config:{learn_key}",
+            learn_raw or None,
+            learn_resolved,
+            learn_resolved == learn_clean,
         )
     )
     for name, setting, raw, default in (

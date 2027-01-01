@@ -68,9 +68,13 @@ Reserved keys:
 
 | Key | Meaning |
 |-----|---------|
-| `joidy_generated: true` | Machine-owned file. The watcher **never imports** it (`_is_generated_file`); Joidy regenerates it wholesale inside managed sections (see §4). Written by the daily-note and skills writers. |
-| `joidy_managed: true` | Joidy-managed **but user-editable** file. Imported and synced like any note — **except** inside the objectives folder: files there are Goal-owned and excluded from the notes domain entirely (`is_objectives_vault_path`); they never become notes and note APIs answer them not-found (goal files are the only current producer). |
+| `joidy_generated: true` | Machine-owned file. The watcher **never imports** it (`_is_generated_file`); Joidy regenerates it wholesale inside managed sections (see §4). Written by the daily-note, skills and learning-notes writers. |
+| `joidy_managed: true` | Joidy-managed **but user-editable** file. Imported and synced like any note — **except** inside the objectives folder (Goal-owned, excluded from the notes domain entirely via `is_objectives_vault_path`) and when combined with `joidy_generated` (learning notes, see below), where the generated marker wins and the file is never imported. |
+| `joidy_generated` **+** `joidy_managed` | **Learning-path notes** carry both markers (#2717): `joidy_generated` keeps the watcher from importing them as notes (no note-count/XP inflation), `joidy_managed` documents that the user may edit outside the managed sections — Joidy owns the sections, the user owns the rest. |
 | `goal_id` | Integer primary key of the goal a `joidy_managed` file represents; required by `/vault/restore-goals`. |
+| `concept_id` | Integer primary key of the learning-path concept a managed learning note belongs to (#2717). |
+| `path` / `path_id` | Learning-path slug / id of a learning note or per-path `_index.md` (#2717). |
+| `state` / `progress_pct` | State snapshot (`locked`/`available`/`mastered`) and checklist percentage on learning notes; regenerated on every sync. |
 | `title` | Optional display title; the importer prefers it over the filename-derived title. |
 | `date` | ISO date (`YYYY-MM-DD`) on generated daily notes; independent of the configurable filename pattern. |
 | `tags` | Comma-separated list, optionally bracketed (`tags: [a, b]` or `tags: a, b`); merged with inline `#tags` on import. |
@@ -99,7 +103,9 @@ Generated documents delimit Joidy-owned regions with HTML comments:
 ```
 
 - `section-id` matches `[a-z0-9_-]+`. Current producers emit `plan`,
-  `progress`, `activity`, `result` (daily notes) and `skills` (skill tree).
+  `progress`, `activity`, `result` (daily notes), `skills` (skill tree),
+  `overview`, `checklist`, `progress` (learning concept notes) and
+  `concepts` (learning-path `_index.md`).
 - Only the content *between* the markers is machine-owned. On
   regeneration, user text outside the markers is carried forward verbatim,
   unknown frontmatter keys are preserved, and edits *inside* the markers
@@ -115,7 +121,7 @@ Generated documents delimit Joidy-owned regions with HTML comments:
 
 ## 5. Managed folders
 
-Joidy writes **only inside its configured managed folders** (#1811). Four
+Joidy writes **only inside its configured managed folders** (#1811). Five
 exist today; every name is a vault-relative path and independently
 configurable:
 
@@ -125,6 +131,7 @@ configurable:
 | Objectives | `joidy_managed` goal files | `VAULT_OBJECTIVES_FOLDER` (.env) | `Objetivos` |
 | Daily | `joidy_generated` daily notes | `DAILY_NOTES_FOLDER` (.env) | `Diario` |
 | Skills | `joidy_generated` skill overview | `VAULT_SKILLS_FOLDER` (.env) | `Habilidades` |
+| Learning | `joidy_generated`+`joidy_managed` learning-path concept notes + `_index.md` (#2717) | `vault_learn_folder` (`system_config` DB key, runtime-editable via `POST /config`) | `Aprendizaje` |
 
 Folder-name validation (`validate_managed_folder` /
 `_validate_rel_folder`, mirrored by the frontend `isValidFolderPath`):
@@ -149,6 +156,16 @@ Filenames produced by Joidy:
   never raw strftime input, #2482)
 - skills overview: `<skills>/skills.md`
 - inbox captures: `<inbox>/<slug(title)>[-N].md`
+- learning notes: `<learn>/<path-slug>/<ancestor-slugs>/<concept-slug>.md`
+  — the `<ancestor-slugs>` chain is derived from the concept's
+  *primary parent* (its prerequisite with the lowest `sort_order`, then
+  lowest id): a concept's folder is its primary parent's folder plus one
+  level, and root concepts (no prerequisites) sit at the path root
+  (#2717). The chain is re-derived on every sync, so an edge change or a
+  `vault_learn_folder` rename relocates the file (user edits travel with
+  it — the user never renames anything by hand)
+- learning index: `<learn>/<path-slug>/_index.md` — per-path concept
+  index regenerated on every progress mutation
 
 ## 6. `source_path` domain
 
@@ -162,7 +179,9 @@ vault read/write crosses: realpath + `commonpath`, hidden-segment and
 traversal rejection, `.md` enforcement for file targets.
 
 Goal rows store the **vault-relative** path (`Objetivos/1_read.md`,
-`goal_file_source_path`).
+`goal_file_source_path`). Learning progress rows store the same
+vault-relative domain in `concept_progress.note_path`
+(`Aprendizaje/<path>/<concept>.md`, #2717).
 
 ## 7. Read vs. write ownership
 
@@ -171,6 +190,7 @@ Goal rows store the **vault-relative** path (`Objetivos/1_read.md`,
 | Any non-hidden `*.md` | ✅ imported/synced (except `joidy_generated` and the objectives folder) | ❌ never |
 | `joidy_managed` files (goals, objectives folder) | ⚠️ Goal-domain only — never imported as notes | ✅ full-file rewrite on goal changes |
 | `joidy_generated` files (daily, skills) | ⚠️ watched but never imported | ✅ regenerated inside section markers only |
+| `joidy_generated`+`joidy_managed` files (learning notes) | ⚠️ watched but never imported | ✅ regenerated inside section markers on progress mutations |
 | Dot-dirs (`.obsidian`, `.git`, `.trash`, …) | ❌ | ❌ (exception: git sync writes `.git/` internals and vault-root `.gitignore`, #768) |
 | Managed folders themselves | — | create-only; never emptied/deleted |
 
@@ -246,7 +266,8 @@ on `ok`.
 ## References
 
 - Writers: `api/services/joidy_vault_writer.py`,
-  `api/services/inbox_service.py`, `api/services/vault_doctor.py`
+  `api/services/inbox_service.py`, `api/services/vault_doctor.py`,
+  `api/services/learn_vault_service.py` (#2717)
 - Watcher: `worker/watchers/vault_watcher.py`, `worker/config.py`
 - API: `api/routers/vault.py`, `api/routers/folders.py`,
   `api/routers/vault_webhook.py` (external webhook)
@@ -254,4 +275,4 @@ on `ok`.
 - Related issues: #1811 (managed folders), #1821 (`_joidy/` removal),
   #2303 (dot-dir ignore), #768 (git sync), #1099 (`source_path` domain),
   #1332 (frontmatter sanitization), #2495 (attachments, provisional),
-  #2496 (this spec).
+  #2496 (this spec), #2717 (learning-path managed notes).

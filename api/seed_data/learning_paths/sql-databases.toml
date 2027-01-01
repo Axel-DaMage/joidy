@@ -1,0 +1,156 @@
+# SPDX-FileCopyrightText: 2025 D4MAG3_WIZ4RD and contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Learning-path seed (#2715, epic #2713) — SQL y bases de datos.
+# Estructura de referencia: tutorial de postgresql.org (licencia
+# PostgreSQL, referencia estructural) y NUKnightLab/SQL-Mysteries (MIT)
+# para la vertiente de práctica guiada.
+slug = "sql-databases"
+title = "SQL y bases de datos"
+domain = "databases"
+description = "Modelo relacional y SQL práctico: SELECT, filtros, JOINs, agregaciones, DDL, transacciones e índices."
+icon = "database"
+sort_order = 30
+
+[[concepts]]
+slug = "sql-relational-model"
+title = "Modelo relacional"
+summary = "Qué es una base de datos relacional: tablas, filas, columnas, tipos de datos y claves primarias/foráneas."
+source_url = "https://www.postgresql.org/docs/current/tutorial-intro.html"
+study_items = [
+  "Explicar tabla, fila, columna y tipo de dato",
+  "Identificar la clave primaria de una tabla",
+  "Distinguir clave primaria y clave foránea",
+  "Leer un diagrama de entidad-relación simple",
+]
+requires = []
+
+[[concepts]]
+slug = "sql-select-basics"
+title = "SELECT básico"
+summary = "Consultar datos: SELECT de columnas, FROM, alias, ORDER BY, LIMIT y DISTINCT."
+source_url = "https://www.postgresql.org/docs/current/tutorial-select.html"
+study_items = [
+  "Seleccionar columnas específicas y usar alias (AS)",
+  "Ordenar resultados con ORDER BY ASC/DESC",
+  "Limitar filas con LIMIT y OFFSET",
+  "Eliminar duplicados con DISTINCT",
+]
+requires = ["sql-relational-model"]
+
+[[concepts]]
+slug = "sql-filtering"
+title = "Filtrado con WHERE"
+summary = "Condiciones sobre filas: comparaciones, AND/OR/NOT, LIKE, IN, BETWEEN, IS NULL."
+source_url = "https://www.postgresql.org/docs/current/queries-table-expressions.html"
+study_items = [
+  "Filtrar con comparaciones y operadores lógicos",
+  "Buscar patrones de texto con LIKE e ILIKE",
+  "Usar IN, BETWEEN e IS NULL correctamente",
+  "Combinar condiciones con paréntesis y precedencia",
+]
+requires = ["sql-select-basics"]
+
+[[concepts]]
+slug = "sql-insert-update-delete"
+title = "Insertar, actualizar y borrar"
+summary = "DML: INSERT de filas nuevas, UPDATE con WHERE, DELETE y el riesgo de olvidar la condición."
+source_url = "https://www.postgresql.org/docs/current/dml.html"
+study_items = [
+  "Insertar filas con INSERT INTO ... VALUES",
+  "Actualizar registros con UPDATE ... WHERE",
+  "Borrar registros con DELETE ... WHERE",
+  "Verificar el WHERE antes de mutar datos",
+]
+requires = ["sql-select-basics"]
+
+[[concepts]]
+slug = "sql-schema-ddl"
+title = "DDL: definir tablas"
+summary = "CREATE TABLE, tipos de columnas, constraints (NOT NULL, UNIQUE, DEFAULT, CHECK) y ALTER/DROP TABLE."
+source_url = "https://www.postgresql.org/docs/current/ddl.html"
+study_items = [
+  "Crear tablas con CREATE TABLE y tipos adecuados",
+  "Aplicar constraints NOT NULL, UNIQUE, DEFAULT y CHECK",
+  "Declarar claves foráneas con REFERENCES",
+  "Modificar esquema con ALTER TABLE y DROP TABLE",
+]
+requires = ["sql-relational-model"]
+
+[[concepts]]
+slug = "sql-joins"
+title = "JOINs entre tablas"
+summary = "Combinar filas de varias tablas: INNER JOIN, LEFT/RIGHT/FULL OUTER JOIN y la condición ON."
+source_url = "https://www.postgresql.org/docs/current/tutorial-join.html"
+study_items = [
+  "Unir tablas con INNER JOIN ... ON",
+  "Usar LEFT JOIN para conservar filas sin pareja",
+  "Distinguir JOIN, WHERE implícito y producto cartesiano",
+  "Resolver consultas multi-tabla con alias",
+]
+requires = ["sql-select-basics", "sql-relational-model"]
+
+[[concepts]]
+slug = "sql-aggregates"
+title = "Agregaciones"
+summary = "Funciones COUNT/SUM/AVG/MIN/MAX, agrupar con GROUP BY y filtrar grupos con HAVING."
+source_url = "https://www.postgresql.org/docs/current/tutorial-agg.html"
+study_items = [
+  "Contar y resumir con COUNT, SUM, AVG, MIN, MAX",
+  "Agrupar resultados con GROUP BY",
+  "Filtrar grupos con HAVING (vs WHERE)",
+  "Comprender qué columnas puede seleccionar un GROUP BY",
+]
+requires = ["sql-filtering"]
+
+[[concepts]]
+slug = "sql-subqueries-ctes"
+title = "Subconsultas y CTEs"
+summary = "Subconsultas en WHERE/SELECT/FROM y expresiones WITH para descomponer consultas complejas."
+source_url = "https://www.postgresql.org/docs/current/queries-with.html"
+study_items = [
+  "Escribir subconsultas escalares y en IN (...)",
+  "Encapsular lógica intermedia con WITH (CTE)",
+  "Comparar subconsulta vs JOIN para el mismo resultado",
+  "Leer y refactorizar una consulta anidada",
+]
+requires = ["sql-aggregates", "sql-joins"]
+
+[[concepts]]
+slug = "sql-normalization"
+title = "Normalización"
+summary = "Diseñar esquemas sin redundancia: primera, segunda y tercera forma normal, y cuándo desnormalizar."
+source_url = "https://www.postgresql.org/docs/current/ddl-constraints.html"
+study_items = [
+  "Identificar redundancia y anomalías de actualización",
+  "Aplicar 1NF (valores atómicos) a un esquema",
+  "Separar entidades para cumplir 2NF y 3NF",
+  "Razonar cuándo desnormalizar por rendimiento",
+]
+requires = ["sql-schema-ddl", "sql-joins"]
+
+[[concepts]]
+slug = "sql-transactions"
+title = "Transacciones"
+summary = "BEGIN/COMMIT/ROLLBACK, propiedades ACID y por qué las operaciones multi-paso deben ser atómicas."
+source_url = "https://www.postgresql.org/docs/current/tutorial-transactions.html"
+study_items = [
+  "Agrupar operaciones con BEGIN y COMMIT",
+  "Revertir cambios con ROLLBACK",
+  "Explicar atomicidad, consistencia, aislamiento y durabilidad",
+  "Usar savepoints para reintentos parciales",
+]
+requires = ["sql-insert-update-delete"]
+
+[[concepts]]
+slug = "sql-indexes"
+title = "Índices y rendimiento"
+summary = "Cómo aceleran los índices las búsquedas, CREATE INDEX, costo en escrituras y lectura de EXPLAIN."
+source_url = "https://www.postgresql.org/docs/current/indexes.html"
+study_items = [
+  "Crear índices con CREATE INDEX sobre columnas filtradas",
+  "Leer un plan básico con EXPLAIN (seq scan vs index scan)",
+  "Reconocer el costo de los índices en INSERT/UPDATE",
+  "Usar índices compuestos y entender el orden de columnas",
+]
+requires = ["sql-schema-ddl", "sql-joins"]

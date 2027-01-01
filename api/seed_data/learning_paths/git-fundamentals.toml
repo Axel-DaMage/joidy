@@ -1,0 +1,145 @@
+# SPDX-FileCopyrightText: 2025 D4MAG3_WIZ4RD and contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Learning-path seed (#2715, epic #2713) — Git fundamental.
+# Estructura de referencia: git-scm.com/doc (documentación oficial),
+# firstcontributions/first-contributions (MIT, flujo de colaboración) y
+# missing-semester (MIT, sesión de control de versiones).
+slug = "git-fundamentals"
+title = "Git"
+domain = "developer-tools"
+description = "Control de versiones con Git: commits, ramas, merges, remotes y flujo de colaboración con pull requests."
+icon = "git-branch"
+sort_order = 40
+
+[[concepts]]
+slug = "git-vcs-basics"
+title = "Qué es el control de versiones"
+summary = "Por qué existe Git: repositorio, working tree, commit como snapshot y la historia como grafo de cambios."
+source_url = "https://missing.csail.mit.edu/2020/version-control/"
+license = "MIT"
+study_items = [
+  "Explicar qué problema resuelve un VCS distribuido",
+  "Distinguir working tree, staging area y repositorio",
+  "Describir un commit como snapshot con padre(s)",
+  "Diferenciar Git (herramienta) de GitHub (hosting)",
+]
+requires = []
+
+[[concepts]]
+slug = "git-setup-config"
+title = "Instalación y configuración"
+summary = "git init vs git clone, git config user.name/user.email y archivos ignorados con .gitignore."
+source_url = "https://git-scm.com/book/en/v2/Getting-Started-First-Time-Git-Setup"
+study_items = [
+  "Configurar identidad con git config user.name/email",
+  "Crear un repositorio nuevo con git init",
+  "Clonar uno existente con git clone",
+  "Excluir archivos con .gitignore",
+]
+requires = ["git-vcs-basics"]
+
+[[concepts]]
+slug = "git-staging-commits"
+title = "Staging y commits"
+summary = "El ciclo add → commit: git status, preparar cambios, escribir mensajes útiles y git log básico."
+source_url = "https://git-scm.com/book/en/v2/Git-Basics-Recording-Changes-to-the-Repository"
+study_items = [
+  "Revisar el estado con git status y git diff",
+  "Preparar cambios con git add (incluido -p)",
+  "Crear commits con mensajes descriptivos",
+  "Inspeccionar la historia con git log --oneline",
+]
+requires = ["git-setup-config"]
+
+[[concepts]]
+slug = "git-history-diff"
+title = "Historia y diff"
+summary = "Leer la historia: git log con filtros, git diff entre commits/ramas y git show para inspeccionar cambios."
+source_url = "https://git-scm.com/book/en/v2/Git-Basics-Viewing-the-Commit-History"
+study_items = [
+  "Navegar la historia con git log (grafos, autores, fechas)",
+  "Comparar estados con git diff entre commits y ramas",
+  "Inspeccionar un commit puntual con git show",
+  "Localizar quién cambió una línea con git blame",
+]
+requires = ["git-staging-commits"]
+
+[[concepts]]
+slug = "git-undo-changes"
+title = "Deshacer cambios"
+summary = "Descartar trabajo local con restore, mover HEAD con reset y revertir commits publicados con revert."
+source_url = "https://git-scm.com/book/en/v2/Git-Basics-Undoing-Things"
+study_items = [
+  "Descartar cambios locales con git restore",
+  "Sacar archivos del staging con restore --staged",
+  "Usar git reset (--soft/--mixed/--hard) con criterio",
+  "Revertir un commit publicado con git revert",
+]
+requires = ["git-history-diff"]
+
+[[concepts]]
+slug = "git-branches"
+title = "Ramas"
+summary = "Ramas como punteros: crear, cambiar con switch/checkout, listar y borrar ramas locales."
+source_url = "https://git-scm.com/book/en/v2/Git-Branching-Branches-in-a-Nutshell"
+study_items = [
+  "Crear y cambiar de rama con git switch -c",
+  "Listar ramas locales y remotas con git branch",
+  "Entender HEAD como puntero a la rama activa",
+  "Borrar ramas integradas con git branch -d",
+]
+requires = ["git-staging-commits"]
+
+[[concepts]]
+slug = "git-merging"
+title = "Merge de ramas"
+summary = "Integrar trabajo con git merge: fast-forward vs merge commit y el papel de la rama base."
+source_url = "https://git-scm.com/book/en/v2/Git-Branching-Basic-Branching-and-Merging"
+study_items = [
+  "Integrar una rama con git merge",
+  "Distinguir fast-forward de merge commit",
+  "Elegir la rama destino correcta antes de mergear",
+  "Verificar el resultado con git log --graph",
+]
+requires = ["git-branches"]
+
+[[concepts]]
+slug = "git-conflicts"
+title = "Resolver conflictos"
+summary = "Qué es un conflicto de merge, cómo leer los marcadores <<<<<<< y el flujo para resolverlo y continuar."
+source_url = "https://git-scm.com/book/en/v2/Git-Branching-Basic-Branching-and-Merging"
+study_items = [
+  "Reconocer los marcadores de conflicto <<<<<<<, =======, >>>>>>>",
+  "Resolver un conflicto editando el archivo afectado",
+  "Completar el merge con git add + git commit",
+  "Abortar un merge con git merge --abort",
+]
+requires = ["git-merging"]
+
+[[concepts]]
+slug = "git-remotes"
+title = "Repositorios remotos"
+summary = "Sincronizar con remotos: remote add, push, pull/fetch, tracking branches y clone en la práctica."
+source_url = "https://git-scm.com/book/en/v2/Git-Basics-Working-with-Remotes"
+study_items = [
+  "Vincular un remoto con git remote add origin",
+  "Publicar commits con git push -u origin <rama>",
+  "Traer cambios con git fetch y git pull",
+  "Entender ramas de seguimiento (origin/main)",
+]
+requires = ["git-staging-commits"]
+
+[[concepts]]
+slug = "git-collaboration-flow"
+title = "Flujo de colaboración"
+summary = "Fork + feature branch + pull request: el flujo estándar para contribuir a un repositorio compartido."
+source_url = "https://github.com/firstcontributions/first-contributions"
+license = "MIT"
+study_items = [
+  "Crear una rama de feature desde la rama base",
+  "Abrir un pull request con descripción y contexto",
+  "Actualizar la rama ante cambios en la base (pull/rebase)",
+  "Respetar convenciones: sign-off, reviews y squash",
+]
+requires = ["git-remotes", "git-merging"]
