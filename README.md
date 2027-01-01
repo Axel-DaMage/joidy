@@ -40,7 +40,7 @@ Sistema de gestión de conocimiento personal con gamificación — notas, metas,
 - **Espacio de metas** — triaje de inbox con contexto de energía, modo de ejecución priorizado, analíticas e historial
 - **Notas y conocimiento** — sync con vault de Obsidian, grafo de etiquetas, árbol de habilidades, rachas y gamificación XP
 - **Temporizadores** — pomodoro, cronómetro, alarmas y temporizadores paralelos con widget de barra de estado en vivo
-- **Integraciones** — conexión Google con un click (Calendar/Tasks/Contacts), Gmail, GitHub, Telegram, Strava, Spotify
+- **Integraciones** — conexión Google con un click (Calendar/Tasks/Contacts), Gmail, GitHub, Strava, Spotify
 - **Chat con IA** — RAG sobre tus propias notas con proveedores Gemini/OpenAI/Anthropic/Cohere/Ollama/OpenRouter
 
 ---
@@ -139,8 +139,6 @@ Opcionales:
 ```env
 GITHUB_TOKEN=          # Sync con GitHub
 GITHUB_USERNAME=
-TELEGRAM_BOT_TOKEN=    # Notificaciones
-TELEGRAM_ALLOWED_USER_ID=
 ```
 
 ### Conexión con Google

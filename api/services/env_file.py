@@ -313,7 +313,6 @@ _KEY_VALIDATORS: dict[str, Callable[[str, str], str]] = {
     "STRAVA_CLIENT_SECRET": _regex_validator(_TOKEN_RE, _TOKEN_DESC),
     "SPOTIFY_CLIENT_ID": _regex_validator(_TOKEN_RE, _TOKEN_DESC),
     "SPOTIFY_CLIENT_SECRET": _regex_validator(_TOKEN_RE, _TOKEN_DESC),
-    "TELEGRAM_BOT_TOKEN": _regex_validator(_TOKEN_RE, _TOKEN_DESC),
     "SECRET_KEY": _regex_validator(_TOKEN_RE, _TOKEN_DESC),
     "INTERNAL_SECRET": _regex_validator(_TOKEN_RE, _TOKEN_DESC),
     "AUTH_PASSWORD": _regex_validator(_TOKEN_RE, _TOKEN_DESC),
@@ -335,7 +334,6 @@ _KEY_VALIDATORS: dict[str, Callable[[str, str], str]] = {
     "POSTGRES_IMAGE": _regex_validator(_MODEL_RE, "an image:tag reference"),
     "IMAGE_TAG": _regex_validator(_MODEL_RE, "an image tag"),
     # Numeric / enum-like
-    "TELEGRAM_ALLOWED_USER_ID": _regex_validator(_INT_RE, "digits only"),
     "DOCKER_GID": _regex_validator(_INT_RE, "digits only"),
     "LLM_MAX_TOKENS": _regex_validator(_INT_RE, "digits only"),
     "BCRYPT_ROUNDS": _regex_validator(_INT_RE, "digits only"),

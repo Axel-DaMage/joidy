@@ -24,7 +24,7 @@ infrastructure:
   backups, and legal compliance of your own instance, including the personal
   data it stores.
 - **You are responsible for integrations.** Connecting third-party services
-  (Google, GitHub, Telegram, Spotify, Strava, AI providers) is optional and
+  (Google, GitHub, Spotify, Strava, AI providers) is optional and
   subject to those providers' own terms. You must obtain any consents required
   for the data you process.
 - **No obligation to share.** Nothing in these Terms requires you to share

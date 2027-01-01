@@ -159,7 +159,7 @@ check-in `{"energy": 1-5}`), `/startup/complete`, `/startup/plan`,
 
 ## 7. Integrations catalog
 
-Backend lives in `api/routers/integrations/` (+ `telegram.py`,
+Backend lives in `api/routers/integrations/` (+
 `vault_webhook.py` webhook). Read vs write reach:
 
 | Integration | Reads | Writes |
@@ -171,7 +171,6 @@ Backend lives in `api/routers/integrations/` (+ `telegram.py`,
 | Contacts | read-only | ❌ |
 | Strava | activities, webhooks | — (syncs → XP) |
 | Spotify | playback state | playback control |
-| Telegram | bot webhook inbound | replies via bot |
 
 ## 8. Gamification tables
 

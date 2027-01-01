@@ -6,8 +6,8 @@
       "kind": "root",
       "path": "AGENTS.md",
       "source": "AGENTS.md",
-      "sha256": "a243c26b0ae2e12bf5a21edcd8d1ec6442b15f8041cf36aed8f44773885f36c9",
-      "bytes": 33424
+      "sha256": "2056892949cf024afc493fd6a6cabcb8935523fe2d16d6a8dbdc0beb29fadb9f",
+      "bytes": 33323
     },
     {
       "id": "adr/0001-sveltekit-for-frontend",
@@ -94,8 +94,8 @@
       "kind": "doc",
       "path": "docs/I18N.md",
       "source": "docs/I18N.md",
-      "sha256": "2c0c1d1501eb863fe22646bec190e634bda0e2ae06082dfcd01f0ba66eab0ed4",
-      "bytes": 11383
+      "sha256": "e787b255b855e1985c958817fefedbc6a03e7232d18f431aad61fa827b4b91e9",
+      "bytes": 11238
     },
     {
       "id": "docs/MONITORING",
@@ -118,8 +118,8 @@
       "kind": "doc",
       "path": "docs/TRADEMARKS.md",
       "source": "docs/TRADEMARKS.md",
-      "sha256": "d67f37957ea1afe03460014f249883643181ab2d1386c88e3d5ac121da69e417",
-      "bytes": 1292
+      "sha256": "75f8d884c6be19b854a5d4001c96a080831a571b7b4fd17ac1d9590114b4b3aa",
+      "bytes": 1200
     },
     {
       "id": "docs/agent-skills",
@@ -142,24 +142,24 @@
       "kind": "doc",
       "path": "docs/ai-transparency.md",
       "source": "docs/ai-transparency.md",
-      "sha256": "435f5224c5c8c864573344e8439f1a6a7344625782b297d3c6ae34a951a966de",
-      "bytes": 17253
+      "sha256": "f5475073ceb4474085c5eef3b54c070398066598f0e45eaac8e6b609bad9ce7b",
+      "bytes": 16722
     },
     {
       "id": "docs/api",
       "kind": "doc",
       "path": "docs/api.md",
       "source": "docs/api.md",
-      "sha256": "c9add6e4a782e8397838a6c75e88943de093ab7f9d3de7dbcd6532a962f4412b",
-      "bytes": 58873
+      "sha256": "b1e869f6cb3dec5ea7ad8db7b4e9b3c08e59239de0114a94026b419a0d5b2e4b",
+      "bytes": 57864
     },
     {
       "id": "docs/architecture",
       "kind": "doc",
       "path": "docs/architecture.md",
       "source": "docs/architecture.md",
-      "sha256": "837bb7d91e27af2148e0d13cff2976897391cb60bb7f9e873b0549549e0c03a8",
-      "bytes": 48321
+      "sha256": "85e11298acadf51d452841e9fd9d37024d18e6c11bf3b7b420b4cde18a9e6259",
+      "bytes": 47926
     },
     {
       "id": "docs/ci-pipeline",
@@ -174,16 +174,16 @@
       "kind": "doc",
       "path": "docs/configuration.md",
       "source": "docs/configuration.md",
-      "sha256": "0a072727971b0b151be1f612934070100672b7cd22961f16982c4be86352aa4a",
-      "bytes": 42403
+      "sha256": "e392e884de1720d901284a4257e1fa292b9ce13093cb2ebf74a04ad7d1cc940c",
+      "bytes": 41321
     },
     {
       "id": "docs/database",
       "kind": "doc",
       "path": "docs/database.md",
       "source": "docs/database.md",
-      "sha256": "071a7c20aabfb49f6c9ffbfd1b64df15fe1c720ae249b6e34820de5527bc1efc",
-      "bytes": 99214
+      "sha256": "ac02068dbc1e19cf23cc363abefcd08f4b3f2d0dcd20be2c19c912923f7fa71e",
+      "bytes": 94998
     },
     {
       "id": "docs/desktop",
@@ -318,8 +318,8 @@
       "kind": "skill",
       "path": "skills/joidy-domain.md",
       "source": "ai-service/skills/packs/joidy-domain.md",
-      "sha256": "78d7c7bb52b2b7557c22bd7ff63e51f6fd7e7f6dbbad4447cfb8c56a10e40969",
-      "bytes": 8721
+      "sha256": "a242ca5be3e35810ed8add5ada90c2d564b97b0905affa1defb6ecae591a802f",
+      "bytes": 8653
     },
     {
       "id": "skills/joidy-product",

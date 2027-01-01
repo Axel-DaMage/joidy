@@ -40,7 +40,7 @@ Personal knowledge management system with gamification — notes, goals, plannin
 - **Goals workspace** — inbox triage with energy context, prioritized execution mode, analytics and history
 - **Notes & knowledge** — Obsidian vault sync, tags graph, skills tree, streaks and XP gamification
 - **Timers** — pomodoro, stopwatch, alarms and parallel timers with a live status-bar widget
-- **Integrations** — one-click Google connect (Calendar/Tasks/Contacts), Gmail, GitHub, Telegram, Strava, Spotify
+- **Integrations** — one-click Google connect (Calendar/Tasks/Contacts), Gmail, GitHub, Strava, Spotify
 - **AI chat** — RAG over your own notes with Gemini/OpenAI/Anthropic/Cohere/Ollama/OpenRouter providers
 
 ---
@@ -139,8 +139,6 @@ Optional:
 ```env
 GITHUB_TOKEN=          # GitHub sync
 GITHUB_USERNAME=
-TELEGRAM_BOT_TOKEN=    # Notifications
-TELEGRAM_ALLOWED_USER_ID=
 ```
 
 ### Google sign-in

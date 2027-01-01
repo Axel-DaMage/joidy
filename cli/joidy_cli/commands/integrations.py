@@ -16,10 +16,7 @@ from .spotify_cmd import spotify_app
 from .strava_cmd import strava_app
 
 integrations_app = typer.Typer(
-    help=(
-        "List, inspect, connect, and disconnect external integrations "
-        "(GitHub, Telegram, Google, Gmail, Strava, Spotify)."
-    ),
+    help=("List, inspect, connect, and disconnect external integrations (GitHub, Google, Gmail, Strava, Spotify)."),
     no_args_is_help=True,
 )
 
@@ -30,7 +27,6 @@ STATUS_ENDPOINTS: dict[str, str] = {
     "gmail": "/integrations/gmail/status",
     "contacts": "/integrations/contacts/status",
     "github": "/integrations/github/status",
-    "telegram": "/telegram/status",
     "strava": "/integrations/strava/status",
     "spotify": "/integrations/spotify/status",
 }
@@ -41,7 +37,6 @@ _CONNECT_ENDPOINTS: dict[str, tuple[str, str]] = {
     "github": ("GET", "/integrations/github/oauth/device/start"),
     "strava": ("GET", "/integrations/strava/auth"),
     "spotify": ("GET", "/integrations/spotify/auth"),
-    "telegram": ("PUT", "/telegram/webhook"),
 }
 
 _DISCONNECT_ENDPOINTS: dict[str, tuple[str, str]] = {
@@ -49,7 +44,6 @@ _DISCONNECT_ENDPOINTS: dict[str, tuple[str, str]] = {
     "github": ("POST", "/integrations/github/oauth/revoke"),
     "strava": ("POST", "/integrations/strava/disconnect"),
     "spotify": ("POST", "/integrations/spotify/disconnect"),
-    "telegram": ("DELETE", "/telegram/webhook"),
 }
 
 
@@ -92,9 +86,7 @@ def status(
     ctx: typer.Context,
     provider: Annotated[
         str | None,
-        typer.Argument(
-            help="Optional provider name (google, calendar, gmail, contacts, github, telegram, strava, spotify)."
-        ),
+        typer.Argument(help="Optional provider name (google, calendar, gmail, contacts, github, strava, spotify)."),
     ] = None,
     json: JSONOpt = False,
     output_format: OutputOpt = None,
@@ -196,9 +188,8 @@ def connect(
     ctx: typer.Context,
     provider: Annotated[
         str,
-        typer.Argument(help="Provider to connect: google, gmail, github, strava, spotify, telegram."),
+        typer.Argument(help="Provider to connect: google, gmail, github, strava, spotify."),
     ],
-    url: Annotated[str | None, typer.Option("--url", help="HTTPS webhook URL (required for telegram).")] = None,
     code: Annotated[
         str | None,
         typer.Option(
@@ -233,11 +224,6 @@ def connect(
             output.EXIT_USAGE,
         )
     api_client = flags.client()
-    if key == "telegram":
-        if not url:
-            output.die("--url is required when connecting telegram", output.EXIT_USAGE)
-        flags.emit(client_mod.call(api_client, "PUT", "/telegram/webhook", body={"url": url}))
-        return
     if code is not None:
         # There is no POST /integrations/google/connect endpoint: Google OAuth
         # completes in the browser via GET /callback?code=…&state=…, where the
@@ -260,7 +246,7 @@ def disconnect(
     ctx: typer.Context,
     provider: Annotated[
         str,
-        typer.Argument(help="Provider to disconnect: google, github, strava, spotify, telegram."),
+        typer.Argument(help="Provider to disconnect: google, github, strava, spotify."),
     ],
     json: JSONOpt = False,
     output_format: OutputOpt = None,

@@ -79,7 +79,7 @@ starter daily note on first boot (`api/services/vault_provision.py`,
 the vault dir is missing or completely empty — an existing vault is never
 touched. Set it only to sync an existing folder.
 
-Optional: `GITHUB_CLIENT_ID/SECRET/TOKEN/USERNAME`, `TELEGRAM_BOT_TOKEN`,
+Optional: `GITHUB_CLIENT_ID/SECRET/TOKEN/USERNAME`,
 `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `COHERE_API_KEY`, `OLLAMA_BASE_URL`,
 `TRUSTED_PROXIES` (comma-separated proxy IPs/CIDRs whose `X-Forwarded-For` is
 honored for rate limiting; empty = only the direct peer IP is trusted).
@@ -99,7 +99,6 @@ reverse-proxy/TLS or split-host collab deployments.
 |-------------|---------|----------|-------|
 | **Gemini AI** | ✅ `ai-service` | ⚠️ `/ai` chat (dev-gated) | #1382 |
 | **GitHub** | ✅ `integrations/github` | ✅ Unified integrations page | #120 |
-| **Telegram** | ✅ `telegram.py` webhook | ✅ Settings bot config | #1366 |
 | **Google Calendar** | ✅ `integrations/google` + `calendar_tasks` (sync + write-back) | ✅ `/calendar` | #1238 |
 | **Google Tasks** | ⚠️ `integrations/google/tasks` read-only | ❌ None | #2 |
 | **Gmail** | ✅ native `integrations/gmail` (send/modify/Pub/Sub watch) | ✅ `/gmail` client | #42 |
@@ -113,11 +112,11 @@ reverse-proxy/TLS or split-host collab deployments.
 ```
 main.py → routers/*.py → services/*.py → models/*.py
 ```
-- **routers/**: 41 HTTP routers (`notes.py`, `collaboration.py`, `goals.py`, `personal_streaks.py`, `system.py`, `ai.py`, `tags.py`, `config.py`, `sync.py`, `websocket.py`, `agent_docs.py`, `agent_tools.py`, `agent_memories.py`, `diagnostics.py`, `internal_tools.py`, `share_tunnel.py`, `users.py`, `sessions.py`, etc.) plus 7 more under `routers/integrations/`, Pydantic validation only
-- **services/**: 67 business logic + DB service modules (`goal_service.py`, `note_service.py`, `gamification_engine.py`, `personal_streak_service.py`, `sync_service.py`, `response_cache.py`, `joidy_vault_writer.py`, `vault_doctor.py`, `vault_provision.py`, `notion_import.py`, `template_service.py`, `integration_health_service.py`, `event_retention.py`, `diagnostics_service.py`, `agent_tools.py`, `share_tunnel.py`, `kv_settings.py`, `agent_memory_service.py`, `locale_service.py`, `learn_seed_service.py`, `learn_vault_service.py`, etc.)
+- **routers/**: 40 HTTP routers (`notes.py`, `collaboration.py`, `goals.py`, `personal_streaks.py`, `system.py`, `ai.py`, `tags.py`, `config.py`, `sync.py`, `websocket.py`, `agent_docs.py`, `agent_tools.py`, `agent_memories.py`, `diagnostics.py`, `internal_tools.py`, `share_tunnel.py`, `users.py`, `sessions.py`, etc.) plus 7 more under `routers/integrations/`, Pydantic validation only
+- **services/**: 66 business logic + DB service modules (`goal_service.py`, `note_service.py`, `gamification_engine.py`, `personal_streak_service.py`, `sync_service.py`, `response_cache.py`, `joidy_vault_writer.py`, `vault_doctor.py`, `vault_provision.py`, `notion_import.py`, `template_service.py`, `integration_health_service.py`, `event_retention.py`, `diagnostics_service.py`, `agent_tools.py`, `share_tunnel.py`, `kv_settings.py`, `agent_memory_service.py`, `locale_service.py`, `learn_seed_service.py`, `learn_vault_service.py`, etc.)
 - **models/**: SQLAlchemy ORM models registered in `models/__init__.py`
-- **alembic/versions/**: 63 migration files (`make migrate`)
-- **tests/**: 168 test files (`api/tests/`, pytest with unittest-compatible fixtures)
+- **alembic/versions/**: 64 migration files (`make migrate`)
+- **tests/**: 167 test files (`api/tests/`, pytest with unittest-compatible fixtures)
 
 Internal comms:
 - API → AI: `http://ai-service:8002`

@@ -8,10 +8,8 @@ the pass, and each pruned table carries a standalone ``created_at`` index
 (migration ``x7y8z9a0b1c2``) so the DELETE is a range scan, not a seq scan.
 
 Windows are conservative defaults — observability/audit value drops fast
-while the raw payloads (Telegram message text, GitHub webhook JSON) keep
-growing:
+while the raw payloads (GitHub webhook JSON) keep growing:
 
-- ``telegram_events``: 30 days — webhook audit/retry-dedup log.
 - ``github_events``: 90 days — webhook payload mirror used by analytics.
 - ``usage_events``: 90 days — in-app analytics events.
 
@@ -26,7 +24,6 @@ from datetime import UTC, datetime, timedelta
 from typing import cast
 
 from models.github import GitHubEvent
-from models.telegram_event import TelegramEvent
 from models.usage_event import UsageEvent
 from repositories import ConfigRepository
 from sqlalchemy import delete
@@ -37,7 +34,6 @@ logger = logging.getLogger(__name__)
 
 # Retention window per table, in days.
 RETENTION_DAYS: dict[str, int] = {
-    "telegram_events": 30,
     "github_events": 90,
     "usage_events": 90,
 }
@@ -48,12 +44,11 @@ LAST_RUN_CONFIG_KEY = "event_retention:last_prune_date"
 
 # Concrete model classes (not bare ``type``) so mypy sees the ``created_at``
 # mapped column on each table in the prune loop.
-_RetentionModel = type[TelegramEvent] | type[GitHubEvent] | type[UsageEvent]
+_RetentionModel = type[GitHubEvent] | type[UsageEvent]
 
 
 def _models() -> dict[str, _RetentionModel]:
     return {
-        "telegram_events": TelegramEvent,
         "github_events": GitHubEvent,
         "usage_events": UsageEvent,
     }

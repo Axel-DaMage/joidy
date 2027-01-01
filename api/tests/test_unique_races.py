@@ -10,26 +10,17 @@ while the real constraint-conflicting row is already committed; the insert
 then hits the actual unique constraint and exercises the recovery path.
 """
 
-import asyncio
-import threading
 from datetime import datetime, time, timedelta
 
 import models  # noqa: F401 — register every table on Base.metadata
-import pytest
-from database import Base
 from models.gamification import StreakRecord, UserStats
 from models.mood_entry import MoodEntry
-from models.note import Note
 from models.personal_streaks import PersonalStreak, StreakCheckIn
-from models.telegram_event import TelegramEvent
 from repositories import StreakRecordRepository, UserStatsRepository
 from services import mood_service, personal_streak_service
-from services import telegram_service as ts
 from services.gamification_engine import process_event
 from services.timezone_utils import get_logical_today
-from sqlalchemy import create_engine
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Query, sessionmaker
+from sqlalchemy.orm import Query
 
 
 def _stale_first(model, misses: int = 1):
@@ -161,71 +152,3 @@ class TestStreakRecordInsert:
 
         assert result.xp_awarded == 10  # event XP only — the bonus stays single-paid
         assert db_session.query(StreakRecord).filter_by(activity_date=today).count() == 1
-
-
-class TestTelegramDedup:
-    def test_update_id_partial_unique_index(self, db_session):
-        """One non-'ignored' row per update_id; 'ignored' audit rows stay legal."""
-        update_id = 777_2139
-        db_session.add(TelegramEvent(update_id=update_id, status="processed"))
-        db_session.commit()
-
-        db_session.add(TelegramEvent(update_id=update_id, status="received"))
-        with pytest.raises(IntegrityError):
-            db_session.flush()
-        db_session.rollback()
-
-        # Duplicate deliveries are still logged as 'ignored'.
-        db_session.add(TelegramEvent(update_id=update_id, status="ignored", response="duplicate update"))
-        db_session.commit()
-        assert db_session.query(TelegramEvent).filter_by(update_id=update_id).count() == 2
-
-    def test_parallel_deliveries_produce_one_note(self, tmp_path):
-        """Two simultaneous deliveries of the same update_id claim once (#2139)."""
-        engine = create_engine(
-            f"sqlite:///{tmp_path}/telegram.db",
-            connect_args={"check_same_thread": False, "timeout": 30},
-        )
-        Base.metadata.create_all(engine)
-        make_session = sessionmaker(bind=engine)
-
-        update = {
-            "update_id": 555_2139,
-            "message": {
-                "message_id": 1,
-                "from": {"id": 42, "first_name": "Test"},
-                "chat": {"id": 99, "type": "private"},
-                "text": "/note once-only-2139",
-            },
-        }
-        barrier = threading.Barrier(2)
-        errors: list[BaseException] = []
-        results: list[dict] = []
-        lock = threading.Lock()
-
-        def deliver():
-            try:
-                barrier.wait(timeout=10)
-                with make_session() as session:
-                    out = asyncio.run(ts.handle_update(session, update))
-                with lock:
-                    results.append(out)
-            except BaseException as exc:  # noqa: BLE001 — collect and assert below
-                with lock:
-                    errors.append(exc)
-
-        threads = [threading.Thread(target=deliver) for _ in range(2)]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join(timeout=60)
-
-        assert errors == []
-        assert len(results) == 2
-        assert sorted(r["handled"] for r in results) == [False, True]
-
-        with make_session() as check:
-            notes = check.query(Note).filter(Note.title == "once-only-2139").all()
-            assert len(notes) == 1
-            statuses = [e.status for e in check.query(TelegramEvent).filter(TelegramEvent.update_id == 555_2139).all()]
-            assert statuses.count("processed") == 1

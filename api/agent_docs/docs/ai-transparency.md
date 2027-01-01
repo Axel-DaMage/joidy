@@ -59,10 +59,9 @@ en este caso, el operador self-hosted de Joidy — y servir de base para la
 └────────────┘                └──────────┘                  │  puerto     │           └──────────┘
        ▲                            ▲                       │  publicado) │
        │                            │                       └──────┬──────┘
-┌────────────┐   HTTP + token      │                              │ SQL
-│  Telegram  │ ────────────────────┤                              ▼
-│    Bot     │  /telegram/webhook  │                       ┌─────────────┐
-└────────────┘                     │                       │ PostgreSQL  │
+       │                            │                              │ SQL
+       │                            │                       ┌─────────────┐
+       │                            └─────────────────────► │ PostgreSQL  │
                                    │                       │ (pgvector)  │
                             ┌──────┴──────┐                └─────────────┘
                             │   worker    │  sync vault → POST /notes →
@@ -78,7 +77,7 @@ Puntos clave del diseño (verificables en código):
   servicio rechaza todo lo que no sea `/health`/`/metrics` si el secreto
   falta (fail-closed, #1277).
 - **La API es el único camino** hacia ai-service desde el frontend y el
-  worker; Telegram también pasa por `api/services/telegram_service.py`.
+  worker.
 - **Sin credenciales de proveedor, no sale nada**: `ai-service/config.py`
   solo registra un proveedor en `provider_config` si su API key/base URL
   está definida. Sin `GEMINI_API_KEY` ni alternativas, `is_ai_enabled`
@@ -158,7 +157,6 @@ Comportamientos relevantes para privacidad:
 | **Búsqueda semántica** | Acción del usuario: `POST /notes/search/semantic` | La consulta de búsqueda del usuario | `EMBEDDING_MODEL` | Sin persistencia adicional |
 | **Auto-tagging (sugerencias)** | **Automático con debounce** de 2 s mientras se edita una nota con contenido ≥ 20 chars (`NoteEditor.svelte` → `POST /ai/classify`) | Contenido de la nota + tags existentes | `LLM_MODEL` (def. Gemini) | Sugerencias no persisten; solo respuesta en caché en memoria |
 | **Chat `/ai`** | Acción del usuario en la página `/ai` (`POST /ai/chat` o `/ai/chat/stream`) | Mensajes del chat + contexto personal (títulos/estado/valores de metas activas — progreso se envía como 0 —, racha actual, XP total, top-5 tags, títulos de últimas 10 notas) + extractos de notas relevantes vía RAG (top-5, ≤2000 chars c/u). La última pregunta además se embebe para retrieval | `EMBEDDING_MODEL` (pregunta) + `LLM_MODEL` (respuesta) | Conversación completa en `chat_sessions`; contadores de tokens en `api_usage` |
-| **`/ask` de Telegram** | Comando del usuario al bot (`POST /telegram/webhook` → `api/services/telegram_service.py`) | La pregunta (≤1000 chars) + extractos de notas vía RAG | `EMBEDDING_MODEL` + `LLM_MODEL` | Log del comando en `telegram_events` |
 | **Resumen diario** | **Automático al abrir el dashboard** después de las 20:00 locales (`DailyRecap.svelte` → `POST /ai/daily-recap`) | Contadores del día (notas creadas/editadas, racha, metas completadas; `xp_gained` y `focus_time_minutes` se envían como 0 — aún no persistidos por día) + títulos de hasta 10 notas creadas ese día | `LLM_MODEL` | Sin persistencia del contenido generado |
 | **Clustering de temas** | Acción del usuario en `/graph` (`TopicClusters.svelte` → `POST /ai/cluster`) | **Nada sale de la máquina**: DBSCAN corre localmente en ai-service sobre los vectores ya almacenados en `note_embeddings` | Ninguno (CPU local) | Sin persistencia |
 | **Plan-suggest** | Acción del usuario en `/calendar` (`POST /ai/plan-suggest`) | Títulos/prioridad/duración de tareas abiertas + bloques ocupados del Google Calendar cacheado + rango semanal + timezone + hint opcional | `LLM_MODEL` | Sin persistencia |
@@ -197,7 +195,7 @@ Art. 50:
    que se envíen los contadores del día y títulos de notas al LLM. Se
    descarta con una vez por día (`localStorage`); no se reenvía.
 
-Las funciones restantes (chat, `/ask`, plan-suggest, clustering, búsqueda
+Las funciones restantes (chat, plan-suggest, clustering, búsqueda
 semántica) requieren acción explícita del usuario.
 
 ---
@@ -211,8 +209,8 @@ De más a menos agresivo:
 | **Todo el AI stack** | `AI_SERVICE_ENABLED=false` en `.env` y no iniciar el perfil `ai` (`docker compose --profile ai up -d` lo habilita en producción) | La API responde `status: "disabled"` en todos los endpoints `/ai/*` y omite los triggers de embedding. Nada sale del deployment. |
 | **Solo nube → local** | Configurar únicamente `OLLAMA_BASE_URL` con `LLM_MODEL=ollama:<modelo>` y `EMBEDDING_MODEL=ollama:<modelo>` | Todo el procesamiento ocurre en tu host; ningún dato sale de tu máquina. |
 | **Sin IA (default seguro)** | No definir ninguna API key de proveedor | ai-service arranca pero `is_ai_enabled=false`; todos los endpoints devuelven `disabled`. La app funciona completa sin IA. |
-| **Feature concreta** | Chat: botón "Limpiar conversación" (`DELETE /ai/chat/history`) borra `chat_sessions`. Telegram: no usar `/ask` o no configurar `TELEGRAM_BOT_TOKEN`. Embeddings existentes: borrar filas de `note_embeddings` / `embedding_failures`. | Elimina el rastro almacenado; el flujo hacia el proveedor ya ocurrió. |
-| **Borrar todo** | `docker compose down -v` / `make dev-reset` elimina `postgres_data` (incluye `note_embeddings`, `chat_sessions`, `api_usage`, `embedding_failures`, `telegram_events`) | Borra todo dato derivado de IA junto con el resto. |
+| **Feature concreta** | Chat: botón "Limpiar conversación" (`DELETE /ai/chat/history`) borra `chat_sessions`. Embeddings existentes: borrar filas de `note_embeddings` / `embedding_failures`. | Elimina el rastro almacenado; el flujo hacia el proveedor ya ocurrió. |
+| **Borrar todo** | `docker compose down -v` / `make dev-reset` elimina `postgres_data` (incluye `note_embeddings`, `chat_sessions`, `api_usage`, `embedding_failures`) | Borra todo dato derivado de IA junto con el resto. |
 
 Consideraciones:
 

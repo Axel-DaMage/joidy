@@ -5,10 +5,9 @@ than each window are deleted, recent rows survive, ``xp_events`` is never
 touched (authoritative XP ledger, #1828), and the once-per-day gate
 persisted in ``system_config`` is honored.
 
-Isolation note: marker values (event types, message text, repo full_name)
+Isolation note: marker values (event types, repo full_name)
 are unique per run so committed residue from the local SQLite fallback
-cannot skew the filtered assertions — same convention as
-``test_telegram_service.py``.
+cannot skew the filtered assertions.
 """
 
 import contextlib
@@ -20,7 +19,6 @@ import database
 from models.config import SystemConfig
 from models.gamification import XPEvent
 from models.github import GitHubEvent, GitHubEventType, GitHubRepo
-from models.telegram_event import TelegramEvent
 from models.usage_event import UsageEvent
 from services import event_retention as er
 from services import goal_service
@@ -53,8 +51,6 @@ def test_prune_deletes_only_rows_older_than_each_window(db_session):
 
     db_session.add_all(
         [
-            TelegramEvent(command=marker, message_text="old", created_at=old),
-            TelegramEvent(command=marker, message_text="new", created_at=recent),
             UsageEvent(user_id=1, event_type=marker, created_at=old),
             UsageEvent(user_id=1, event_type=marker, created_at=recent),
             GitHubEvent(
@@ -77,9 +73,7 @@ def test_prune_deletes_only_rows_older_than_each_window(db_session):
 
     deleted = er.prune_event_tables(db_session, now=now)
 
-    assert deleted == {"telegram_events": 1, "github_events": 1, "usage_events": 1}
-    tg_left = {e.message_text for e in db_session.query(TelegramEvent).filter_by(command=marker)}
-    assert tg_left == {"new"}
+    assert deleted == {"github_events": 1, "usage_events": 1}
     ue_left = db_session.query(UsageEvent).filter_by(event_type=marker).count()
     assert ue_left == 1
     gh_left = {e.sender for e in db_session.query(GitHubEvent).filter_by(action=marker)}
@@ -87,15 +81,14 @@ def test_prune_deletes_only_rows_older_than_each_window(db_session):
 
 
 def test_prune_respects_per_table_windows(db_session):
-    """A row between two windows must survive in the longer-window table."""
+    """Rows inside the retention window must survive the prune."""
     now = datetime.now(UTC).replace(tzinfo=None)
-    age = now - timedelta(days=60)  # past telegram (30d), inside github/usage (90d)
+    age = now - timedelta(days=60)  # inside github/usage (90d)
     marker = _marker()
     repo = _make_repo(db_session)
 
     db_session.add_all(
         [
-            TelegramEvent(command=marker, created_at=age),
             UsageEvent(user_id=1, event_type=marker, created_at=age),
             GitHubEvent(
                 repo_id=repo.id,
@@ -110,7 +103,6 @@ def test_prune_respects_per_table_windows(db_session):
 
     deleted = er.prune_event_tables(db_session, now=now)
 
-    assert deleted["telegram_events"] == 1
     assert deleted["usage_events"] == 0
     assert deleted["github_events"] == 0
 

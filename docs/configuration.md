@@ -306,16 +306,6 @@ Operaciones git del lado del worker sobre el vault (clonado/pull al arrancar, co
 | `SPOTIFY_CLIENT_SECRET` | No | *(vacío)* | Client Secret de tu app de Spotify. **Secreto sensible.** |
 | `SPOTIFY_REDIRECT_URI` | No | `http://localhost:8000/integrations/spotify/callback` | URL de callback OAuth registrada en Spotify. |
 
-#### Telegram Bot
-
-| Variable | Requerido | Default | Descripción e implicaciones de seguridad |
-|----------|-----------|---------|------------------------------------------|
-| `TELEGRAM_BOT_TOKEN` | No | *(vacío)* | Token del bot obtenido con `@BotFather`. Déjalo vacío para desactivar la integración. **Secreto sensible.** |
-| `TELEGRAM_ALLOWED_USER_ID` | No | *(vacío)* | ID numérico de tu usuario de Telegram (obtenido con `@userinfobot`). Restringe quién puede interactuar con el bot; **altamente recomendado** si activas el bot. |
-| `TELEGRAM_WEBHOOK_SECRET` | No | *(vacío)* | Secreto compartido que Telegram envía en `X-Telegram-Bot-Api-Secret-Token` en cada webhook. Opcional pero **recomendado** para impedir peticiones falsificadas a `POST /telegram/webhook`. |
-
-El API expone `POST /telegram/webhook` con los comandos `/note`, `/goal`, `/checkin`, `/ask` y `/status` (ver README → Telegram Bot). Regístralo con `PUT /telegram/webhook` (con JWT) pasando `secret_token=TELEGRAM_WEBHOOK_SECRET`.
-
 #### Web Push (VAPID)
 
 Genera el par de claves con `npx web-push generate-vapid-keys`:
@@ -418,7 +408,7 @@ Accesible mediante el ícono de engranaje en el header:
 
 1. **Apariencia**: tema (oscuro/claro), formato de hora (12h/24h), colores de acento, paquete de iconos (Lucide/Phosphor).
 2. **Vault**: directorio del vault, carpeta Joidy, escritura en vault nativo.
-3. **Integraciones**: GitHub, Google, Strava, Spotify y Telegram Bot.
+3. **Integraciones**: GitHub, Google, Strava y Spotify.
 4. **IA**: proveedor y clave API.
 5. **Servicios**: estado y control de energía (cuando `POWER_MANAGEMENT_ENABLED=true`).
 
@@ -479,7 +469,7 @@ Trata las siguientes variables como secretos (no las compartas ni las registres 
 - **Núcleo y BD:** `SECRET_KEY`, `AUTH_PASSWORD`, `INTERNAL_SECRET`, `INTERNAL_API_TOKEN`, `POSTGRES_PASSWORD`, `DATABASE_URL`
 - **Backups y monitorización:** `BACKUP_ENCRYPTION_KEY`, `GRAFANA_ADMIN_PASSWORD`
 - **Proveedores de IA:** `GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, `COHERE_API_KEY`
-- **Integraciones y webhooks:** `GITHUB_CLIENT_SECRET`, `GITHUB_TOKEN`, `GITHUB_WEBHOOK_SECRET`, `GOOGLE_CLIENT_SECRET`, `STRAVA_CLIENT_SECRET`, `STRAVA_WEBHOOK_VERIFY_TOKEN`, `SPOTIFY_CLIENT_SECRET`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `VAULT_WEBHOOK_SECRET`, `VAPID_PRIVATE_KEY`
+- **Integraciones y webhooks:** `GITHUB_CLIENT_SECRET`, `GITHUB_TOKEN`, `GITHUB_WEBHOOK_SECRET`, `GOOGLE_CLIENT_SECRET`, `STRAVA_CLIENT_SECRET`, `STRAVA_WEBHOOK_VERIFY_TOKEN`, `SPOTIFY_CLIENT_SECRET`, `VAULT_WEBHOOK_SECRET`, `VAPID_PRIVATE_KEY`
 
 Para detalles sobre cifrado en reposo, política de divulgación, `docker.sock` y seguridad de copias de seguridad, consulta [`SECURITY.md`](../SECURITY.md).
 

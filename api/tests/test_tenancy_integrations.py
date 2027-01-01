@@ -3,15 +3,13 @@
 Covers the cross-user isolation contracts this issue introduces:
 ``integration_tokens`` per ``(user_id, provider)``, the
 ``user_settings:{user_id}:*`` namespace in ``system_config``, per-user
-``github_repos``/``github_events`` scoping, multi-secret webhook
-attribution, and the ``telegram_user_links`` sender→account map.
+``github_repos``/``github_events`` scoping, and multi-secret webhook
+attribution.
 """
 
-import asyncio
 import hashlib
 import hmac
 import json
-from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -20,16 +18,13 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from main import app
 from models.config import SystemConfig
-from models.gamification import UserStats
 from models.github import GitHubEvent, GitHubRepo
 from models.integration_token import IntegrationToken
-from models.mood_entry import MoodEntry
 from models.note import Note
 from models.sync_state import SyncState
-from models.telegram_user_link import TelegramUserLink
 from services import github_service as ghs
 from services import integration_token_service as its
-from services import kv_settings, telegram_service
+from services import kv_settings
 from services.auth_service import create_access_token
 
 # Non-loopback peer: the dev auth bypass answers user 1 for loopback
@@ -348,62 +343,6 @@ def test_webhook_per_repo_secret_does_not_fan_out(client, db_session, monkeypatc
     assert events[0].repo_id == repo2.id
 
 
-# ── telegram links ──────────────────────────────────────────────────────
-
-
-def test_telegram_link_claim_and_routing(db_session):
-    link = telegram_service.create_link_code(db_session, 2)
-    assert link.link_code and len(link.link_code) == 8
-
-    claimed = telegram_service.claim_link_code(db_session, link.link_code, telegram_user_id=555, chat_id=777)
-    assert claimed is not None
-    assert claimed.telegram_user_id == 555
-    assert claimed.chat_id == 777
-
-    # The sender now maps to user 2's account and outbound chat.
-    assert telegram_service.get_link_by_telegram_id(db_session, 555).user_id == 2
-    assert telegram_service.chat_id_for_user(db_session, 2) == 777
-
-    # Codes are single-use; a second claim of the cleared code fails.
-    assert telegram_service.claim_link_code(db_session, "DEADBEEF", 999, 999) is None
-
-    assert telegram_service.delete_link(db_session, 2) is True
-    assert telegram_service.get_link_by_telegram_id(db_session, 555) is None
-
-
-def test_telegram_link_code_is_single_pending_per_user(db_session):
-    first = telegram_service.create_link_code(db_session, 2)
-    first_code = first.link_code
-    second = telegram_service.create_link_code(db_session, 2)
-    # Minting again replaces the previous unclaimed code.
-    pending = (
-        db_session.query(TelegramUserLink)
-        .filter(TelegramUserLink.user_id == 2, TelegramUserLink.telegram_user_id.is_(None))
-        .all()
-    )
-    assert len(pending) == 1
-    assert second.link_code != first_code
-
-
-def test_telegram_link_endpoints(user_client, db_session):
-    c2 = user_client(2)
-    resp = c2.get("/telegram/link")
-    assert resp.status_code == 200 and resp.json()["linked"] is False
-
-    resp = c2.post("/telegram/link")
-    assert resp.status_code == 200
-    code = resp.json()["code"]
-
-    claimed = telegram_service.claim_link_code(db_session, code, 4242, 555)
-    assert claimed is not None and claimed.user_id == 2
-
-    resp = c2.get("/telegram/link")
-    assert resp.json()["linked"] is True
-
-    resp = c2.delete("/telegram/link")
-    assert resp.status_code == 200 and resp.json()["linked"] is False
-
-
 # ── sync conflicts ──────────────────────────────────────────────────────
 
 
@@ -420,169 +359,3 @@ def test_sync_conflicts_scoped_per_user(user_client, db_session):
     r2 = user_client(2).get("/sync/conflicts").json()
     assert r1["count"] == 1 and r1["conflicts"][0]["note_id"] == n1.id
     assert r2["count"] == 1 and r2["conflicts"][0]["note_id"] == n2.id
-
-
-# ── telegram per-user command scoping (security review) ───────────────
-
-
-class _FakeAIResponse:
-    def __init__(self, data: dict):
-        self._data = data
-
-    def raise_for_status(self):
-        return None
-
-    def json(self):
-        return self._data
-
-
-class _FakeAIClient:
-    def __init__(self, data: dict):
-        self._data = data
-        self.requests: list[dict] = []
-
-    async def post(self, url, json=None, headers=None):
-        self.requests.append({"url": url, "json": json})
-        return _FakeAIResponse(self._data)
-
-
-def _patch_ai(payload: dict):
-    """Patch ``telegram_service.http_client`` so ai-service calls are captured."""
-    client = _FakeAIClient(payload)
-
-    @asynccontextmanager
-    async def _cm(timeout: float = 30.0):
-        yield client
-
-    return patch.object(telegram_service, "http_client", _cm), client
-
-
-def _tg_update(text: str, telegram_user_id: int, chat_id: int, update_id: int) -> dict:
-    return {
-        "update_id": update_id,
-        "message": {
-            "message_id": 1,
-            "from": {"id": telegram_user_id, "first_name": "T"},
-            "chat": {"id": chat_id, "type": "private"},
-            "text": text,
-        },
-    }
-
-
-def test_ask_forwards_linked_user_id(db_session, monkeypatch):
-    """A sender linked to joidy user 2 must have their ``/ask`` scoped to
-    their own notes — the ai-service /rag call carries ``user_id`` (#2594
-    security review)."""
-    monkeypatch.setattr("config.settings.telegram_bot_token", "")
-    link = telegram_service.create_link_code(db_session, 2)
-    assert telegram_service.claim_link_code(db_session, link.link_code, telegram_user_id=555, chat_id=777)
-
-    patcher, client = _patch_ai({"status": "success", "answer": "ok"})
-    update = _tg_update("/ask what did I write?", telegram_user_id=555, chat_id=777, update_id=990001)
-    with patcher:
-        result = asyncio.run(telegram_service.handle_update(db_session, update))
-
-    assert result["reply"] == "ok"
-    assert client.requests[0]["url"].endswith("/rag")
-    assert client.requests[0]["json"]["user_id"] == 2
-
-
-def test_ask_forwards_bootstrap_user_id(db_session, monkeypatch):
-    """The unlinked legacy path still forwards user_id=1 explicitly."""
-    monkeypatch.setattr("config.settings.telegram_bot_token", "")
-    patcher, client = _patch_ai({"status": "success", "answer": "ok"})
-    with patcher:
-        reply = asyncio.run(telegram_service._cmd_ask(db_session, "what did I write?", 1))
-    assert reply == "ok"
-    assert client.requests[0]["json"]["user_id"] == 1
-
-
-def test_status_uses_per_user_stats_row(db_session):
-    """With gamification tenancy (#2593) ``UserStats.user_id`` is real —
-    ``/status`` must read the caller's row, never another tenant's."""
-    stats1 = db_session.query(UserStats).filter(UserStats.user_id == 1).first() or UserStats(user_id=1)
-    stats1.total_xp, stats1.current_streak = 100, 1
-    db_session.add(stats1)
-    db_session.add(UserStats(user_id=2, total_xp=500, current_streak=7))
-    db_session.commit()
-
-    # locale="en" pins the reply language (#2571) — unset resolves to the
-    # product default (es) and these assertions check the English catalog.
-    reply2 = telegram_service._cmd_status(db_session, 2, locale="en")
-    assert "XP: 500" in reply2
-    assert "Streak: 7" in reply2
-    reply1 = telegram_service._cmd_status(db_session, 1, locale="en")
-    assert "XP: 100" in reply1
-
-
-def test_status_user_without_stats_row_gets_zeros(db_session):
-    """A tenant with no ``UserStats`` row reads zeros — never another
-    tenant's stats (the pre-#2659 bootstrap-row fallback is gone)."""
-    stats = db_session.query(UserStats).filter(UserStats.user_id == 1).first() or UserStats(user_id=1)
-    stats.total_xp, stats.current_streak = 321, 4
-    db_session.add(stats)
-    db_session.commit()
-
-    reply = telegram_service._cmd_status(db_session, 2, locale="en")
-    assert "XP: 0" in reply
-    assert "Streak: 0" in reply
-
-
-# ── telegram allowlist link-path bypass (PR #2661 review) ────────────────
-
-
-def test_telegram_allowlist_bypasses_for_link_claim(db_session, monkeypatch):
-    """With TELEGRAM_ALLOWED_USER_ID restricted to the bootstrap sender, an
-    unmapped sender issuing /link must still reach the claim path —
-    otherwise the allowlist deadlocks onboarding for good."""
-    monkeypatch.setattr("config.settings.telegram_bot_token", "")
-    monkeypatch.setattr("config.settings.telegram_allowed_user_id", "111")
-
-    link = telegram_service.create_link_code(db_session, 2)
-    update = _tg_update(f"/link {link.link_code}", telegram_user_id=555, chat_id=777, update_id=990002)
-    result = asyncio.run(telegram_service.handle_update(db_session, update))
-
-    assert result["handled"] is True
-    assert result["command"] == "link"
-    assert "Linked" in result["reply"]
-    claimed = telegram_service.get_link_by_telegram_id(db_session, 555)
-    assert claimed is not None and claimed.user_id == 2
-
-
-def test_telegram_allowlist_bypasses_for_linked_sender(db_session, monkeypatch):
-    """A sender holding a claimed telegram_user_links row keeps reaching
-    their own account under a restricted allowlist — routing resolves to
-    the linked user, not the bootstrap tenant."""
-    monkeypatch.setattr("config.settings.telegram_bot_token", "")
-    monkeypatch.setattr("config.settings.telegram_allowed_user_id", "111")
-
-    link = telegram_service.create_link_code(db_session, 2)
-    assert telegram_service.claim_link_code(db_session, link.link_code, telegram_user_id=555, chat_id=777)
-
-    update = _tg_update("/checkin 3 bypasslinked", telegram_user_id=555, chat_id=777, update_id=990003)
-    result = asyncio.run(telegram_service.handle_update(db_session, update))
-
-    assert result["handled"] is True
-    assert result["command"] == "checkin"
-    mood = db_session.query(MoodEntry).filter(MoodEntry.note == "bypasslinked").one()
-    assert mood.user_id == 2
-
-
-def test_telegram_allowlist_still_gates_unmapped_senders(db_session, monkeypatch):
-    """The bypass is narrow: under a restricted allowlist an unmapped sender
-    is refused for every command but /link — which reaches the claim path
-    (a bad code earns the claim reply, not the allowlist refusal)."""
-    monkeypatch.setattr("config.settings.telegram_bot_token", "")
-    monkeypatch.setattr("config.settings.telegram_allowed_user_id", "111")
-
-    update = _tg_update("/note bypassblocked", telegram_user_id=999, chat_id=999, update_id=990004)
-    result = asyncio.run(telegram_service.handle_update(db_session, update))
-    assert result["handled"] is False
-    assert result["reason"] == "unauthorized"
-    assert db_session.query(Note).filter(Note.title == "bypassblocked").all() == []
-
-    update = _tg_update("/link WRONGCODE", telegram_user_id=999, chat_id=999, update_id=990005)
-    result = asyncio.run(telegram_service.handle_update(db_session, update))
-    assert result["handled"] is True
-    assert result["command"] == "link"
-    assert "Invalid" in result["reply"]

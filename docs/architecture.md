@@ -25,7 +25,7 @@ Joidy es un sistema personal de gestión del conocimiento (PKM) autoalojado que 
 - **Ritual diario y modo Focus** con sesiones diarias, shortlist y seguimiento de distracciones
 - **Rachas personales** con check-ins, modo snowball y freezes
 - **Gamificación** con economía de XP (rendimientos decrecientes intra-día), niveles 1–100, logros y evolución de planta
-- **Calendario e integraciones** (GitHub, Google Calendar/Tasks/Gmail/Contacts, Strava, Spotify, Telegram, Web Push)
+- **Calendario e integraciones** (GitHub, Google Calendar/Tasks/Gmail/Contacts, Strava, Spotify, Web Push)
 - **IA multiproveedor** para embeddings, clasificación, búsqueda semántica (RAG), chat, clustering y sugerencias de planificación
 
 ## 2. Diagrama de Arquitectura
@@ -180,7 +180,7 @@ Migración incremental (#2049): `api/services/goal_service.py` es el módulo de 
 
 **Inventario completo de routers registrados (`api/main.py`):**
 
-La API registra **48 módulos de routers** (41 en `api/routers/` + 7 en `api/routers/integrations/`), lo que equivale a **57 sitios de llamada `app.include_router(...)`** (56 activos en tiempo de ejecución; la bifurcación `system.router` / `system.disabled_router` es mutuamente excluyente según `POWER_MANAGEMENT_ENABLED`, y `vault_webhook` registra además el alias deprecado `deprecated_router` desde #2492).
+La API registra **47 módulos de routers** (40 en `api/routers/` + 7 en `api/routers/integrations/`), lo que equivale a **56 sitios de llamada `app.include_router(...)`** (55 activos en tiempo de ejecución; la bifurcación `system.router` / `system.disabled_router` es mutuamente excluyente según `POWER_MANAGEMENT_ENABLED`, y `vault_webhook` registra además el alias deprecado `deprecated_router` desde #2492).
 
 | Módulo | Prefijo | Autenticación | Propósito |
 |--------|---------|---------------|-----------|
@@ -222,7 +222,6 @@ La API registra **48 módulos de routers** (41 en `api/routers/` + 7 en `api/rou
 | `system` | `/system/power` | `get_current_user` | Gestión de energía de contenedores (`router` si `POWER_MANAGEMENT_ENABLED=true`, si no `disabled_router`) |
 | `websocket` | `/ws` | Subprotocolo `Sec-WebSocket-Protocol` (`["bearer", token]`) | Eventos en tiempo real |
 | `vault_webhook` | `/webhook/vault` (alias deprecado `/webhook/obsidian`) | `VAULT_WEBHOOK_SECRET` o JWT | Webhooks de cambios del vault (p. ej. desde Obsidian) |
-| `telegram` | `/telegram` | `/webhook` por `X-Telegram-Bot-Api-Secret-Token`; gestión con JWT | Bot de captura rápida y notificaciones |
 | `integrations.github` (`webhook_router` + `router`) | `/integrations/github` | `/webhook` por HMAC `X-Hub-Signature-256`; resto con JWT | OAuth, repos, issues/PRs y webhooks de GitHub |
 | `integrations.google` | `/integrations/google` | Por ruta (`/callback` público; resto con JWT) | OAuth Google, Calendar y Tasks |
 | `integrations.gmail` (`callback_router` + `router`) | `/integrations/gmail` | `/accounts/callback` público con estado HMAC; resto con JWT | Cliente Gmail, envío y watch Pub/Sub |
@@ -248,14 +247,14 @@ api/
 │   ├── rate_limit.py
 │   ├── request_id.py
 │   └── security_headers.py
-├── routers/                     # 41 routers + 7 de integraciones
+├── routers/                     # 40 routers + 7 de integraciones
 │   ├── achievements.py, agent_docs.py, agent_tools.py, ai.py, analytics.py, auth.py,
 │   ├── calendar_tasks.py, collaboration.py, config.py, export.py, focus.py, folders.py,
 │   ├── gamification.py, goals.py, internal_tools.py, diagnostics.py,
 │   ├── inbox.py, metrics.py, mood.py, notes.py, vault_webhook.py,
 │   ├── personal_streaks.py, planning.py, push.py, ritual.py, sessions.py,
 │   ├── share_tunnel.py, shortlist.py,
-│   ├── skills.py, stats.py, sync.py, system.py, tags.py, telegram.py,
+│   ├── skills.py, stats.py, sync.py, system.py, tags.py,
 │   ├── upload.py, user_settings.py, users.py, vault.py, websocket.py
 │   └── integrations/
 │       ├── contacts.py
@@ -265,14 +264,14 @@ api/
 │       ├── health.py
 │       ├── spotify.py
 │       └── strava.py
-├── services/                    # 67 módulos de lógica de negocio + email_providers/
+├── services/                    # 66 módulos de lógica de negocio + email_providers/
 │   ├── agent_tools.py, auth_service.py, gamification_engine.py, xp_curve.py, goal_service.py,
 │   ├── note_service.py, personal_streak_service.py, ritual_service.py,
 │   ├── focus_service.py, tag_graph.py, skill_tree.py, embedding_service.py,
 │   ├── embedding_retry.py, response_cache.py, joidy_vault_writer.py,
 │   ├── sync_service.py, sanitizer.py, http_client.py, diagnostics_service.py, ...
 │   └── email_providers/         # base.py, gmail.py
-├── models/                      # 31 módulos SQLAlchemy ORM (49 tablas)
+├── models/                      # 29 módulos SQLAlchemy ORM (47 tablas)
 ├── alembic/
 │   ├── env.py
 │   └── versions/                # Migraciones de esquema (make migrate)
@@ -510,7 +509,7 @@ La economía de XP (`api/services/gamification_engine.py` + `api/services/xp_cur
 | **Objetivos y planificación** | `goals`, `planning_assignments`, `calendar_tasks`, `daily_sessions`, `focus_sessions`, `focus_rulesets` |
 | **Gamificación y hábitos** | `xp_events`, `streak_records`, `user_stats`, `achievements`, `personal_streaks`, `streak_checkins`, `mood_entries` |
 | **Chat e IA** | `chat_sessions`, `usage_events` |
-| **Integraciones** | `github_repos`, `github_items`, `github_events`, `google_tokens`, `google_calendar_events`, `google_calendar_sync_state`, `email_accounts`, `integration_tokens`, `telegram_events` |
+| **Integraciones** | `github_repos`, `github_items`, `github_events`, `google_tokens`, `google_calendar_events`, `google_calendar_sync_state`, `email_accounts`, `integration_tokens` |
 | **Sistema y auth** | `system_config`, `refresh_tokens`, `push_subscriptions`, `sync_state` |
 
 ## 6. Comunicación entre Servicios
@@ -577,7 +576,6 @@ La economía de XP (`api/services/gamification_engine.py` + `api/services/xp_cur
 | Google APIs | Google Cloud | OAuth para Calendar, Tasks, Gmail (incl. Pub/Sub watch) y Contacts |
 | Strava API | `strava.com` | OAuth, actividades, XP y webhooks |
 | Spotify API | `spotify.com` | OAuth, estado de reproducción, playlists y top tracks |
-| Telegram Bot API | Telegram | Captura rápida vía webhook y notificaciones |
 | Web Push (VAPID) | Push services de navegadores | Notificaciones push |
 
 ## 11. Stack Tecnológico
@@ -639,7 +637,6 @@ GITHUB_CLIENT_ID=               # + GITHUB_CLIENT_SECRET, GITHUB_WEBHOOK_SECRET,
 GOOGLE_CLIENT_ID=               # + GOOGLE_CLIENT_SECRET, GOOGLE_REDIRECT_URI, GOOGLE_GMAIL_PUBSUB_TOPIC
 STRAVA_CLIENT_ID=               # + STRAVA_CLIENT_SECRET, STRAVA_REDIRECT_URI, STRAVA_WEBHOOK_VERIFY_TOKEN
 SPOTIFY_CLIENT_ID=              # + SPOTIFY_CLIENT_SECRET, SPOTIFY_REDIRECT_URI
-TELEGRAM_BOT_TOKEN=             # + TELEGRAM_ALLOWED_USER_ID, TELEGRAM_WEBHOOK_SECRET
 VAPID_PUBLIC_KEY=               # + VAPID_PRIVATE_KEY, VAPID_CLAIM_EMAIL
 ```
 
@@ -653,7 +650,7 @@ VAPID_PUBLIC_KEY=               # + VAPID_PRIVATE_KEY, VAPID_CLAIM_EMAIL
   - `/auth/*`, `/config/setup-status`, `/config/setup`, `/health`, `/health/ready`, `/`
   - `/ws`: autenticado mediante subprotocolo `Sec-WebSocket-Protocol` (`["bearer", token]`); los tokens en query string (`?token=`) son rechazados
   - `/uploads/*`: servido por `SafeStaticFiles`, requiere JWT de una cuenta activa (header Bearer o `?token=` para `<img>`/`<a>` en notas); las cuentas desactivadas/eliminadas son rechazadas como en `get_current_user` (#2674), fuerza `X-Content-Type-Options: nosniff` y `Content-Disposition: attachment` para extensiones no-imagen
-  - Webhooks y callbacks OAuth: validados por firma/secreto propio (HMAC `X-Hub-Signature-256` en GitHub, estado HMAC en Gmail/Google/Strava/Spotify, `X-Telegram-Bot-Api-Secret-Token` en Telegram, `VAULT_WEBHOOK_SECRET` en el webhook del vault)
+  - Webhooks y callbacks OAuth: validados por firma/secreto propio (HMAC `X-Hub-Signature-256` en GitHub, estado HMAC en Gmail/Google/Strava/Spotify, `VAULT_WEBHOOK_SECRET` en el webhook del vault)
 - **Guardias de arranque (`APP_ENV=production`):** la API rechaza iniciar (`RuntimeError`) si `AUTH_PASSWORD` está vacía o si `SECRET_KEY` es un placeholder. Fuera de producción, si `AUTH_PASSWORD` no está configurada, el bypass de desarrollo solo acepta clientes loopback (`127.0.0.0/8`, `::1`).
 - **Documentación OpenAPI y `/debug`:** `/docs`, `/redoc`, `/openapi.json` y `/debug` se deshabilitan en producción (`APP_ENV=production`).
 
