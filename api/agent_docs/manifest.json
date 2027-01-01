@@ -6,7 +6,7 @@
       "kind": "root",
       "path": "AGENTS.md",
       "source": "AGENTS.md",
-      "sha256": "5ce9f229934498f8e595515e14a66a24205485c877ec6f4acf21874118367d24",
+      "sha256": "cc7fd185ada2d3396377d2fe88e8c903e017d12e090af6098eca217ec640d68e",
       "bytes": 33373
     },
     {
@@ -158,7 +158,7 @@
       "kind": "doc",
       "path": "docs/architecture.md",
       "source": "docs/architecture.md",
-      "sha256": "4bb8d0b20d33b0ed11e171d33860cea0a17f081337d1dfb9ee72864ffe1dccb6",
+      "sha256": "64cc336cadcdb009906d27f97cd49c137665647175ee83a15d97f7bbd33815ef",
       "bytes": 48321
     },
     {
@@ -182,8 +182,8 @@
       "kind": "doc",
       "path": "docs/database.md",
       "source": "docs/database.md",
-      "sha256": "dce1ed9826aafded467c38684f2772856a012bd81da84525c9529d1365566861",
-      "bytes": 94970
+      "sha256": "071a7c20aabfb49f6c9ffbfd1b64df15fe1c720ae249b6e34820de5527bc1efc",
+      "bytes": 99214
     },
     {
       "id": "docs/desktop",
