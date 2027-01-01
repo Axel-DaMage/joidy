@@ -166,6 +166,20 @@ class ParseGoalContentTest(unittest.TestCase):
         self.assertEqual(parsed["title"], "Just a Title")
         self.assertEqual(parsed["content"], "Body")
 
+    def test_skips_blank_lines_and_empty_headers_before_title(self) -> None:
+        """Files written while the goal had an empty title start the body with
+        bare ``#`` lines; the real ``# Title`` heading sits several lines down."""
+        content = "---\ngoal_id: 62\njoidy_managed: true\n---\n\n#\n#\n# Real Title\n\nBody text"
+        parsed = _parse_goal_content(content)
+        self.assertEqual(parsed["title"], "Real Title")
+        self.assertEqual(parsed["content"], "Body text")
+
+    def test_no_heading_keeps_empty_title_fallback(self) -> None:
+        content = "---\ngoal_id: 63\n---\nFirst line\nSecond line"
+        parsed = _parse_goal_content(content)
+        self.assertEqual(parsed["title"], "")
+        self.assertEqual(parsed["content"], "Second line")
+
 
 class UpdateGoalFileTest(VaultWriterTestBase):
     def test_creates_new_goal_file(self) -> None:
@@ -207,6 +221,45 @@ class UpdateGoalFileTest(VaultWriterTestBase):
         settings.vault_path = ""
         result = update_goal_file(1, "Goal", "Body", {})
         self.assertFalse(result)
+
+    def test_prefers_canonical_file_and_removes_stale_twin(self) -> None:
+        """With duplicate ``{id}_.md``/``{id}_<slug>.md`` files, the update must
+        write the canonical slugged file — not the empty-slug twin that sorts
+        first — and the managed stale twin is removed so a later vault restore
+        cannot shadow the good file."""
+        obj_dir = get_objectives_dir()
+        assert obj_dir is not None
+        (obj_dir / "62_.md").write_text(
+            "---\ngoal_id: 62\njoidy_managed: true\n---\n#\n#\n",
+            encoding="utf-8",
+        )
+        (obj_dir / "62_real-goal.md").write_text(
+            "---\ngoal_id: 62\njoidy_managed: true\n---\n# Real Goal\n\nOld body",
+            encoding="utf-8",
+        )
+
+        filepath = update_goal_file(62, "Real Goal", "New body", {"state": "ACTIVE"})
+
+        self.assertEqual(filepath, obj_dir / "62_real-goal.md")
+        self.assertFalse((obj_dir / "62_.md").exists())
+        content = filepath.read_text(encoding="utf-8")
+        self.assertIn("# Real Goal", content)
+        self.assertIn("New body", content)
+
+    def test_keeps_user_owned_empty_slug_file(self) -> None:
+        """A ``{id}_.md`` file without ``joidy_managed`` is user content —
+        update writes the canonical file but must not delete it."""
+        obj_dir = get_objectives_dir()
+        assert obj_dir is not None
+        (obj_dir / "63_.md").write_text("---\ngoal_id: 63\n---\n#\nUser owned", encoding="utf-8")
+        (obj_dir / "63_real-goal.md").write_text(
+            "---\ngoal_id: 63\njoidy_managed: true\n---\n# Real Goal\n\nOld body",
+            encoding="utf-8",
+        )
+
+        update_goal_file(63, "Real Goal", "New body", {})
+
+        self.assertTrue((obj_dir / "63_.md").exists())
 
 
 class ReadGoalFileTest(VaultWriterTestBase):
@@ -657,6 +710,51 @@ class RestoreGoalsFromVaultTest(VaultWriterTestBase):
             goal = db.query(Goal).filter(Goal.id == 12).first()
             assert goal is not None
             self.assertEqual(goal.title, "Surviving Goal")
+
+    def test_dedupes_empty_slug_twin(self) -> None:
+        """A goal synced while its title was empty left a corrupt ``62_.md``
+        twin next to the canonical ``62_real-goal.md``. The twin sorts first
+        alphabetically, so restore must pick the best candidate per goal_id —
+        not the first file — or the goal comes back with an empty title."""
+        obj_dir = get_objectives_dir()
+        assert obj_dir is not None
+        (obj_dir / "62_.md").write_text(
+            "---\ngoal_id: 62\njoidy_managed: true\nstate: ACTIVE\n---\n#\n#\n",
+            encoding="utf-8",
+        )
+        (obj_dir / "62_real-goal.md").write_text(
+            "---\ngoal_id: 62\njoidy_managed: true\nnote_id: 7\nstate: COMPLETED\n---\n# Real Goal\n\nDesc",
+            encoding="utf-8",
+        )
+
+        with self.Session() as db:
+            result = restore_goals_from_vault(db)
+            self.assertEqual(result["restored"], 1)
+            self.assertEqual(result["skipped"], 0)
+
+            goal = db.query(Goal).filter(Goal.id == 62).first()
+            assert goal is not None
+            self.assertEqual(goal.title, "Real Goal")
+            self.assertEqual(goal.description, "Desc")
+            self.assertEqual(goal.state, "COMPLETED")
+
+    def test_twin_only_restores_empty_title_fallback(self) -> None:
+        """When only the corrupt twin exists there is no better candidate —
+        the goal still restores with the historical empty-title behavior."""
+        obj_dir = get_objectives_dir()
+        assert obj_dir is not None
+        (obj_dir / "64_.md").write_text(
+            "---\ngoal_id: 64\njoidy_managed: true\nstate: ACTIVE\n---\n#\n#\n",
+            encoding="utf-8",
+        )
+
+        with self.Session() as db:
+            result = restore_goals_from_vault(db)
+            self.assertEqual(result["restored"], 1)
+
+            goal = db.query(Goal).filter(Goal.id == 64).first()
+            assert goal is not None
+            self.assertEqual(goal.title, "")
 
 
 class GoalFileAtomicWriteTest(VaultWriterTestBase):
