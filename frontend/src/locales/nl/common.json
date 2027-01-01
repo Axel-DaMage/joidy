@@ -3460,7 +3460,7 @@
     "revokeError": "Fout bij intrekken van deellink"
   },
   "shareModal": {
-    "publicHint": "Deellinks werken momenteel alleen op dit netwerk.",
+    "publicHint": "Deellinks zijn voorlopig alleen bereikbaar vanaf je eigen apparaten.",
     "publicEnable": "Links openbaar bereikbaar maken",
     "publicEnabling": "Inschakelen…",
     "publicEnabled": "Openbare toegang ingeschakeld — links werken binnen enkele seconden openbaar.",
@@ -3550,7 +3550,11 @@
     "gold": "Goud",
     "green": "Groen",
     "purple": "Paars",
-    "orange": "Oranje"
+    "orange": "Oranje",
+    "yellow": "Geel",
+    "sky": "Hemelsblauw",
+    "indigo": "Indigo",
+    "crimson": "Karmozijnrood"
   },
   "apiErrors": {
     "sessionExpired": "Je sessie is verlopen. Log opnieuw in.",

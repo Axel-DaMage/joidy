@@ -3460,7 +3460,7 @@
     "revokeError": "共有リンクの取り消しエラー"
   },
   "shareModal": {
-    "publicHint": "現在、共有リンクはこのネットワーク内でのみ動作します。",
+    "publicHint": "共有リンクは現時点ではご自身のデバイスからのみアクセスできます。",
     "publicEnable": "リンクを公開アクセス可能にする",
     "publicEnabling": "有効化中…",
     "publicEnabled": "公開アクセスを有効にしました — 数秒後にリンクが公開されます。",
@@ -3550,7 +3550,11 @@
     "gold": "ゴールド",
     "green": "緑",
     "purple": "紫",
-    "orange": "オレンジ"
+    "orange": "オレンジ",
+    "yellow": "黄色",
+    "sky": "空色",
+    "indigo": "藍色",
+    "crimson": "クリムゾン"
   },
   "apiErrors": {
     "sessionExpired": "セッションの期限が切れました。もう一度ログインしてください。",

@@ -3460,7 +3460,7 @@
     "revokeError": "공유 링크 취소 중 오류"
   },
   "shareModal": {
-    "publicHint": "현재 공유 링크는 이 네트워크에서만 작동합니다.",
+    "publicHint": "공유 링크는 현재 본인 기기에서만 접근할 수 있습니다.",
     "publicEnable": "링크를 공개적으로 접근 가능하게 만들기",
     "publicEnabling": "활성화 중…",
     "publicEnabled": "공개 액세스가 활성화되었습니다 — 몇 초 후 링크가 공개됩니다.",
@@ -3550,7 +3550,11 @@
     "gold": "골드",
     "green": "초록",
     "purple": "퍼플",
-    "orange": "주황"
+    "orange": "주황",
+    "yellow": "노란색",
+    "sky": "하늘색",
+    "indigo": "남색",
+    "crimson": "진홍색"
   },
   "apiErrors": {
     "sessionExpired": "세션이 만료되었어요. 다시 로그인하세요.",

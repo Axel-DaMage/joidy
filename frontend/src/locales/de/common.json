@@ -3460,7 +3460,7 @@
     "revokeError": "Fehler beim Widerrufen des Freigabe-Links"
   },
   "shareModal": {
-    "publicHint": "Freigabe-Links funktionieren derzeit nur in diesem Netzwerk.",
+    "publicHint": "Freigabe-Links sind vorerst nur von deinen eigenen Geräten erreichbar.",
     "publicEnable": "Links öffentlich erreichbar machen",
     "publicEnabling": "Wird aktiviert…",
     "publicEnabled": "Öffentlicher Zugriff aktiviert — Links funktionieren in wenigen Sekunden öffentlich.",
@@ -3550,7 +3550,11 @@
     "gold": "Gold",
     "green": "Grün",
     "purple": "Lila",
-    "orange": "Orange"
+    "orange": "Orange",
+    "yellow": "Gelb",
+    "sky": "Himmelblau",
+    "indigo": "Indigo",
+    "crimson": "Karmesinrot"
   },
   "apiErrors": {
     "sessionExpired": "Deine Sitzung ist abgelaufen. Bitte melde dich erneut an.",
