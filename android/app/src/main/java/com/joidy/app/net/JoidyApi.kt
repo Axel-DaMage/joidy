@@ -1,0 +1,95 @@
+package com.joidy.app.net
+
+import kotlinx.serialization.json.JsonElement
+import retrofit2.http.Body
+import retrofit2.http.GET
+import retrofit2.http.POST
+import retrofit2.http.Path
+import retrofit2.http.Query
+
+/**
+ * Typed client for the endpoints the Android MVP consumes. The app is a thin
+ * client — no business logic duplication; complex/heterogeneous payloads
+ * (stats aggregates) stay JsonElement until a feature screen pins a shape.
+ *
+ * POST /ai/chat/stream is SSE and deliberately not here — Retrofit does not
+ * speak SSE; [ChatStreamClient] handles it over plain OkHttp.
+ */
+interface JoidyApi {
+
+    // ── Focus ──
+    @POST("focus/sessions")
+    suspend fun startSession(@Body body: SessionStart): FocusSession
+
+    @GET("focus/sessions")
+    suspend fun listSessions(
+        @Query("limit") limit: Int = 50,
+        @Query("offset") offset: Int = 0,
+    ): List<FocusSession>
+
+    @POST("focus/sessions/{id}/events")
+    suspend fun recordEvent(
+        @Path("id") sessionId: Int,
+        @Body body: FocusEventIn,
+    ): FocusEventResult
+
+    @POST("focus/sessions/{id}/finish")
+    suspend fun finishSession(
+        @Path("id") sessionId: Int,
+        @Body body: SessionFinish,
+    ): FocusSession
+
+    @GET("focus/stats")
+    suspend fun focusStats(): JsonElement
+
+    // ── Goals ──
+    @GET("goals/")
+    suspend fun listGoals(
+        @Query("skip") skip: Int = 0,
+        @Query("limit") limit: Int = 100,
+        @Query("state") state: String? = null,
+        @Query("context") context: String? = null,
+    ): List<GoalDto>
+
+    @GET("goals/execution-queue")
+    suspend fun executionQueue(): JsonElement
+
+    // ── Personal streaks ──
+    @GET("personal-streaks/")
+    suspend fun listStreaks(
+        @Query("include_history") includeHistory: Boolean = false,
+        @Query("limit") limit: Int = 50,
+        @Query("offset") offset: Int = 0,
+    ): List<StreakDto>
+
+    @GET("personal-streaks/stats")
+    suspend fun streakStats(): JsonElement
+
+    // ── Stats ──
+    @GET("stats/activity")
+    suspend fun activityStats(): JsonElement
+
+    @GET("stats/system")
+    suspend fun systemStats(): JsonElement
+
+    // ── Mood ──
+    @POST("mood/")
+    suspend fun setMood(@Body body: MoodCreate): MoodEntry
+
+    @GET("mood/today")
+    suspend fun todayMood(): MoodEntry?
+
+    @GET("mood/history")
+    suspend fun moodHistory(@Query("days") days: Int = 30): List<MoodEntry>
+
+    @GET("mood/stats")
+    suspend fun moodStats(): JsonElement
+
+    // ── AI chat ──
+    @POST("ai/chat")
+    suspend fun chat(@Body body: ChatRequest): ChatResponse
+
+    /** Most recent chat session: `{"session_id": int?, "messages": [...]}`. */
+    @GET("ai/chat/history")
+    suspend fun chatHistory(): JsonElement
+}

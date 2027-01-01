@@ -1,0 +1,30 @@
+package com.joidy.app
+
+import android.app.Application
+import android.content.Context
+import com.joidy.app.data.ProfileStore
+import com.joidy.app.data.TokenStore
+import com.joidy.app.net.ApiFactory
+import com.joidy.app.net.SessionManager
+import com.joidy.app.net.WsClient
+
+class JoidyApp : Application() {
+
+    lateinit var container: AppContainer
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        container = AppContainer(this)
+    }
+}
+
+/** Manual service locator — the app is deliberately small; no DI framework. */
+class AppContainer(context: Context) {
+    val appContext: Context = context.applicationContext
+    val profileStore = ProfileStore(appContext)
+    val tokenStore = TokenStore(appContext)
+    val sessionManager = SessionManager(profileStore, tokenStore)
+    val apiFactory = ApiFactory(profileStore, tokenStore, sessionManager)
+    val wsClient = WsClient(profileStore, tokenStore, sessionManager, apiFactory)
+}
