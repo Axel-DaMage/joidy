@@ -287,7 +287,9 @@ def test_sync_creates_system_catalog_and_real_edges(db_session) -> None:
 def test_sync_never_touches_progress(db_session) -> None:
     sync_learning_path_seeds(db_session)
     js = repositories.LearningPathRepository(db_session).get_by_slug("javascript")
+    assert js is not None
     leaf = repositories.ConceptRepository(db_session).get_by_path_and_slug(js.id, "js-variables-types")
+    assert leaf is not None
     progress = ConceptProgress(user_id=1, concept_id=leaf.id, state="mastered", done_items=[0, 1])
     db_session.add(progress)
     db_session.flush()
@@ -311,7 +313,9 @@ def test_sync_updates_mutable_fields_and_edges(db_session, tmp_path, monkeypatch
     assert first["concepts_created"] == 2
     assert first["edges_added"] == 1
     path = repositories.LearningPathRepository(db_session).get_by_slug("mini")
+    assert path is not None
     b = repositories.ConceptRepository(db_session).get_by_path_and_slug(path.id, "b")
+    assert b is not None
     assert b.title == "B"
     assert [p.slug for p in b.prerequisites] == ["a"]
 
@@ -335,7 +339,9 @@ def test_sync_removes_stale_concepts_but_keeps_progressed_ones(db_session, tmp_p
     monkeypatch.setattr(learn_seed_service, "SEED_DIR", tmp_path)
     sync_learning_path_seeds(db_session)
     path = repositories.LearningPathRepository(db_session).get_by_slug("mini")
+    assert path is not None
     a = repositories.ConceptRepository(db_session).get_by_path_and_slug(path.id, "a")
+    assert a is not None
     db_session.add(ConceptProgress(user_id=1, concept_id=a.id, state="available"))
     db_session.flush()
 
@@ -366,6 +372,7 @@ def test_sync_removes_stale_concepts_without_progress(db_session, tmp_path, monk
     monkeypatch.setattr(learn_seed_service, "SEED_DIR", tmp_path)
     sync_learning_path_seeds(db_session)
     path = repositories.LearningPathRepository(db_session).get_by_slug("mini")
+    assert path is not None
 
     _write_seed(
         tmp_path,
