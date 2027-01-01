@@ -41,6 +41,14 @@ class FocusSession(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     user_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
     note_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("notes.id", ondelete="SET NULL"), nullable=True)
+    # Optional link to a Learning Paths concept (#2720, epic #2713): the
+    # study-flow UI starts focus sessions bound to the concept being studied.
+    # The link is server-verified at start time and lets the gamification
+    # layer count completed sessions as mastery evidence (and pay the
+    # concept_study_session award) — it is never client-asserted XP.
+    concept_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("concepts.id", ondelete="SET NULL"), nullable=True
+    )
     # Client-generated idempotency key: retrying the start POST must return
     # the same session, never a duplicate (unique per user below).
     client_session_id: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -61,8 +69,10 @@ class FocusSession(Base):
         UniqueConstraint("user_id", "client_session_id", name="uq_focus_session_user_client"),
         Index("ix_focus_sessions_user_started", "user_id", "started_at"),
         # FK on the SET NULL path: a note delete would otherwise seq scan
-        # focus_sessions to null out note_id (#2279).
+        # focus_sessions to null out note_id (#2279). Same for the concept
+        # link (#2720), which is also the mastery-evidence lookup column.
         Index("ix_focus_sessions_note_id", "note_id"),
+        Index("ix_focus_sessions_concept_id", "concept_id"),
     )
 
 

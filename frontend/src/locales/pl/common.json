@@ -3534,6 +3534,18 @@
     "plant_tree": {
       "title": "Drzewo",
       "description": "Twoja roślina osiąga etap drzewa"
+    },
+    "first_concept_mastered": {
+      "title": "Pierwsze pojęcie",
+      "description": "Opanuj swoje pierwsze pojęcie"
+    },
+    "ten_concepts_mastered": {
+      "title": "Uczony",
+      "description": "Opanuj 10 pojęć"
+    },
+    "path_complete": {
+      "title": "Pionier",
+      "description": "Ukończ ścieżkę nauki"
     }
   },
   "colorNames": {

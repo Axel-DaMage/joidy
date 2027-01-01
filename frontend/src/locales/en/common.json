@@ -3534,6 +3534,18 @@
     "plant_tree": {
       "title": "Tree",
       "description": "Your plant reaches the tree stage"
+    },
+    "first_concept_mastered": {
+      "title": "First Concept",
+      "description": "Master your first concept"
+    },
+    "ten_concepts_mastered": {
+      "title": "Scholar",
+      "description": "Master 10 concepts"
+    },
+    "path_complete": {
+      "title": "Pathfinder",
+      "description": "Complete a learning path"
     }
   },
   "colorNames": {

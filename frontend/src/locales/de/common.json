@@ -3534,6 +3534,18 @@
     "plant_tree": {
       "title": "Baum",
       "description": "Deine Pflanze erreicht die Baum-Stufe"
+    },
+    "first_concept_mastered": {
+      "title": "Erstes Konzept",
+      "description": "Meistere dein erstes Konzept"
+    },
+    "ten_concepts_mastered": {
+      "title": "Gelehrter",
+      "description": "Meistere 10 Konzepte"
+    },
+    "path_complete": {
+      "title": "Pfadfinder",
+      "description": "Schließe einen Lernpfad ab"
     }
   },
   "colorNames": {

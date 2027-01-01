@@ -237,7 +237,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | GET | `/focus/sessions` | JWT | Session history, newest first. Counts ride along as headers (#579). | `limit`, `offset` | — | — |
 | POST | `/focus/sessions` | JWT | Start (or idempotently re-fetch) a focus session. | — | `SessionStart` | — |
 | POST | `/focus/sessions/{session_id}/events` | JWT | Record a distraction/return/heartbeat event; nag on distractions. | — | `FocusEventIn` | — |
-| POST | `/focus/sessions/{session_id}/finish` | JWT | Close a session. Clean completions award `focus_clean_session` XP. | — | `SessionFinish` | — |
+| POST | `/focus/sessions/{session_id}/finish` | JWT | Close a session. Clean completions award `focus_clean_session` XP; concept-linked completions also award `concept_study_session` (#2720). | — | `SessionFinish` | — |
 | GET | `/focus/stats` | JWT | Aggregated focus stats: totals, streak, per-day heatmap, best hours. | — | — | — |
 | GET | `/focus/rules` | JWT | The user's ruleset — created with the open-work default if absent. | — | — | — |
 | PUT | `/focus/rules` | JWT | Replace the ruleset after deterministic validation. | — | `RuleSetUpdate` | — |

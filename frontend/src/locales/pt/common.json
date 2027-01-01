@@ -3534,6 +3534,18 @@
     "plant_tree": {
       "title": "Árvore",
       "description": "Sua planta alcança o estágio de árvore"
+    },
+    "first_concept_mastered": {
+      "title": "Primeiro conceito",
+      "description": "Domine seu primeiro conceito"
+    },
+    "ten_concepts_mastered": {
+      "title": "Erudito",
+      "description": "Domine 10 conceitos"
+    },
+    "path_complete": {
+      "title": "Desbravador",
+      "description": "Conclua uma trilha de aprendizado"
     }
   },
   "colorNames": {
