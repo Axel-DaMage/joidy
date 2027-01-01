@@ -3460,7 +3460,7 @@
     "revokeError": "Erro ao revogar o link de compartilhamento"
   },
   "shareModal": {
-    "publicHint": "Os links de partilha funcionam atualmente apenas nesta rede.",
+    "publicHint": "Os links de partilha só são acessíveis a partir dos teus dispositivos por agora.",
     "publicEnable": "Tornar os links acessíveis publicamente",
     "publicEnabling": "A ativar…",
     "publicEnabled": "Acesso público ativado — os links funcionarão publicamente em alguns segundos.",
@@ -3550,7 +3550,11 @@
     "gold": "Dourado",
     "green": "Verde",
     "purple": "Roxo",
-    "orange": "Laranja"
+    "orange": "Laranja",
+    "yellow": "Amarelo",
+    "sky": "Azul-celeste",
+    "indigo": "Índigo",
+    "crimson": "Carmesim"
   },
   "apiErrors": {
     "sessionExpired": "Sessão expirada. Por favor, entre novamente.",

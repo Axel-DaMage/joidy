@@ -3460,7 +3460,7 @@
     "revokeError": "Error revoking share link"
   },
   "shareModal": {
-    "publicHint": "Share links currently work only on this network.",
+    "publicHint": "Share links are only reachable from your own devices for now.",
     "publicEnable": "Make links publicly reachable",
     "publicEnabling": "Enabling…",
     "publicEnabled": "Public access enabled — links will work publicly in a few seconds.",
@@ -3550,7 +3550,11 @@
     "gold": "Gold",
     "green": "Green",
     "purple": "Purple",
-    "orange": "Orange"
+    "orange": "Orange",
+    "yellow": "Yellow",
+    "sky": "Sky blue",
+    "indigo": "Indigo",
+    "crimson": "Crimson"
   },
   "apiErrors": {
     "sessionExpired": "Your session has expired. Please log in again.",

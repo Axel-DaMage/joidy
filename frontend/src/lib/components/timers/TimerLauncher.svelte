@@ -10,7 +10,6 @@
   import { t } from 'svelte-i18n';
   import { breakMins, workMins } from '$lib/stores/pomodoro';
   import { addTimer } from '$lib/stores/timers';
-  import { GOAL_COLOR_PRESETS } from '$lib/utils/goalColors';
   import Panel from './Panel.svelte';
   import { parseDuration } from './primitives';
 
@@ -35,10 +34,29 @@
     { minutes: 60, name: $t('timers.launcher.longSession') },
   ]);
 
-  // The shared goal palette is already in spectral order (red → violet,
-  // slate last) — reusing it keeps every swatch's aria-label named (#2296).
-  const COLORS = GOAL_COLOR_PRESETS.map((p) => p.hex);
-  const COLOR_NAME_BY_HEX = new Map(GOAL_COLOR_PRESETS.map((p) => [p.hex, p.nameKey]));
+  // Dense spectral ramp (red → violet → crimson → slate) so the swatch row
+  // fills the launcher edge-to-edge. Dedicated to timers — denser than the
+  // shared goal palette, which stays untouched for goal pickers.
+  const TIMER_SWATCHES: { hex: string; nameKey: string }[] = [
+    { hex: '#ef4444', nameKey: 'colorNames.red' },
+    { hex: '#f97316', nameKey: 'colorNames.orange' },
+    { hex: '#f59e0b', nameKey: 'colorNames.amber' },
+    { hex: '#eab308', nameKey: 'colorNames.yellow' },
+    { hex: '#84cc16', nameKey: 'colorNames.lime' },
+    { hex: '#22c55e', nameKey: 'colorNames.green' },
+    { hex: '#10b981', nameKey: 'colorNames.emerald' },
+    { hex: '#06b6d4', nameKey: 'colorNames.cyan' },
+    { hex: '#0ea5e9', nameKey: 'colorNames.sky' },
+    { hex: '#3b82f6', nameKey: 'colorNames.blue' },
+    { hex: '#6366f1', nameKey: 'colorNames.indigo' },
+    { hex: '#8b5cf6', nameKey: 'colorNames.violet' },
+    { hex: '#a855f7', nameKey: 'colorNames.purple' },
+    { hex: '#ec4899', nameKey: 'colorNames.pink' },
+    { hex: '#f43f5e', nameKey: 'colorNames.crimson' },
+    { hex: '#64748b', nameKey: 'colorNames.slate' },
+  ];
+  const COLORS = TIMER_SWATCHES.map((p) => p.hex);
+  const COLOR_NAME_BY_HEX = new Map(TIMER_SWATCHES.map((p) => [p.hex, p.nameKey]));
 
   let durationText = $state('');
   let label = $state('');
@@ -228,14 +246,21 @@
     position: absolute;
     inset: -6px 0;
   }
-  /* Swatches stretch to fill the row edge-to-edge. */
+  /* Swatches stretch to fill the row edge-to-edge: flex:1 claims the width
+     left of the "Color" label so space-between distributes real gaps. The
+     right padding contains the last swatch's tap-target ::before overlay —
+     flush against the panel edge it would protrude ~6px and force an
+     x-scrollbar on the fixed-height panel-body (#2706 pattern). */
   .swatches {
     display: flex;
+    flex: 1;
+    min-width: 0;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: var(--s1);
     min-height: 28px;
+    padding-right: 6px;
   }
   .swatch {
     width: 28px;
