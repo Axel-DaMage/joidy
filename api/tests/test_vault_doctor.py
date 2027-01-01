@@ -60,7 +60,7 @@ def test_doctor_no_vault(db_session: Session, monkeypatch):
     assert report["files"]["markdown_total"] == 0
     # Folder resolution still reports the effective names without a vault.
     names = {f["name"] for f in report["folders"]}
-    assert names == {"inbox", "objectives", "daily", "skills"}
+    assert names == {"inbox", "objectives", "daily", "skills", "learn"}
     assert all(f["exists"] is False for f in report["folders"])
 
 

@@ -35,12 +35,14 @@ Errors are transport-agnostic ``DomainError`` subclasses (#2049):
 
 from __future__ import annotations
 
+import logging
 import re
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from models.learn import Concept, ConceptProgress, LearningPath
 from repositories import ConceptProgressRepository, ConceptRepository, LearningPathRepository
+from services import learn_vault_service
 from services.exceptions import (
     ConflictError,
     ForbiddenError,
@@ -53,6 +55,8 @@ from sqlalchemy.orm import Session
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
+
+logger = logging.getLogger(__name__)
 
 # Same shape the seed validator enforces on slugs (lowercase kebab-case,
 # leading alphanumeric) so API-authored content validates identically.
@@ -219,8 +223,8 @@ def _concept_detail(
             "sort_order": concept.sort_order,
             "study_items": concept.study_items or [],
             "prerequisite_ids": sorted(prereqs.get(concept.id, [])),
-            # Vault note wiring is a follow-up child (#2717) — the field is
-            # part of the contract already, always null until then.
+            # Vault-relative managed-note path, populated lazily by the
+            # first open/study mutation (#2717) — null until then.
             "note_path": prog.note_path if prog else None,
             "mastered_at": prog.mastered_at.isoformat() if prog and prog.mastered_at else None,
             "reset_count": prog.reset_count if prog else 0,
@@ -404,6 +408,30 @@ def get_frontier(db: Session, user_id: int, limit: int) -> list[dict[str, Any]]:
 # ─── Progress & study mutations ──────────────────────────────────────────────
 
 
+def _sync_vault_note(db: Session, user_id: int, concept: Concept, prog: ConceptProgress | None) -> None:
+    """Best-effort managed-note + index sync (#2717).
+
+    Every study-facing mutation refreshes the concept's vault note (or
+    materializes it lazily) so the file's managed sections mirror the row.
+    A missing/readonly vault must never fail the API call — the failure is
+    logged and ``note_path`` simply stays unset.
+    """
+    try:
+        learn_vault_service.sync_concept_note(db, user_id, concept, prog)
+    except Exception:
+        logger.warning("Learn vault note sync failed for concept %s", concept.id, exc_info=True)
+
+
+def _sync_vault_index(db: Session, user_id: int, concept: Concept) -> None:
+    """Index-only refresh for mutations that leave no concept to write."""
+    try:
+        path = db.get(LearningPath, concept.path_id)
+        if path is not None:
+            learn_vault_service.sync_path_index(db, user_id, path)
+    except Exception:
+        logger.warning("Learn vault index sync failed for concept %s", concept.id, exc_info=True)
+
+
 def _get_or_create_progress(db: Session, user_id: int, concept_id: int, state: str) -> ConceptProgress:
     """Materialize the progress row exactly once (race-safe insert).
 
@@ -442,6 +470,7 @@ def open_concept(db: Session, user_id: int, concept_id: int) -> dict[str, Any]:
     if prog.state != "mastered" and prog.state != state:
         prog.state = state
     progress_map[concept_id] = prog
+    _sync_vault_note(db, user_id, concept, prog)
     db.commit()
     return _concept_detail(concept, prereqs, progress_map)
 
@@ -468,6 +497,7 @@ def set_done_items(db: Session, user_id: int, concept_id: int, done: list[int]) 
     if prog.state != "mastered" and prog.state != state:
         prog.state = state
     progress_map[concept_id] = prog
+    _sync_vault_note(db, user_id, concept, prog)
     db.commit()
     return _concept_detail(concept, prereqs, progress_map)
 
@@ -491,6 +521,7 @@ def master_concept(db: Session, user_id: int, concept_id: int) -> dict[str, Any]
     prog.state = "mastered"
     prog.mastered_at = datetime.now(UTC).replace(tzinfo=None)
     refresh_availability(db, user_id, concept.path_id)
+    _sync_vault_note(db, user_id, concept, prog)
     db.commit()
     progress_map[concept_id] = prog
     return _concept_detail(concept, prereqs, progress_map)
@@ -515,18 +546,24 @@ def reset_concept(db: Session, user_id: int, concept_id: int) -> dict[str, Any]:
     # Un-stick the row first so refresh recomputes it like any dependent.
     prog.state = "locked"
     refresh_availability(db, user_id, concept.path_id)
+    _sync_vault_note(db, user_id, concept, prog)
     db.commit()
     progress_map[concept_id] = prog
     return _concept_detail(concept, prereqs, progress_map)
 
 
 def delete_progress(db: Session, user_id: int, concept_id: int) -> None:
-    """DELETE …/progress — drop the user's progress row entirely."""
-    _get_visible_concept(db, user_id, concept_id)
+    """DELETE …/progress — drop the user's progress row entirely.
+
+    The managed note file is deliberately left on disk (it may hold user
+    edits); only the index regenerates so the concept's entry re-derives.
+    """
+    concept = _get_visible_concept(db, user_id, concept_id)
     prog = ConceptProgressRepository(db).get_for(user_id, concept_id)
     if prog is None:
         raise ResourceNotFoundError("No progress for this concept")
     db.delete(prog)
+    _sync_vault_index(db, user_id, concept)
     db.commit()
 
 
