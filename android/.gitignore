@@ -1,0 +1,30 @@
+# Machine-local paths & secrets — never commit
+local.properties
+*.keystore
+*.jks
+*.pem
+*.key
+signing.properties
+
+# Build outputs
+.gradle/
+build/
+app/build/
+app/release/
+captures/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# IDE
+.idea/
+*.iml
+.cxx/
+
+# OS cruft
+.DS_Store
+
+# The repo-root .gitignore has a bare `data/` rule meant for Joidy runtime
+# data — un-ignore the app's data-layer package directory.
+!**/com/joidy/app/data/
