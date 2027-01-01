@@ -1824,6 +1824,17 @@ export const api = {
         { refresh_token: refreshToken }
       ),
     status: () => req<{ enabled: boolean }>('GET', '/auth/status'),
+    /** Mint a one-time device-pairing code for the QR onboarding flow (#2741). */
+    pairStart: () =>
+      req<{ code: string; expires_in: number; expires_at: string }>('POST', '/auth/pair/start'),
+    /** Pending pairing state for the Settings poll (#2741). */
+    pairStatus: (opts?: RequestOptions) =>
+      req<{ pending: boolean; code: string | null; expires_in: number; expires_at: string | null }>(
+        'GET',
+        '/auth/pair/status',
+        undefined,
+        opts
+      ),
     /** Own refresh-token families — the "where am I logged in" list (#2588). */
     sessions: (opts?: RequestOptions) =>
       req<{ sessions: AuthSessionDto[] }>('GET', '/auth/sessions', undefined, opts),

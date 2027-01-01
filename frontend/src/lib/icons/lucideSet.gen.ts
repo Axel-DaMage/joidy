@@ -172,6 +172,7 @@ import Play from 'lucide-svelte/icons/play';
 import Plug from 'lucide-svelte/icons/plug';
 import Plus from 'lucide-svelte/icons/plus';
 import Power from 'lucide-svelte/icons/power';
+import QrCode from 'lucide-svelte/icons/qr-code';
 import Quote from 'lucide-svelte/icons/quote';
 import Redo2 from 'lucide-svelte/icons/redo-2';
 import RefreshCw from 'lucide-svelte/icons/refresh-cw';
@@ -195,6 +196,7 @@ import Sigma from 'lucide-svelte/icons/sigma';
 import SkipBack from 'lucide-svelte/icons/skip-back';
 import SkipForward from 'lucide-svelte/icons/skip-forward';
 import SlidersHorizontal from 'lucide-svelte/icons/sliders-horizontal';
+import Smartphone from 'lucide-svelte/icons/smartphone';
 import Smile from 'lucide-svelte/icons/smile';
 import Snowflake from 'lucide-svelte/icons/snowflake';
 import Sparkles from 'lucide-svelte/icons/sparkles';
@@ -405,6 +407,7 @@ export const LUCIDE_SET: Record<string, any> = {
   Plug,
   Plus,
   Power,
+  QrCode,
   Quote,
   Redo2,
   RefreshCw,
@@ -428,6 +431,7 @@ export const LUCIDE_SET: Record<string, any> = {
   SkipBack,
   SkipForward,
   SlidersHorizontal,
+  Smartphone,
   Smile,
   Snowflake,
   Sparkles,

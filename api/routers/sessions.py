@@ -56,6 +56,9 @@ class SessionInfo(BaseModel):
     last_active_at: datetime
     expires_at: datetime
     current: bool
+    # Origin device label — set for sessions minted through the pairing
+    # flow (#2741), null for every other login.
+    device_name: str | None = None
 
 
 class SessionListResponse(BaseModel):

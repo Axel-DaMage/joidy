@@ -457,6 +457,7 @@
       "app": "App",
       "desktop": "Desktop",
       "session": "Sessione",
+      "mobile": "App mobile",
       "users": "Utenti",
       "services": "Servizi",
       "developer": "Sviluppatore"
@@ -473,6 +474,7 @@
       "app": "Installa Joidy come app sul tuo dispositivo.",
       "desktop": "Versione e aggiornamenti dell'app desktop.",
       "session": "Utente corrente e disconnessione.",
+      "mobile": "Associa l'app Android a questo server Joidy scansionando un codice QR.",
       "users": "Gestisci gli account utente (solo admin).",
       "services": "Stato e controllo dei servizi Joidy.",
       "developer": "Repository e modalità sviluppo."
@@ -680,6 +682,19 @@
       "sessionsEmpty": "Nessuna sessione attiva trovata.",
       "apiDown": "La gestione di profilo e password richiede l’API utenti, non ancora disponibile su questo backend.",
       "sessionsApiDown": "L’API delle sessioni non è ancora disponibile su questo backend."
+    },
+    "mobile": {
+      "hint": "Scansiona il codice QR con l'app Joidy sul tuo telefono per associarlo — il codice è monouso e scade in fretta.",
+      "pair": "Associa dispositivo",
+      "pairAnother": "Associa un altro dispositivo",
+      "regenerate": "Genera un nuovo codice",
+      "scanHint": "Apri l'app Joidy sul telefono e scansiona questo codice.",
+      "code": "Codice:",
+      "expiresIn": "Scade tra {time}",
+      "expired": "Questo codice è scaduto — generane uno nuovo.",
+      "paired": "Dispositivo associato correttamente.",
+      "unsupported": "Questo server non supporta ancora l'associazione dei dispositivi — aggiorna Joidy per usare questa funzione.",
+      "qrAlt": "Codice QR di associazione"
     },
     "status": {
       "connected": "Connesso",

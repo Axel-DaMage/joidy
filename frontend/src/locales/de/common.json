@@ -457,6 +457,7 @@
       "app": "App",
       "desktop": "Desktop",
       "session": "Sitzung",
+      "mobile": "Mobile App",
       "users": "Benutzer",
       "services": "Dienste",
       "developer": "Entwickler"
@@ -473,6 +474,7 @@
       "app": "Installiere Joidy als App auf deinem Gerät.",
       "desktop": "Desktop-App-Version und Updates.",
       "session": "Aktueller Benutzer und Abmelden.",
+      "mobile": "Verknüpfe die Android-App mit diesem Joidy-Server per QR-Code-Scan.",
       "users": "Benutzerkonten verwalten (nur Admin).",
       "services": "Status und Steuerung der Joidy-Dienste.",
       "developer": "Repository und Entwicklermodus."
@@ -680,6 +682,19 @@
       "sessionsEmpty": "Keine aktiven Sitzungen gefunden.",
       "apiDown": "Profil- und Passwortverwaltung benötigen die Benutzer-API, die auf diesem Backend noch nicht verfügbar ist.",
       "sessionsApiDown": "Die Sitzungs-API ist auf diesem Backend noch nicht verfügbar."
+    },
+    "mobile": {
+      "hint": "Scanne den QR-Code mit der Joidy-App auf deinem Telefon, um es zu verknüpfen — der Code ist einmalig und läuft schnell ab.",
+      "pair": "Gerät verknüpfen",
+      "pairAnother": "Weiteres Gerät verknüpfen",
+      "regenerate": "Neuen Code erzeugen",
+      "scanHint": "Öffne die Joidy-App auf deinem Telefon und scanne diesen Code.",
+      "code": "Code:",
+      "expiresIn": "Läuft ab in {time}",
+      "expired": "Dieser Code ist abgelaufen — erzeuge einen neuen.",
+      "paired": "Gerät erfolgreich verknüpft.",
+      "unsupported": "Dieser Server unterstützt die Gerätekopplung noch nicht — aktualisiere Joidy, um diese Funktion zu nutzen.",
+      "qrAlt": "QR-Code zur Gerätekopplung"
     },
     "status": {
       "connected": "Verbunden",
