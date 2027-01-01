@@ -163,8 +163,10 @@
 
     {#if tunnelStatus && !tunnelStatus.enabled}
       <div class="public-cta">
-        <Globe size={14} />
-        <span class="public-cta-text">{$t('shareModal.publicHint')}</span>
+        <div class="public-cta-head">
+          <Globe size={14} />
+          <span class="public-cta-text">{$t('shareModal.publicHint')}</span>
+        </div>
         <button
           class="public-cta-btn"
           type="button"
@@ -286,26 +288,40 @@
 
   .public-cta {
     display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 10px;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 14px;
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--r);
+  }
+
+  .public-cta-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
     color: var(--text-muted);
     font-size: 12px;
+    line-height: 1.5;
+  }
+
+  .public-cta-head :global(svg) {
+    flex-shrink: 0;
+    margin-top: 1px;
   }
 
   .public-cta-text {
     flex: 1;
     min-width: 0;
+    color: var(--text-secondary);
   }
 
   .public-cta-btn {
+    align-self: flex-end;
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    padding: 5px 10px;
+    padding: 6px 12px;
     background: var(--bg);
     border: 1px solid var(--border);
     border-radius: var(--r);
