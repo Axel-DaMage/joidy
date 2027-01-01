@@ -864,10 +864,17 @@
       "hint": "Hibernuj: zatrzymuje AI Service i Workera (API i baza danych pozostają dostępne). Wyłącz: zatrzymuje wszystko poza API i bazą danych — użyj `joidy up`, aby uruchomić ponownie.",
       "tunnelTitle": "Tunel udostępniania (publiczne linki do notatek)",
       "tunnelStatusError": "Nie udało się pobrać statusu tunelu udostępniania",
-      "tunnelDisabled": "Tunel udostępniania jest wyłączony. Ustaw `SHARE_TUNNEL_ENABLED=true` w .env i uruchom `joidy up`, aby linki udostępniania były dostępne z internetu.",
+      "tunnelDisabled": "Tunel udostępniania jest wyłączony — linki do udostępnionych notatek działają tylko w tej sieci. Włącz go, aby były osiągalne z internetu (bez zmian w routerze czy zaporze).",
       "tunnelPending": "Tunel udostępniania jest włączony, ale nie zarejestrował jeszcze publicznego adresu URL — pojawi się on tutaj, gdy cloudflared się połączy (zobacz `joidy logs share-tunnel`).",
       "tunnelCopy": "Kopiuj publiczny URL",
-      "tunnelHint": "Linki udostępniania są eksponowane przez efemeryczny tunel `*.trycloudflare.com`, który obsługuje tylko strony udostępnionych notatek — adres URL zmienia się przy każdym restarcie, a linki z poprzednich sesji przestają działać."
+      "tunnelHint": "Linki udostępniania są eksponowane przez efemeryczny tunel `*.trycloudflare.com`, który obsługuje tylko strony udostępnionych notatek — adres URL zmienia się przy każdym restarcie, a linki z poprzednich sesji przestają działać.",
+      "tunnelEnable": "Włącz dostęp publiczny",
+      "tunnelEnableConfirm": "Potwierdź — udostępnij notatki publicznie",
+      "tunnelDisable": "Wyłącz dostęp publiczny",
+      "tunnelWorking": "Stosowanie…",
+      "tunnelOnToast": "Tunel udostępniania włączony — przypisywanie publicznego URL",
+      "tunnelOffToast": "Tunel udostępniania wyłączony",
+      "tunnelToggleError": "Nie udało się zaktualizować tunelu udostępniania"
     },
     "roles": {
       "admin": "Administrator",
@@ -3477,6 +3484,13 @@
     "createError": "Błąd tworzenia linku udostępniania",
     "updateRoleError": "Błąd aktualizacji roli",
     "revokeError": "Błąd unieważniania linku udostępniania"
+  },
+  "shareModal": {
+    "publicHint": "Linki udostępniania działają obecnie tylko w tej sieci.",
+    "publicEnable": "Udostępnij linki publicznie",
+    "publicEnabling": "Włączanie…",
+    "publicEnabled": "Dostęp publiczny włączony — linki zadziałają publicznie za kilka sekund.",
+    "publicEnableError": "Nie udało się włączyć dostępu publicznego"
   },
   "relativeTime": {
     "yesterday": "wczoraj",

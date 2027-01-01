@@ -864,10 +864,17 @@
       "hint": "Slaapstand: stopt AI Service en Worker (de API en de database blijven beschikbaar). Afsluiten: stopt alles behalve de API en de database — gebruik `joidy up` om opnieuw te starten.",
       "tunnelTitle": "Share-tunnel (openbare notitielinks)",
       "tunnelStatusError": "Kon de status van de share-tunnel niet ophalen",
-      "tunnelDisabled": "De share-tunnel staat uit. Zet `SHARE_TUNNEL_ENABLED=true` in .env en voer `joidy up` uit om deel-links vanaf internet bereikbaar te maken.",
+      "tunnelDisabled": "De share-tunnel staat uit — links naar gedeelde notities werken alleen op dit netwerk. Schakel hem in om ze vanaf het internet bereikbaar te maken (geen router- of firewallwijzigingen nodig).",
       "tunnelPending": "De share-tunnel is ingeschakeld maar heeft nog geen openbare URL geregistreerd — die verschijnt hier zodra cloudflared verbindt (zie `joidy logs share-tunnel`).",
       "tunnelCopy": "Openbare URL kopiëren",
-      "tunnelHint": "Deel-links worden blootgesteld via een ephemere `*.trycloudflare.com`-tunnel die alleen gedeelde-notitiepagina's serveert — de URL verandert bij elke herstart en links uit eerdere sessies werken niet meer."
+      "tunnelHint": "Deel-links worden blootgesteld via een ephemere `*.trycloudflare.com`-tunnel die alleen gedeelde-notitiepagina's serveert — de URL verandert bij elke herstart en links uit eerdere sessies werken niet meer.",
+      "tunnelEnable": "Openbare toegang inschakelen",
+      "tunnelEnableConfirm": "Bevestigen — gedeelde notities openbaar maken",
+      "tunnelDisable": "Openbare toegang uitschakelen",
+      "tunnelWorking": "Toepassen…",
+      "tunnelOnToast": "Share-tunnel ingeschakeld — openbare URL wordt toegewezen",
+      "tunnelOffToast": "Share-tunnel uitgeschakeld",
+      "tunnelToggleError": "De share-tunnel kon niet worden bijgewerkt"
     },
     "roles": {
       "admin": "Admin",
@@ -3477,6 +3484,13 @@
     "createError": "Fout bij maken van deellink",
     "updateRoleError": "Fout bij bijwerken van rol",
     "revokeError": "Fout bij intrekken van deellink"
+  },
+  "shareModal": {
+    "publicHint": "Deellinks werken momenteel alleen op dit netwerk.",
+    "publicEnable": "Links openbaar bereikbaar maken",
+    "publicEnabling": "Inschakelen…",
+    "publicEnabled": "Openbare toegang ingeschakeld — links werken binnen enkele seconden openbaar.",
+    "publicEnableError": "Openbare toegang kon niet worden ingeschakeld"
   },
   "relativeTime": {
     "yesterday": "gisteren",

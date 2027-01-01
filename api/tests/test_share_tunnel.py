@@ -20,6 +20,8 @@ from services.note_service import create_note
 from services.share_tunnel import (
     get_share_tunnel_url,
     register_tunnel_url,
+    set_tunnel_enabled,
+    share_tunnel_enabled,
     tunnel_status,
     unregister_tunnel,
     validate_tunnel_url,
@@ -133,6 +135,7 @@ class TestTunnelStatus:
         assert status["enabled"] is False
         assert status["url"] is None
         assert status["active"] is False
+        assert status["runtime"] == "stopped"
 
     def test_status_active_after_register(self, db_session):
         register_tunnel_url(db_session, TUNNEL_URL)
@@ -141,6 +144,53 @@ class TestTunnelStatus:
         assert status["public_url"] == TUNNEL_URL
         assert status["active"] is True
         assert status["registered_at"]
+
+
+class TestRuntimeFlag:
+    """DB-backed on/off flag (#2641): toggled at runtime, off by default."""
+
+    @pytest.fixture(autouse=True)
+    def _no_legacy_env(self, monkeypatch):
+        """Keep the deprecated env seed out of the way unless a test sets it."""
+        monkeypatch.delenv("SHARE_TUNNEL_ENABLED", raising=False)
+        monkeypatch.setattr("services.share_tunnel.read_env", lambda: {})
+
+    def test_disabled_by_default(self, db_session):
+        assert share_tunnel_enabled(db_session) is False
+
+    def test_enable_disable_roundtrip(self, db_session):
+        set_tunnel_enabled(db_session, True)
+        assert share_tunnel_enabled(db_session) is True
+        set_tunnel_enabled(db_session, False)
+        assert share_tunnel_enabled(db_session) is False
+
+    def test_disable_restores_public_url(self, db_session):
+        """Disable runs unregister inline so public_url is restored even if
+        the supervisor's own unregister races or never arrives."""
+        set_public_url(db_session, "https://notes.example.com")
+        register_tunnel_url(db_session, TUNNEL_URL)
+        set_tunnel_enabled(db_session, False)
+        assert get_public_url(db_session) == "https://notes.example.com"
+        assert get_share_tunnel_url(db_session) is None
+
+    def test_disable_with_no_registration_is_safe(self, db_session):
+        set_tunnel_enabled(db_session, False)
+        assert share_tunnel_enabled(db_session) is False
+
+    def test_legacy_env_seeds_until_db_flag_written(self, db_session, monkeypatch):
+        """Back-compat: SHARE_TUNNEL_ENABLED=true keeps working only while
+        the DB key has never been written; the first toggle wins."""
+        monkeypatch.setenv("SHARE_TUNNEL_ENABLED", "true")
+        assert share_tunnel_enabled(db_session) is True
+        set_tunnel_enabled(db_session, False)
+        assert share_tunnel_enabled(db_session) is False
+
+    def test_runtime_field_tracks_lifecycle(self, db_session):
+        assert tunnel_status(db_session)["runtime"] == "stopped"
+        set_tunnel_enabled(db_session, True)
+        assert tunnel_status(db_session)["runtime"] == "starting"
+        register_tunnel_url(db_session, TUNNEL_URL)
+        assert tunnel_status(db_session)["runtime"] == "running"
 
 
 @pytest.fixture
@@ -203,4 +253,44 @@ class TestStatusEndpoint:
 
     def test_status_endpoint_requires_auth(self, client_no_auth, db_session):
         resp = client_no_auth.get("/share-tunnel/status")
+        assert resp.status_code == 401
+
+
+class TestToggleEndpoints:
+    """Runtime enable/disable endpoints (#2641)."""
+
+    def test_enable_endpoint_sets_flag_and_returns_status(self, client, db_session, monkeypatch):
+        monkeypatch.delenv("SHARE_TUNNEL_ENABLED", raising=False)
+        monkeypatch.setattr("services.share_tunnel.read_env", lambda: {})
+        resp = client.post("/share-tunnel/enable")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["enabled"] is True
+        assert body["runtime"] == "starting"
+        assert share_tunnel_enabled(db_session) is True
+
+    def test_disable_endpoint_restores_public_url(self, client, db_session):
+        register_tunnel_url(db_session, TUNNEL_URL)
+        resp = client.post("/share-tunnel/disable")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["enabled"] is False
+        assert body["runtime"] == "stopped"
+        assert body["active"] is False
+        assert get_public_url(db_session) is None
+
+    def test_toggle_endpoints_require_auth(self, client_no_auth):
+        assert client_no_auth.post("/share-tunnel/enable").status_code == 401
+        assert client_no_auth.post("/share-tunnel/disable").status_code == 401
+
+    def test_internal_enabled_endpoint(self, client, db_session, internal_secret):
+        resp = client.get("/internal/share-tunnel/enabled", headers=internal_secret)
+        assert resp.status_code == 200
+        assert resp.json() == {"enabled": False}
+        set_tunnel_enabled(db_session, True)
+        resp = client.get("/internal/share-tunnel/enabled", headers=internal_secret)
+        assert resp.json() == {"enabled": True}
+
+    def test_internal_enabled_requires_secret(self, client, internal_secret):
+        resp = client.get("/internal/share-tunnel/enabled")
         assert resp.status_code == 401

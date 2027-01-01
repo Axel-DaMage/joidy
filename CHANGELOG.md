@@ -18,6 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   so new share links work immediately; it changes on every restart and links
   from previous sessions stop working. Status in Settings → Servicios or
   `joidy share-tunnel status` (#2572)
+- **Share tunnel runtime toggle** — the tunnel no longer needs
+  `.env` + `joidy up`: both sidecars always run and a DB-backed flag
+  (Settings → Servicios, `POST /share-tunnel/enable|disable`, or
+  `joidy share-tunnel enable|disable`) gates cloudflared at runtime.
+  `SHARE_TUNNEL_ENABLED` is deprecated and only seeds installs that never
+  touched the toggle (#2641). The share modal offers a one-click "make
+  links publicly reachable" action when the tunnel is off (#2643, partial)
 
 ### Changed
 

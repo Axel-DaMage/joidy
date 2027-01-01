@@ -864,10 +864,17 @@
       "hint": "최대 절전: AI 서비스와 워커를 중지해요(API와 데이터베이스는 계속 사용 가능). 종료: API와 데이터베이스를 제외한 모든 것을 중지해요 — `joidy up`으로 재시작하세요.",
       "tunnelTitle": "공유 터널(노트 공개 링크)",
       "tunnelStatusError": "공유 터널 상태를 가져올 수 없습니다",
-      "tunnelDisabled": "공유 터널이 꺼져 있습니다. .env에 `SHARE_TUNNEL_ENABLED=true`를 설정하고 `joidy up`을 실행하면 공유 링크를 인터넷에서 접근할 수 있습니다.",
+      "tunnelDisabled": "공유 터널이 꺼져 있습니다 — 공유 노트 링크는 이 네트워크에서만 작동합니다. 활성화하면 인터넷에서 접근할 수 있습니다(라우터/방화벽 변경 불필요).",
       "tunnelPending": "공유 터널이 활성화되어 있지만 아직 공개 URL이 등록되지 않았습니다 — cloudflared가 연결되면 여기에 표시됩니다(`joidy logs share-tunnel` 참조).",
       "tunnelCopy": "공개 URL 복사",
-      "tunnelHint": "공유 링크는 공유 노트 페이지만 제공하는 임시 `*.trycloudflare.com` 터널을 통해 노출됩니다 — URL은 재시작할 때마다 변경되며 이전 세션의 링크는 작동하지 않습니다."
+      "tunnelHint": "공유 링크는 공유 노트 페이지만 제공하는 임시 `*.trycloudflare.com` 터널을 통해 노출됩니다 — URL은 재시작할 때마다 변경되며 이전 세션의 링크는 작동하지 않습니다.",
+      "tunnelEnable": "공개 액세스 활성화",
+      "tunnelEnableConfirm": "확인 — 공유 노트를 공개합니다",
+      "tunnelDisable": "공개 액세스 비활성화",
+      "tunnelWorking": "적용 중…",
+      "tunnelOnToast": "공유 터널 활성화됨 — 공개 URL 할당 중",
+      "tunnelOffToast": "공유 터널 비활성화됨",
+      "tunnelToggleError": "공유 터널을 업데이트할 수 없습니다"
     },
     "roles": {
       "admin": "관리자",
@@ -3477,6 +3484,13 @@
     "createError": "공유 링크 생성 중 오류",
     "updateRoleError": "역할 업데이트 중 오류",
     "revokeError": "공유 링크 취소 중 오류"
+  },
+  "shareModal": {
+    "publicHint": "현재 공유 링크는 이 네트워크에서만 작동합니다.",
+    "publicEnable": "링크를 공개적으로 접근 가능하게 만들기",
+    "publicEnabling": "활성화 중…",
+    "publicEnabled": "공개 액세스가 활성화되었습니다 — 몇 초 후 링크가 공개됩니다.",
+    "publicEnableError": "공개 액세스를 활성화할 수 없습니다"
   },
   "relativeTime": {
     "yesterday": "어제",

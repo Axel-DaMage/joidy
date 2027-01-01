@@ -864,10 +864,17 @@
       "hint": "Hibernar: detiene AI Service y Worker (la API y la base de datos siguen disponibles). Apagar: detiene todo excepto la API y la base de datos — usa `joidy up` para reiniciar.",
       "tunnelTitle": "Túnel de compartición (enlaces públicos)",
       "tunnelStatusError": "No se pudo obtener el estado del túnel de compartición",
-      "tunnelDisabled": "El túnel está desactivado. Define `SHARE_TUNNEL_ENABLED=true` en .env y ejecuta `joidy up` para que los enlaces compartidos sean accesibles desde internet.",
+      "tunnelDisabled": "El túnel está desactivado — los enlaces de notas compartidas solo funcionan en esta red. Actívalo para que sean accesibles desde internet (sin cambios en el router ni el firewall).",
       "tunnelPending": "El túnel está activado pero aún no registró una URL pública — aparecerá aquí cuando cloudflared conecte (ver `joidy logs share-tunnel`).",
       "tunnelCopy": "Copiar URL pública",
-      "tunnelHint": "Los enlaces se exponen mediante un túnel efímero `*.trycloudflare.com` que solo sirve páginas de notas compartidas — la URL cambia en cada reinicio y los enlaces de sesiones anteriores dejan de funcionar."
+      "tunnelHint": "Los enlaces se exponen mediante un túnel efímero `*.trycloudflare.com` que solo sirve páginas de notas compartidas — la URL cambia en cada reinicio y los enlaces de sesiones anteriores dejan de funcionar.",
+      "tunnelEnable": "Activar acceso público",
+      "tunnelEnableConfirm": "Confirmar — exponer notas compartidas públicamente",
+      "tunnelDisable": "Desactivar acceso público",
+      "tunnelWorking": "Aplicando…",
+      "tunnelOnToast": "Túnel activado — asignando una URL pública",
+      "tunnelOffToast": "Túnel desactivado",
+      "tunnelToggleError": "No se pudo actualizar el túnel de compartición"
     },
     "roles": {
       "admin": "Administrador",
@@ -3477,6 +3484,13 @@
     "createError": "Error al crear el enlace para compartir",
     "updateRoleError": "Error al actualizar el rol",
     "revokeError": "Error al revocar el enlace para compartir"
+  },
+  "shareModal": {
+    "publicHint": "Los enlaces compartidos solo funcionan en esta red.",
+    "publicEnable": "Hacer los enlaces accesibles públicamente",
+    "publicEnabling": "Activando…",
+    "publicEnabled": "Acceso público activado — los enlaces funcionarán públicamente en unos segundos.",
+    "publicEnableError": "No se pudo activar el acceso público"
   },
   "relativeTime": {
     "yesterday": "ayer",

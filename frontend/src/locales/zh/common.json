@@ -864,10 +864,17 @@
       "hint": "休眠：停止 AI 服务和 Worker（API 和数据库保持可用）。停止：停止除 API 和数据库外的所有服务 — 使用 `joidy up` 重新启动。",
       "tunnelTitle": "共享隧道(笔记公开链接)",
       "tunnelStatusError": "无法获取共享隧道状态",
-      "tunnelDisabled": "共享隧道已关闭。在 .env 中设置 `SHARE_TUNNEL_ENABLED=true` 并运行 `joidy up`,即可让共享链接从互联网访问。",
+      "tunnelDisabled": "共享隧道已关闭 — 共享笔记链接仅在此网络内可用。启用后可从互联网访问(无需更改路由器或防火墙)。",
       "tunnelPending": "共享隧道已启用,但尚未注册公开 URL — cloudflared 连接后会显示在此处(参见 `joidy logs share-tunnel`)。",
       "tunnelCopy": "复制公开 URL",
-      "tunnelHint": "共享链接通过仅提供共享笔记页面的临时 `*.trycloudflare.com` 隧道公开 — URL 在每次重启时都会变化,之前会话的链接将失效。"
+      "tunnelHint": "共享链接通过仅提供共享笔记页面的临时 `*.trycloudflare.com` 隧道公开 — URL 在每次重启时都会变化,之前会话的链接将失效。",
+      "tunnelEnable": "启用公开访问",
+      "tunnelEnableConfirm": "确认 — 公开共享笔记",
+      "tunnelDisable": "停用公开访问",
+      "tunnelWorking": "应用中…",
+      "tunnelOnToast": "共享隧道已启用 — 正在分配公开 URL",
+      "tunnelOffToast": "共享隧道已停用",
+      "tunnelToggleError": "无法更新共享隧道"
     },
     "roles": {
       "admin": "管理员",
@@ -3477,6 +3484,13 @@
     "createError": "创建分享链接时出错",
     "updateRoleError": "更新角色时出错",
     "revokeError": "撤销分享链接时出错"
+  },
+  "shareModal": {
+    "publicHint": "共享链接目前仅在此网络内可用。",
+    "publicEnable": "使链接可公开访问",
+    "publicEnabling": "启用中…",
+    "publicEnabled": "公开访问已启用 — 链接将在几秒后公开可用。",
+    "publicEnableError": "无法启用公开访问"
   },
   "relativeTime": {
     "yesterday": "昨天",

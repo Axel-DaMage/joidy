@@ -1,5 +1,5 @@
-# Opt-in overlay: share-only public ingress via an ephemeral Cloudflare
-# quick tunnel — issue #2572.
+# Share-only public ingress via an ephemeral Cloudflare quick tunnel —
+# issue #2572, runtime toggle #2641.
 #
 # Adds two internal-only services:
 #   share-proxy   nginx whitelist that exposes ONLY the anonymous share-note
@@ -11,9 +11,11 @@
 #                 https://*.trycloudflare.com URL with the API, which writes
 #                 it into `public_url` so new share links work immediately.
 #
-# DISABLED BY DEFAULT. Enable:
-#   SHARE_TUNNEL_ENABLED=true joidy up     (the CLI adds this file itself)
-#   # or, with plain compose:
+# ALWAYS part of the stack (`joidy up` adds this file unconditionally): both
+# sidecars are internal-only and near-idle. The tunnel itself is OFF by
+# default — the supervisor polls the DB-backed flag set from
+# Settings → Servicios (or `joidy share-tunnel enable|disable`) and only
+# runs cloudflared while it is on. With plain compose:
 #   docker compose -f docker-compose.yml -f docker-compose.share-tunnel.yml up -d
 #
 # Notes:
@@ -70,8 +72,10 @@ services:
         condition: service_healthy
       share-proxy:
         condition: service_healthy
+    # cloudflared only runs while the runtime flag is on, so health is the
+    # supervisor's heartbeat file (refreshed every poll), not the process.
     healthcheck:
-      test: ["CMD-SHELL", "pgrep -x cloudflared >/dev/null || exit 1"]
+      test: ["CMD-SHELL", "test -n \"$$(find /tmp/tunnel-state -mmin -2 2>/dev/null)\""]
       interval: 15s
       timeout: 3s
       retries: 5

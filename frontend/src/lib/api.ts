@@ -1690,6 +1690,17 @@ export interface AuthSessionDto {
   current: boolean;
 }
 
+// Share tunnel (#2572, runtime toggle #2641): `enabled` is the DB-backed
+// runtime flag; `runtime` is the supervisor-derived lifecycle hint.
+export interface ShareTunnelStatus {
+  enabled: boolean;
+  url: string | null;
+  registered_at: string | null;
+  public_url: string | null;
+  active: boolean;
+  runtime: 'stopped' | 'starting' | 'running';
+}
+
 export const api = {
   auth: {
     login: (password: string, username = 'user') =>
@@ -3216,16 +3227,13 @@ export const api = {
   // Share-only public ingress (#2572): ephemeral cloudflared quick tunnel +
   // share-proxy whitelist. `url`/`registered_at` come from the supervisor's
   // last registration; `active` means public_url currently points at the
-  // tunnel. `enabled` reflects SHARE_TUNNEL_ENABLED (compose opt-in).
+  // tunnel. `enabled` is the runtime flag toggled by enable()/disable()
+  // (#2641 — Settings → Servicios; SHARE_TUNNEL_ENABLED is deprecated).
   shareTunnel: {
-    status: () =>
-      req<{
-        enabled: boolean;
-        url: string | null;
-        registered_at: string | null;
-        public_url: string | null;
-        active: boolean;
-      }>('GET', '/share-tunnel/status'),
+    status: () => req<ShareTunnelStatus>('GET', '/share-tunnel/status'),
+    // Both return the post-toggle status so callers update in one round-trip.
+    enable: () => req<ShareTunnelStatus>('POST', '/share-tunnel/enable'),
+    disable: () => req<ShareTunnelStatus>('POST', '/share-tunnel/disable'),
   },
 
   // ── Strava integration (#44) ────────────────────────────────────────────────

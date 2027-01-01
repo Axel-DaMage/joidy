@@ -864,10 +864,17 @@
       "hint": "Hibernate: stops AI Service and Worker (the API and the database stay available). Shut down: stops everything except the API and the database — use `joidy up` to restart.",
       "tunnelTitle": "Share tunnel (public note links)",
       "tunnelStatusError": "Could not get the share tunnel status",
-      "tunnelDisabled": "Share tunnel is off. Set `SHARE_TUNNEL_ENABLED=true` in .env and run `joidy up` to make share links reachable from the internet.",
+      "tunnelDisabled": "Share tunnel is off — shared-note links only work on this network. Enable it to make them reachable from the internet (no router or firewall changes needed).",
       "tunnelPending": "Share tunnel is enabled but has not registered a public URL yet — it appears here once cloudflared connects (see `joidy logs share-tunnel`).",
       "tunnelCopy": "Copy public URL",
-      "tunnelHint": "Share links are exposed through an ephemeral `*.trycloudflare.com` tunnel that only serves shared-note pages — the URL changes on every restart and links from previous sessions stop working."
+      "tunnelHint": "Share links are exposed through an ephemeral `*.trycloudflare.com` tunnel that only serves shared-note pages — the URL changes on every restart and links from previous sessions stop working.",
+      "tunnelEnable": "Enable public access",
+      "tunnelEnableConfirm": "Confirm — expose shared notes publicly",
+      "tunnelDisable": "Disable public access",
+      "tunnelWorking": "Applying…",
+      "tunnelOnToast": "Share tunnel enabled — assigning a public URL",
+      "tunnelOffToast": "Share tunnel disabled",
+      "tunnelToggleError": "Could not update the share tunnel"
     },
     "roles": {
       "admin": "Admin",
@@ -3477,6 +3484,13 @@
     "createError": "Error creating share link",
     "updateRoleError": "Error updating role",
     "revokeError": "Error revoking share link"
+  },
+  "shareModal": {
+    "publicHint": "Share links currently work only on this network.",
+    "publicEnable": "Make links publicly reachable",
+    "publicEnabling": "Enabling…",
+    "publicEnabled": "Public access enabled — links will work publicly in a few seconds.",
+    "publicEnableError": "Could not enable public access"
   },
   "relativeTime": {
     "yesterday": "yesterday",

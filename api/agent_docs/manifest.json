@@ -6,8 +6,8 @@
       "kind": "root",
       "path": "AGENTS.md",
       "source": "AGENTS.md",
-      "sha256": "e937f6fc0999ce58d87b2ddae6856fb8af429512117b38f24bca54b3edea556d",
-      "bytes": 32870
+      "sha256": "6ab2547117a214ac7a1eab315ee7ff2ecdeedd07b6c5f0b1f577d3a663138826",
+      "bytes": 33373
     },
     {
       "id": "adr/0001-sveltekit-for-frontend",
@@ -150,8 +150,8 @@
       "kind": "doc",
       "path": "docs/api.md",
       "source": "docs/api.md",
-      "sha256": "b46c772078735e950f3b0ff6c455936571b7b95da1eeef4cedaf5746191be851",
-      "bytes": 55744
+      "sha256": "d0001522181ec49d22ca3c5d90907527e22a37bce3c11b0138d9f006b8410fb5",
+      "bytes": 56092
     },
     {
       "id": "docs/architecture",
@@ -174,8 +174,8 @@
       "kind": "doc",
       "path": "docs/configuration.md",
       "source": "docs/configuration.md",
-      "sha256": "d919f9b1f73f5ba3bcec58973c5b54a69734b117cfd6a960b63091bfa6bd37d2",
-      "bytes": 42273
+      "sha256": "0a072727971b0b151be1f612934070100672b7cd22961f16982c4be86352aa4a",
+      "bytes": 42403
     },
     {
       "id": "docs/database",
@@ -286,8 +286,8 @@
       "kind": "doc",
       "path": "docs/share-tunnel.md",
       "source": "docs/share-tunnel.md",
-      "sha256": "1848b7564eb429dd6689e5e606693e23615c2dc2c62680b3096067bfedecdd80",
-      "bytes": 6281
+      "sha256": "548b7901e4f4b030089daafa4e9357e58f30f370e9da205efd6cfeb6256a1d86",
+      "bytes": 7574
     },
     {
       "id": "docs/troubleshooting",

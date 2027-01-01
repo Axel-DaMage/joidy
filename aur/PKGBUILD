@@ -44,10 +44,11 @@ package() {
   # release (pinned d4mag3/joidy-* image tags for release installs).
   install -Dm644 docker-compose.power.yml "${pkgdir}/usr/share/joidy/docker-compose.power.yml"
   install -Dm644 docker-compose.release.yml "${pkgdir}/usr/share/joidy/docker-compose.release.yml"
-  # Share-tunnel overlay (#2572): SHARE_TUNNEL_ENABLED=true → `joidy up` adds
-  # docker-compose.share-tunnel.yml. The share-tunnel image is built locally
-  # (Dockerfile under share-tunnel/) and share-proxy mounts share-proxy/
-  # nginx.conf read-only — ship the build context and config too.
+  # Share-tunnel overlay (#2572, #2641): always part of the stack — the
+  # tunnel is toggled at runtime in Settings → Servicios. The share-tunnel
+  # image is built locally (Dockerfile under share-tunnel/) and share-proxy
+  # mounts share-proxy/nginx.conf read-only — ship the build context and
+  # config too.
   install -Dm644 docker-compose.share-tunnel.yml "${pkgdir}/usr/share/joidy/docker-compose.share-tunnel.yml"
   install -Dm644 share-proxy/nginx.conf "${pkgdir}/usr/share/joidy/share-proxy/nginx.conf"
   install -Dm644 share-tunnel/Dockerfile "${pkgdir}/usr/share/joidy/share-tunnel/Dockerfile"

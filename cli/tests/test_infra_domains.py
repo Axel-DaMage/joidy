@@ -183,6 +183,7 @@ def test_share_tunnel_status(invoke, api):
         "registered_at": "2026-12-27T00:00:00+00:00",
         "public_url": "https://frost-pine-river-42.trycloudflare.com",
         "active": True,
+        "runtime": "running",
     }
     api.respond["fn"] = lambda req: httpx.Response(200, json=payload)
     result = invoke("share-tunnel", "status", "--json")
@@ -191,3 +192,47 @@ def test_share_tunnel_status(invoke, api):
     assert request.method == "GET"
     assert request.url.path == "/share-tunnel/status"
     assert output_json(result) == payload
+
+
+def test_share_tunnel_enable(invoke, api):
+    payload = {
+        "enabled": True,
+        "url": None,
+        "registered_at": None,
+        "public_url": None,
+        "active": False,
+        "runtime": "starting",
+    }
+    api.respond["fn"] = lambda req: httpx.Response(200, json=payload)
+    result = invoke("share-tunnel", "enable", "--yes", "--json")
+    assert result.exit_code == 0, combined(result)
+    request = api.records[-1]
+    assert request.method == "POST"
+    assert request.url.path == "/share-tunnel/enable"
+    assert output_json(result) == payload
+
+
+def test_share_tunnel_disable(invoke, api):
+    payload = {
+        "enabled": False,
+        "url": None,
+        "registered_at": None,
+        "public_url": None,
+        "active": False,
+        "runtime": "stopped",
+    }
+    api.respond["fn"] = lambda req: httpx.Response(200, json=payload)
+    result = invoke("share-tunnel", "disable", "--yes", "--json")
+    assert result.exit_code == 0, combined(result)
+    request = api.records[-1]
+    assert request.method == "POST"
+    assert request.url.path == "/share-tunnel/disable"
+    assert output_json(result) == payload
+
+
+def test_share_tunnel_toggle_requires_yes_non_tty(invoke, api):
+    refused = invoke("share-tunnel", "enable")
+    assert refused.exit_code == 2
+    refused = invoke("share-tunnel", "disable")
+    assert refused.exit_code == 2
+    assert api.records == []

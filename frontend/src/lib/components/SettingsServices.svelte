@@ -3,18 +3,16 @@
   import { splitInlineCode } from '$lib/utils/inlineCode';
   import { onMount } from 'svelte';
   import { LoaderCircle, Moon, Power, Sun, TriangleAlert, Copy, Check, Globe } from '$lib/icons';
-  import { api } from '$lib/api';
+  import { api, type ShareTunnelStatus } from '$lib/api';
   import { showNotification } from '$lib/stores/notifications';
 
-  // Share tunnel (#2572): ephemeral public ingress for shared notes.
-  let tunnelStatus: {
-    enabled: boolean;
-    url: string | null;
-    registered_at: string | null;
-    public_url: string | null;
-    active: boolean;
-  } | null = $state(null);
+  // Share tunnel (#2572, runtime toggle #2641): ephemeral public ingress
+  // for shared notes, flipped on/off here instead of via .env.
+  let tunnelStatus: ShareTunnelStatus | null = $state(null);
   let tunnelCopied = $state(false);
+  let tunnelLoading = $state(false);
+  let tunnelEnableConfirm = $state(false);
+  let tunnelPollTimer: ReturnType<typeof setInterval> | null = null;
 
   let powerStatus: {
     docker_available: boolean;
@@ -47,6 +45,51 @@
       tunnelStatus = null;
     }
   });
+
+  // After enabling, cloudflared needs a few seconds to assign + register the
+  // ephemeral URL — poll until `active` (or ~60s) so the URL appears in place.
+  function pollTunnelUntilActive() {
+    if (tunnelPollTimer) clearInterval(tunnelPollTimer);
+    let attempts = 0;
+    tunnelPollTimer = setInterval(async () => {
+      attempts++;
+      try {
+        tunnelStatus = await api.shareTunnel.status();
+      } catch {
+        /* transient — keep polling */
+      }
+      if (tunnelStatus?.active || !tunnelStatus?.enabled || attempts >= 24) {
+        if (tunnelPollTimer) clearInterval(tunnelPollTimer);
+        tunnelPollTimer = null;
+      }
+    }, 2500);
+  }
+
+  async function enableTunnel() {
+    tunnelLoading = true;
+    try {
+      tunnelStatus = await api.shareTunnel.enable();
+      showNotification($t('settings.services.tunnelOnToast'), 'success');
+      pollTunnelUntilActive();
+    } catch (e) {
+      showNotification(e instanceof Error ? e.message : $t('settings.services.tunnelToggleError'), 'error');
+    } finally {
+      tunnelLoading = false;
+      tunnelEnableConfirm = false;
+    }
+  }
+
+  async function disableTunnel() {
+    tunnelLoading = true;
+    try {
+      tunnelStatus = await api.shareTunnel.disable();
+      showNotification($t('settings.services.tunnelOffToast'), 'info');
+    } catch (e) {
+      showNotification(e instanceof Error ? e.message : $t('settings.services.tunnelToggleError'), 'error');
+    } finally {
+      tunnelLoading = false;
+    }
+  }
 
   async function copyTunnelUrl() {
     if (!tunnelStatus?.url) return;
@@ -228,34 +271,65 @@
     </p>
   {/if}
 
-  <!-- Share tunnel (#2572): ephemeral public ingress for shared notes. -->
+  <!-- Share tunnel (#2572, runtime toggle #2641): ephemeral public ingress
+       for shared notes, flipped on/off here instead of via .env. -->
   <div class="tunnel-block">
     <div class="tunnel-title"><Globe size={12} /> {$t('settings.services.tunnelTitle')}</div>
     {#if tunnelStatus === null}
       <p class="hint">{$t('settings.services.tunnelStatusError')}</p>
-    {:else if !tunnelStatus.enabled && !tunnelStatus.url}
-      <p class="hint">
-        {#each splitInlineCode($t('settings.services.tunnelDisabled')) as part, i (i)}{#if part.code}<span class="mono">{part.text}</span>{:else}{part.text}{/if}{/each}
-      </p>
-    {:else if tunnelStatus.active && tunnelStatus.url}
-      <div class="tunnel-url-row">
-        <span class="tunnel-url mono">{tunnelStatus.url}</span>
-        <button
-          class="power-btn tunnel-copy"
-          onclick={copyTunnelUrl}
-          title={$t('settings.services.tunnelCopy')}
-          aria-label={$t('settings.services.tunnelCopy')}
-        >
-          {#if tunnelCopied}<Check size={12} />{:else}<Copy size={12} />{/if}
-        </button>
-      </div>
-      <p class="hint">
-        {#each splitInlineCode($t('settings.services.tunnelHint')) as part, i (i)}{#if part.code}<span class="mono">{part.text}</span>{:else}{part.text}{/if}{/each}
-      </p>
     {:else}
-      <p class="hint">
-        {#each splitInlineCode($t('settings.services.tunnelPending')) as part, i (i)}{#if part.code}<span class="mono">{part.text}</span>{:else}{part.text}{/if}{/each}
-      </p>
+      {#if tunnelStatus.active && tunnelStatus.url}
+        <div class="tunnel-url-row">
+          <span class="tunnel-url mono">{tunnelStatus.url}</span>
+          <button
+            class="power-btn tunnel-copy"
+            onclick={copyTunnelUrl}
+            title={$t('settings.services.tunnelCopy')}
+            aria-label={$t('settings.services.tunnelCopy')}
+          >
+            {#if tunnelCopied}<Check size={12} />{:else}<Copy size={12} />{/if}
+          </button>
+        </div>
+      {:else if tunnelStatus.enabled}
+        <p class="hint">
+          {#each splitInlineCode($t('settings.services.tunnelPending')) as part, i (i)}{#if part.code}<span class="mono">{part.text}</span>{:else}{part.text}{/if}{/each}
+        </p>
+      {:else}
+        <p class="hint">
+          {#each splitInlineCode($t('settings.services.tunnelDisabled')) as part, i (i)}{#if part.code}<span class="mono">{part.text}</span>{:else}{part.text}{/if}{/each}
+        </p>
+      {/if}
+      {#if tunnelStatus.enabled}
+        <p class="hint">
+          {#each splitInlineCode($t('settings.services.tunnelHint')) as part, i (i)}{#if part.code}<span class="mono">{part.text}</span>{:else}{part.text}{/if}{/each}
+        </p>
+      {/if}
+      <div class="power-actions">
+        {#if tunnelStatus.enabled}
+          <button class="power-btn shutdown" onclick={disableTunnel} disabled={tunnelLoading}>
+            {#if tunnelLoading}
+              <LoaderCircle size={12} /> {$t('settings.services.tunnelWorking')}
+            {:else}
+              <Power size={12} /> {$t('settings.services.tunnelDisable')}
+            {/if}
+          </button>
+        {:else if !tunnelEnableConfirm}
+          <button class="power-btn" onclick={() => (tunnelEnableConfirm = true)} disabled={tunnelLoading}>
+            <Globe size={12} /> {$t('settings.services.tunnelEnable')}
+          </button>
+        {:else}
+          <button class="power-btn shutdown-confirm" onclick={enableTunnel} disabled={tunnelLoading}>
+            {#if tunnelLoading}
+              <LoaderCircle size={12} /> {$t('settings.services.tunnelWorking')}
+            {:else}
+              <TriangleAlert size={12} /> {$t('settings.services.tunnelEnableConfirm')}
+            {/if}
+          </button>
+          <button class="power-btn cancel" onclick={() => (tunnelEnableConfirm = false)} disabled={tunnelLoading}>
+            {$t('common.cancel')}
+          </button>
+        {/if}
+      </div>
     {/if}
   </div>
 </div>
