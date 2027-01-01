@@ -11,6 +11,7 @@ from services.gamification_engine import (
     process_event,
 )
 from services.goal_service import sync_goals_from_note
+from services.joidy_vault_writer import is_objectives_vault_path
 from services.response_cache import invalidate_cache_groups
 from services.sanitizer import sanitize_content, sanitize_tag, sanitize_title
 from services.skill_tree import sync_skills, sync_skills_for_tags
@@ -336,13 +337,23 @@ def create_note(
     sync_goals: bool = True,
     xp_eligible: bool = True,
     user_id: int = 1,
-) -> tuple[Note, GamificationResult]:
+) -> tuple[Note | None, GamificationResult | None]:
     title = sanitize_title(title)
     content = sanitize_content(content)
     tags = [sanitize_tag(t) for t in tags if sanitize_tag(t)]
     # Re-map client-side vault domains (host path from .env) onto the effective
     # vault root so writes and watcher dedup (#1099) stay consistent.
     source_path = normalize_source_path(source_path, user_id)
+
+    # Goal files live in the managed objectives folder and are owned by Goal
+    # rows — the watcher used to import them as regular notes, duplicating
+    # every goal into the notes tree. ``joidy_managed`` must stay
+    # importable for daily notes, so the exclusion is folder-scoped.
+    # ``(None, None)`` is the skip sentinel: the router answers watcher
+    # traffic a quiet 204 (the event is resolved, not an error) and a direct
+    # client write a 400.
+    if source_path is not None and is_objectives_vault_path(source_path, user_id):
+        return None, None
 
     # Idempotent creation by source_path — pressing the daily-note button
     # twice must not create duplicate notes pointing at the same file. The
@@ -461,6 +472,15 @@ def update_note(
 ) -> tuple[Note | None, GamificationResult | None]:
     note = db.query(Note).filter(Note.id == note_id, Note.user_id == user_id).first()
     if note is None:
+        return None, None
+
+    # Goal files (managed objectives folder) are owned by Goal rows, not the
+    # notes domain: a stored path already inside the folder, and a
+    # retarget into it, both answer not-found so note APIs can never read or
+    # write over a goal file.
+    if is_objectives_vault_path(note.source_path, user_id):
+        return None, None
+    if source_path is not None and is_objectives_vault_path(source_path, user_id):
         return None, None
 
     # Echo suppression (#2620): a vault write Joidy itself performed
@@ -582,6 +602,11 @@ def update_note(
 def delete_note(db: Session, note_id: int, user_id: int = 1) -> bool:
     note = db.query(Note).filter(Note.id == note_id, Note.user_id == user_id).first()
     if note is None:
+        return False
+
+    # Goal files (managed objectives folder) are not notes — the
+    # API must not expose them for deletion either.
+    if is_objectives_vault_path(note.source_path, user_id):
         return False
 
     touched_tag_ids = {nt.tag_id for nt in note.tags}
@@ -807,6 +832,9 @@ def accept_ai_tag(
 ) -> tuple[Tag | None, GamificationResult | None]:
     note = db.query(Note).filter(Note.id == note_id, Note.user_id == user_id).first()
     if note is None:
+        return None, None
+    # Goal files (managed objectives folder) are not notes.
+    if is_objectives_vault_path(note.source_path, user_id):
         return None, None
 
     tag = get_or_create_tag(db, tag_name, user_id)

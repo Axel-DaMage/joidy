@@ -24,7 +24,7 @@ from models.note import NoteTag, Tag
 from models.skill import Skill
 from services.locale_service import get_user_locale
 from services.timezone_utils import get_logical_today
-from services.vault_paths import get_effective_vault_path, resolve_confined_source_path
+from services.vault_paths import get_effective_vault_path, normalize_source_path, resolve_confined_source_path
 from sqlalchemy.orm import Session
 
 GENERATED_HEADER = "joidy_generated: true"
@@ -450,6 +450,53 @@ def _write_generated_note(path: Path, *, title: str, frontmatter: dict, sections
 
 def get_objectives_dir(user_id: int | None = 1) -> Path | None:
     return _managed_dir(settings.vault_objectives_folder, OBJECTIVES_DIR, user_id)
+
+
+def objectives_folder_name() -> str:
+    """Validated vault-relative objectives folder (``Objetivos`` by default).
+
+    Same resolution ``get_objectives_dir`` applies, minus the filesystem:
+    path predicates must not create the directory as a side effect.
+    """
+    return validate_managed_folder(settings.vault_objectives_folder, OBJECTIVES_DIR)
+
+
+def is_objectives_vault_path(source_path: str | None, user_id: int | None = 1) -> bool:
+    """True when ``source_path`` points at or inside the objectives folder.
+
+    The objectives folder is Joidy-managed territory: everything under it is
+    a ``joidy_managed`` goal file owned by a ``Goal`` row, so a folder-prefix
+    match alone is a safe predicate for keeping goal files out of the notes
+    domain. The marker alone is NOT usable — daily notes carry
+    ``joidy_managed`` too and live under ``daily_notes_folder`` — which is
+    why the exclusion is folder-scoped, never marker-scoped.
+
+    Documented tradeoff: a plain markdown a user drops into the objectives
+    folder by hand (no ``joidy_managed`` marker) is also treated as
+    goal-owned. The folder is reserved managed space — users must not file
+    notes there (same rule ``validate_managed_folder`` documents for Joidy's
+    own writers).
+
+    Covers every stored ``source_path`` domain: canonical ``/vault/...``
+    rows, legacy host paths (normalized onto the effective root first) and
+    the bare ``/vault`` domain seen when the effective root lives elsewhere
+    (host-side runs, the test suite's aliased vault).
+    """
+    if not source_path:
+        return False
+    normalized = normalize_source_path(source_path, user_id)
+    if not normalized:
+        return False
+    rel: str | None = None
+    effective = get_effective_vault_path(user_id).rstrip("/")
+    if effective and normalized.startswith(effective + "/"):
+        rel = normalized[len(effective) + 1 :]
+    elif normalized.startswith("/vault/"):
+        rel = normalized[len("/vault/") :]
+    if not rel:
+        return False
+    folder = objectives_folder_name()
+    return rel == folder or rel.startswith(folder + "/")
 
 
 def read_goal_file(goal_id: int, user_id: int | None = 1) -> dict | None:

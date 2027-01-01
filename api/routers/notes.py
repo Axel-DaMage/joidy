@@ -19,6 +19,7 @@ from services.embedding_service import (
     trigger_embedding,
 )
 from services.http_client import http_client, internal_headers
+from services.joidy_vault_writer import is_objectives_vault_path, objectives_folder_name
 from services.note_service import (
     accept_ai_tag as accept_ai_tag_service,
 )
@@ -53,7 +54,7 @@ from services.pagination import add_pagination_headers
 from services.response_cache import invalidate_cache_groups
 from services.sanitizer import MAX_TAG_LENGTH, sanitize_content, sanitize_tag, sanitize_title
 from services.vault_paths import normalize_source_path, resolve_confined_source_path
-from sqlalchemy import text
+from sqlalchemy import and_, not_, or_, text
 from sqlalchemy.orm import Session, defer, selectinload
 
 logger = logging.getLogger(__name__)
@@ -301,6 +302,20 @@ def list_notes(
         .options(defer(Note.content), selectinload(Note.tags).selectinload(NoteTag.tag))
         .filter(Note.user_id == user_id)
     )
+    # Goal files under the managed objectives folder are never notes:
+    # hide any residual row from the tree/dashboard/search surfaces. It also
+    # makes the watcher lookup see them as unimported, so a stale row
+    # self-heals into the create-side 204 skip instead of retrying a 404.
+    objectives_folder = objectives_folder_name()
+    query = query.filter(
+        or_(
+            Note.source_path.is_(None),
+            and_(
+                not_(Note.source_path.startswith(f"{objectives_folder}/", autoescape=True)),
+                not_(Note.source_path.contains(f"/{objectives_folder}/", autoescape=True)),
+            ),
+        )
+    )
     if tag:
         query = query.join(NoteTag).join(Tag).filter(Tag.user_id == user_id, Tag.name == tag.lower())
     if source_path:
@@ -327,7 +342,20 @@ def list_source_paths(
     user JWTs and the worker's service token can read it. Registered
     before ``/{note_id}`` so the literal segment is not parsed as an id.
     """
-    rows = db.query(Note.source_path).filter(Note.user_id == user_id, Note.source_path.isnot(None)).all()
+    # Same objectives-folder exclusion as ``list_notes``: the
+    # watcher's fingerprint check treats goal files as unimported, which
+    # resolves their next event through the create-side 204 skip.
+    objectives_folder = objectives_folder_name()
+    rows = (
+        db.query(Note.source_path)
+        .filter(
+            Note.user_id == user_id,
+            Note.source_path.isnot(None),
+            not_(Note.source_path.startswith(f"{objectives_folder}/", autoescape=True)),
+            not_(Note.source_path.contains(f"/{objectives_folder}/", autoescape=True)),
+        )
+        .all()
+    )
     return [row[0] for row in rows]
 
 
@@ -431,7 +459,9 @@ def get_note(
         .filter(Note.id == note_id, Note.user_id == user_id)
         .first()
     )
-    if not note:
+    # Goal files (managed objectives folder) are Goal-owned, not notes —
+    # they answer not-found so the API can never expose them.
+    if not note or is_objectives_vault_path(note.source_path, user_id):
         raise HTTPException(status_code=404, detail="Note not found")
     return note_to_response(note)
 
@@ -483,6 +513,15 @@ def create_note(
         from_vault=from_vault,
         user_id=user_id,
     )
+    if note is None or gami is None:
+        # Goal files live in the managed objectives folder — Goal-owned,
+        # never notes. Watcher traffic gets a quiet 204 (the event is
+        # resolved by design, not an error — a 4xx would make the watcher
+        # retry forever); a direct client write is refused like any
+        # non-vault source_path.
+        if from_vault:
+            return Response(status_code=204)
+        raise HTTPException(status_code=400, detail="Invalid source_path")
     background_tasks.add_task(trigger_embedding, note.id, note.content)
 
     return {**note_to_response(note), "gamification": vars(gami)}

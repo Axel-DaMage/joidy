@@ -286,6 +286,7 @@ def test_bulk_delete_reverts_each_recorded_award(db_session: Session):
         source_path=None,
         rebuild_derived_data=False,
     )
+    assert genuine is not None
     imported, _ = create_note(
         db_session,
         title="imported",
@@ -296,6 +297,7 @@ def test_bulk_delete_reverts_each_recorded_award(db_session: Session):
         from_vault=True,
         rebuild_derived_data=False,
     )
+    assert imported is not None
     # Ledger-derived: tag_added repeats within the day decay (#1828).
     genuine_award = _require_stats(db_session).total_xp
     assert genuine_award > 0
@@ -325,6 +327,8 @@ def test_imported_note_delete_via_service_reverts_zero(db_session: Session):
         from_vault=True,
         rebuild_derived_data=False,
     )
+    assert note is not None
+    assert gami is not None
     assert gami.xp_awarded == 0
     assert delete_note(db_session, note.id) is True
     assert _require_stats(db_session).total_xp == 0
@@ -384,6 +388,7 @@ def test_repeated_edits_are_all_reverted_on_delete(db_session: Session):
         source_path=None,
         rebuild_derived_data=False,
     )
+    assert note is not None
     note_id = note.id
     # Each revision must clear the 50-char edit-delta floor (#1828) — grow
     # monotonically so every delta is >= 50.
@@ -477,6 +482,7 @@ def test_bulk_delete_reverts_mixed_edit_awards(db_session: Session):
         source_path=None,
         rebuild_derived_data=False,
     )
+    assert edited_note is not None
     untouched, _ = create_note(
         db_session,
         title="untouched",
@@ -486,6 +492,7 @@ def test_bulk_delete_reverts_mixed_edit_awards(db_session: Session):
         source_path=None,
         rebuild_derived_data=False,
     )
+    assert untouched is not None
     imported, _ = create_note(
         db_session,
         title="imported",
@@ -496,6 +503,7 @@ def test_bulk_delete_reverts_mixed_edit_awards(db_session: Session):
         from_vault=True,
         rebuild_derived_data=False,
     )
+    assert imported is not None
     edited_id, untouched_id, imported_id = edited_note.id, untouched.id, imported.id
     # Each revision must clear the 50-char edit-delta floor (#1828).
     for i in range(2):

@@ -576,6 +576,10 @@ def _cmd_note(db: Session, args: str, user_id: int = TELEGRAM_USER_ID, locale: s
         source_path=_note_source_path(title),
         user_id=user_id,
     )
+    # The Telegram folder is never the managed objectives folder — guard the
+    # skip sentinel anyway so a future skip path degrades to an error reply.
+    if note is None:
+        return _t(locale, "command_error")
     reply = _t(locale, "note_saved", title=note.title)
     if gami and gami.xp_awarded:
         reply += _t(locale, "xp_suffix", xp=gami.xp_awarded)
