@@ -217,8 +217,13 @@
   }
   .dow-row .tag-chip {
     justify-content: center;
-    min-height: 40px;
+    min-height: 32px;
     padding: 0;
+  }
+  @media (pointer: coarse), (max-width: 640px) {
+    .dow-row .tag-chip {
+      min-height: 40px;
+    }
   }
   .dow-row .tag-chip.on {
     color: var(--xp-contrast-text, var(--bg));

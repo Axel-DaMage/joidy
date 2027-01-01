@@ -800,8 +800,8 @@ textarea.input {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 30px;
-  padding: 0 12px;
+  min-height: 26px;
+  padding: 0 10px;
   border: 1px solid var(--border);
   border-radius: var(--r);
   background: transparent;

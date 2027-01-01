@@ -203,24 +203,24 @@
     justify-content: center;
     gap: var(--s2);
   }
-  /* Chip-sized controls (~32px) matching the .segctl-btn scale; the 40px
-     tap target survives as a transparent overlay (#2288). */
+  /* Chip-sized controls (~28px) matching the slimmed .segctl-btn scale; the
+     40px tap target survives as a transparent overlay (#2288). */
   .controls .btn {
     position: relative;
     justify-content: center;
     min-width: 96px;
-    min-height: 32px;
+    min-height: 28px;
     padding: 0 var(--s3);
   }
   .controls .btn::before {
     content: '';
     position: absolute;
-    inset: -4px;
+    inset: -6px;
   }
   .controls .btn-icon {
-    min-width: 32px;
-    width: 32px;
-    height: 32px;
+    min-width: 28px;
+    width: 28px;
+    height: 28px;
   }
   .laps {
     flex: 1;
