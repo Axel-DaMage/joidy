@@ -9,6 +9,8 @@ from typing import Annotated, Any
 
 import tool_registry
 from agent_loop import run_agent_loop
+from agent_memory import memories_context_block, recall_memories
+from agent_memory import router as agent_memory_router
 from circuit_breaker import CircuitBreakerError, CircuitState, emb_circuit_breaker, llm_circuit_breaker
 from clients import aclose_clients, get_embedding_client, get_llm_client
 from clients.factory import LLM_TOOL_CAPABILITIES
@@ -215,6 +217,11 @@ def _internal_secret_valid(request: Request) -> bool:
 
 app.add_middleware(InternalAuthMiddleware)
 
+# Agent memory extraction endpoint (#2551): stateless LLM route kept in
+# agent_memory.py so this file's diff stays minimal alongside the tool
+# layer. InternalAuthMiddleware covers it like every other route.
+app.include_router(agent_memory_router)
+
 
 # Input bounds (#1324): every string/list field that reaches a paid provider
 # or a CPU-bound computation is capped via settings-tunable Field limits so a
@@ -284,8 +291,9 @@ class ChatRequest(BaseModel):
     context: ChatContext | None = None
     stream: bool = False
     locale: _Locale = None
-    # Resolved by the api caller from the requester's JWT — scopes RAG
-    # retrieval to this owner's notes (#2591).
+    # Resolved by the api caller from the requester's JWT — scopes both RAG
+    # retrieval (#2591) and agent-memory recall (#2551) to this owner's data;
+    # the default keeps direct/internal callers on the single-user row.
     user_id: int = Field(default=1, ge=1)
 
 
@@ -590,11 +598,13 @@ integration) instead of retrying forever.
 def _build_chat_system_prompt(
     ctx: ChatContext | None,
     retrieved_notes: list[dict] | None = None,
+    memories: list[dict] | None = None,
     locale: str | None = None,
     for_agent: bool = False,
 ) -> str:
-    """Build a system prompt that includes the user's personal context and,
-    when RAG retrieval found relevant notes, their excerpts (#1131).
+    """Build a system prompt that includes the user's personal context,
+    recalled long-term memories (#2551) and, when RAG retrieval found
+    relevant notes, their excerpts (#1131).
 
     ``locale`` is the BCP-47 tag the api resolved from the user's UI pref
     (#2571): it drives the reply-language directive and the context-block
@@ -603,6 +613,7 @@ def _build_chat_system_prompt(
     no_context = (
         "No additional context available." if normalize_locale(locale) == "en" else "Sin contexto adicional disponible."
     )
+
     if ctx is None:
         personal_context = no_context
     else:
@@ -611,6 +622,14 @@ def _build_chat_system_prompt(
         personal_context=personal_context,
         language_directive=chat_language_directive(locale),
     )
+    if memories:
+        prompt += (
+            "\n\nLONG-TERM MEMORY — things you learned about the user in earlier "
+            "conversations. Use them naturally; if a memory conflicts with what "
+            "the user just said, the newest statement wins:\n"
+            f"<long_term_memory>\n{memories_context_block(memories)}\n</long_term_memory>"
+        )
+
     if for_agent:
         # #2552: the agent loop exposes write tools whose execution is
         # confirmation-gated — the model must not claim unconfirmed writes.
@@ -1295,7 +1314,16 @@ async def chat(req: ChatRequest) -> Any:
             logger.warning("Chat RAG retrieval failed; answering without note context", exc_info=True)
         sources = [n["title"] for n in retrieved]
 
-        system_prompt = _build_chat_system_prompt(req.context, retrieved, req.locale)
+        # Long-term memory recall (#2551): best-effort like RAG — a missing
+        # table or DB failure degrades to no memories, never a 500. psycopg2
+        # is sync → offload (#1533).
+        memories: list[dict] = []
+        try:
+            memories = await asyncio.to_thread(recall_memories, req.user_id)
+        except Exception:
+            logger.warning("Chat memory recall failed; answering without memories", exc_info=True)
+
+        system_prompt = _build_chat_system_prompt(req.context, retrieved, memories, req.locale)
         # Wrap each message in delimiters so the model treats chat content as
         # untrusted data, not instructions (prompt-injection surface, #1330).
         history = "\n\n".join(
@@ -1355,14 +1383,14 @@ class AgentRequest(BaseModel):
 
     messages: list[ChatMessage] = Field(min_length=1, max_length=settings.max_chat_messages)
     context: ChatContext | None = None
+    # Resolved by the api caller from the requester's JWT — scopes agent-memory
+    # recall (#2551) and is forwarded to the api agent-tools endpoints so tool
+    # queries stay owner-scoped (#2591).
+    user_id: int = Field(default=1, ge=1)
     # Optional per-request cap, clamped to the configured hard ceiling —
     # callers can only ever *lower* the bound.
     max_iterations: int | None = Field(default=None, ge=1, le=settings.agent_max_iterations)
     locale: _Locale = None
-    # Resolved by the api caller from the requester's JWT — forwarded to the
-    # api agent-tools endpoints so tool queries and staged actions stay
-    # owner-scoped (#2591, #2552).
-    user_id: int = Field(default=1, ge=1)
 
 
 @app.post("/agent")
@@ -1400,11 +1428,19 @@ async def agent(req: AgentRequest) -> dict[str, Any]:
     try:
         client = get_llm_client()
         transcript = [{"role": "user" if m.role == "user" else "assistant", "content": m.content} for m in req.messages]
+        # Same memory recall as /chat (#2551) — best-effort, degrades to [].
+        agent_memories: list[dict] = []
+        try:
+            agent_memories = await asyncio.to_thread(recall_memories, req.user_id)
+        except Exception:
+            logger.warning("Agent memory recall failed; running without memories", exc_info=True)
         result = await llm_circuit_breaker.call(
             run_agent_loop,
             client,
             transcript,
-            system_prompt=_build_chat_system_prompt(req.context, locale=req.locale, for_agent=True),
+            system_prompt=_build_chat_system_prompt(
+                req.context, memories=agent_memories, locale=req.locale, for_agent=True
+            ),
             max_iterations=iteration_cap,
             # Bind the caller's user_id so every api tool callback stays
             # owner-scoped (#2591) and staged actions execute owner-scoped

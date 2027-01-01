@@ -561,6 +561,32 @@ export interface ChatJsonResult {
   session_id?: number | null;
 }
 
+// ── Agent memories (#2551) ───────────────────────────────────────────────────
+
+export type AgentMemoryKind = 'fact' | 'preference' | 'commitment' | 'person';
+export type AgentMemorySource = 'conversation' | 'note' | 'manual';
+
+/** One row of the agent's typed, user-inspectable long-term memory. */
+export interface AgentMemory {
+  id: number;
+  kind: AgentMemoryKind;
+  content: string;
+  source: AgentMemorySource;
+  source_ref: string | null;
+  source_label: string | null;
+  expires_at: string | null;
+  expired: boolean;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+/** User-facing memory controls (master switch + per-category toggles). */
+export interface AgentMemorySettings {
+  enabled: boolean;
+  extraction_enabled: boolean;
+  categories: Record<AgentMemoryKind, boolean>;
+}
+
 /** One audited tool call from an agent run (#2552). */
 export interface AgentToolCallAudit {
   iteration: number;
@@ -2283,6 +2309,54 @@ export const api = {
       timezone: string;
       context_hint?: string | null;
     }) => req<PlanSuggestResponse>('POST', '/ai/plan-suggest', input, { silent: true }),
+    // Agent memories (#2551) — user-scoped CRUD + privacy controls.
+    memories: {
+      list: (kind?: AgentMemoryKind, includeExpired = false) => {
+        const qs = new URLSearchParams();
+        if (kind) qs.set('kind', kind);
+        if (includeExpired) qs.set('include_expired', 'true');
+        const suffix = qs.toString() ? `?${qs.toString()}` : '';
+        return req<{ memories: AgentMemory[]; settings: AgentMemorySettings }>(
+          'GET',
+          `/ai/memories${suffix}`,
+          undefined,
+          { silent: true }
+        );
+      },
+      create: (input: { kind: AgentMemoryKind; content: string; expires_at?: string | null }) =>
+        req<AgentMemory>('POST', '/ai/memories', input),
+      update: (
+        id: number,
+        patch: {
+          kind?: AgentMemoryKind;
+          content?: string;
+          expires_at?: string | null;
+          clear_expires_at?: boolean;
+        }
+      ) => req<AgentMemory>('PATCH', `/ai/memories/${id}`, patch),
+      remove: (id: number) => req<{ status: string; id: number }>('DELETE', `/ai/memories/${id}`),
+      clear: (kind?: AgentMemoryKind) =>
+        req<{ status: string; deleted: number }>(
+          'DELETE',
+          `/ai/memories${kind ? `?kind=${kind}` : ''}`
+        ),
+      export: () =>
+        req<{ memories: AgentMemory[]; settings: AgentMemorySettings; exported_at: string }>(
+          'GET',
+          '/ai/memories/export'
+        ),
+      settings: (patch: {
+        enabled?: boolean;
+        extraction_enabled?: boolean;
+        categories?: Partial<Record<AgentMemoryKind, boolean>>;
+      }) => req<{ settings: AgentMemorySettings }>('PUT', '/ai/memories/settings', patch),
+      distill: (noteId: number) =>
+        req<{ status: string; created: number; memories: AgentMemory[] }>(
+          'POST',
+          '/ai/memories/distill',
+          { note_id: noteId }
+        ),
+    },
   },
 
   agentTools: {

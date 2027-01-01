@@ -52,7 +52,9 @@ QUERY_BUDGETS: dict[str, int] = {
     # #2571 — +1: pomodoro completion calls write_daily, whose get_user_locale
     # performs the same per-tenant ui-preferences lookup as write-daily.
     "POST /gamification/pomodoro": 27,
-    "POST /calendar/tasks/{id}/done": 32,
+    # #2571 — +1: completing a task triggers write_daily, whose get_user_locale
+    # performs the same per-tenant ui-preferences IN lookup as write-daily.
+    "POST /calendar/tasks/{id}/done": 33,
     "DELETE /notes/{id}": 17,
     "POST /notes/bulk-delete": 19,
     # #2018 (#2160) — Analytics (sync DB work offloaded via asyncio.to_thread)

@@ -102,6 +102,9 @@ class Settings(BaseSettings):
     agent_timeout_seconds: float = 60.0
     agent_tool_timeout_seconds: float = 15.0
     agent_tool_result_max_chars: int = 8000
+    # Agent memory (#2551): cap on recalled memories injected into the chat
+    # system prompt per turn.
+    agent_memory_recall_limit: int = 20
 
     # CORS
     cors_allowed_origins: str = ""

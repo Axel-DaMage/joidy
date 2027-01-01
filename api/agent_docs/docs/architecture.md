@@ -180,7 +180,7 @@ Migración incremental (#2049): `api/services/goal_service.py` es el módulo de 
 
 **Inventario completo de routers registrados (`api/main.py`):**
 
-La API registra **46 módulos de routers** (39 en `api/routers/` + 7 en `api/routers/integrations/`), lo que equivale a **55 sitios de llamada `app.include_router(...)`** (54 activos en tiempo de ejecución; la bifurcación `system.router` / `system.disabled_router` es mutuamente excluyente según `POWER_MANAGEMENT_ENABLED`, y `vault_webhook` registra además el alias deprecado `deprecated_router` desde #2492).
+La API registra **47 módulos de routers** (40 en `api/routers/` + 7 en `api/routers/integrations/`), lo que equivale a **56 sitios de llamada `app.include_router(...)`** (55 activos en tiempo de ejecución; la bifurcación `system.router` / `system.disabled_router` es mutuamente excluyente según `POWER_MANAGEMENT_ENABLED`, y `vault_webhook` registra además el alias deprecado `deprecated_router` desde #2492).
 
 | Módulo | Prefijo | Autenticación | Propósito |
 |--------|---------|---------------|-----------|
@@ -208,6 +208,7 @@ La API registra **46 módulos de routers** (39 en `api/routers/` + 7 en `api/rou
 | `shortlist` | `/ritual` | `get_current_user` | Shortlist diaria bajo el prefijo `/ritual` |
 | `focus` | `/focus` | `get_current_user` | Sesiones y reglas de Modo Focus v2 |
 | `ai` | `/ai` | `get_current_user` | Proxy autenticado hacia `ai-service` (chat, RAG, clasificación) |
+| `agent_memories` | `/ai/memories` | `get_current_user` | CRUD y controles de privacidad de la memoria del agente (listar, crear, editar, olvidar, exportar, toggles por categoría, destilación opt-in desde notas) (#2551) |
 | `analytics` | `/analytics` | `get_current_user` | Analíticas agregadas |
 | `stats` | `/stats` | `get_current_user` | Estadísticas generales |
 | `metrics` | `/metrics` | `get_current_user` | Métricas Prometheus de la API |
@@ -247,7 +248,7 @@ api/
 │   ├── rate_limit.py
 │   ├── request_id.py
 │   └── security_headers.py
-├── routers/                     # 39 routers + 7 de integraciones
+├── routers/                     # 40 routers + 7 de integraciones
 │   ├── achievements.py, agent_docs.py, agent_tools.py, ai.py, analytics.py, auth.py,
 │   ├── calendar_tasks.py, collaboration.py, config.py, export.py, focus.py, folders.py,
 │   ├── gamification.py, goals.py, internal_tools.py, diagnostics.py,
@@ -264,14 +265,14 @@ api/
 │       ├── health.py
 │       ├── spotify.py
 │       └── strava.py
-├── services/                    # 62 módulos de lógica de negocio + email_providers/
+├── services/                    # 63 módulos de lógica de negocio + email_providers/
 │   ├── agent_tools.py, auth_service.py, gamification_engine.py, xp_curve.py, goal_service.py,
 │   ├── note_service.py, personal_streak_service.py, ritual_service.py,
 │   ├── focus_service.py, tag_graph.py, skill_tree.py, embedding_service.py,
 │   ├── embedding_retry.py, response_cache.py, joidy_vault_writer.py,
 │   ├── sync_service.py, sanitizer.py, http_client.py, diagnostics_service.py, ...
 │   └── email_providers/         # base.py, gmail.py
-├── models/                      # 29 módulos SQLAlchemy ORM (45 tablas)
+├── models/                      # 30 módulos SQLAlchemy ORM (46 tablas)
 ├── alembic/
 │   ├── env.py
 │   └── versions/                # Migraciones de esquema (make migrate)

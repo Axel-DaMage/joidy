@@ -93,9 +93,14 @@ describe('/ai', () => {
   });
 
   it('reports the API key status and cost in the collapsed dev panel', async () => {
-    const panel = need<HTMLDetailsElement>('details.dev-section');
+    const panel = need<HTMLDetailsElement>(
+      'details.dev-section',
+      /modo dev/i
+    );
     expect(panel.open).toBe(false);
-    expect(need('.dev-section summary').textContent).toMatch(/modo dev/i);
+    expect(
+      need('.dev-section summary', /modo dev/i).textContent
+    ).toMatch(/modo dev/i);
     await waitFor(() => expect(panel.textContent).toMatch(/API Key configurada/i));
     expect(panel.textContent).toMatch(/Costo estimado/i);
     expect(panel.textContent).toContain('$0.1234 USD');

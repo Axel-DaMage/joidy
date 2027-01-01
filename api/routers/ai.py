@@ -509,6 +509,105 @@ def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
+# ── Agent memory extraction (#2551) ─────────────────────────────────────────
+
+# Timeout for the ai-service /extract-memories call — extraction runs in a
+# detached task so a slow provider never delays the chat response.
+_MEMORY_EXTRACT_TIMEOUT = 45.0
+
+# Skip extraction for trivially-short user turns: acknowledgments and
+# one-word replies ("ok", "gracias", "sí") carry no durable facts and are
+# not worth a detached LLM call on every chat turn.
+_MIN_EXTRACTION_USER_WORDS = 3
+
+# Strong refs for fire-and-forget tasks — without a set the GC can collect
+# (and cancel) the task before it finishes.
+_memory_extraction_tasks: set[asyncio.Task[None]] = set()
+
+
+async def _run_memory_extraction(user_id: int, session_id: int, user_text: str, assistant_text: str) -> None:
+    """Extract durable memories from a completed chat turn (best-effort).
+
+    The extraction LLM call goes to the ai-service ``/extract-memories``
+    endpoint; returned candidates are stored through the shared
+    ``agent_memory_service`` write path (redaction + dedupe + category
+    toggles). Every failure mode degrades to a warning log — memory must
+    never break chat.
+    """
+    try:
+        from services import agent_memory_service
+
+        with SessionLocal() as db:
+            mem_settings = agent_memory_service.get_memory_settings(db, user_id)
+            if not (mem_settings["enabled"] and mem_settings["extraction_enabled"]):
+                return
+            existing = agent_memory_service.recent_memory_contents(db, user_id)
+
+        payload = {
+            "turns": [
+                {"role": "user", "content": user_text},
+                {"role": "assistant", "content": assistant_text},
+            ],
+            "existing": existing,
+            "mode": "conversation",
+        }
+        async with http_client(timeout=_MEMORY_EXTRACT_TIMEOUT) as client:
+            r = await client.post(
+                f"{settings.ai_service_url}/extract-memories",
+                json=payload,
+                headers=internal_headers(),
+            )
+            r.raise_for_status()
+            candidates = r.json().get("memories") or []
+        if not candidates:
+            return
+        with SessionLocal() as db:
+            stored = agent_memory_service.store_candidates(
+                db,
+                user_id,
+                candidates,
+                source="conversation",
+                source_ref=f"chat_session:{session_id}",
+                source_label=f"Chat session #{session_id}",
+            )
+            db.commit()
+        if stored:
+            logger.info("Stored %d agent memories from chat session %s", len(stored), session_id)
+    except Exception:
+        logger.warning("Agent memory extraction failed (non-fatal)", exc_info=True)
+
+
+def _last_user_text(messages: list[ChatMessage]) -> str:
+    """Content of the most recent *user* turn, ``""`` when none exists.
+
+    ``_validate_chat_messages`` already guarantees a trailing user message on
+    the chat endpoints; selecting by role keeps the extraction pair honest
+    even if message ordering ever changes — a non-user turn (assistant,
+    system) must never be sent upstream labeled ``role="user"``. The ``""``
+    fallback trips the word-count gate in ``schedule_memory_extraction``, so
+    no task is spawned.
+    """
+    for msg in reversed(messages):
+        if msg.role == "user":
+            return msg.content
+    return ""
+
+
+def schedule_memory_extraction(user_id: int, session_id: int, user_text: str, assistant_text: str) -> None:
+    """Fire-and-forget the extraction task; safe to call from any chat path."""
+    if len(user_text.split()) < _MIN_EXTRACTION_USER_WORDS or not assistant_text.strip():
+        return
+    try:
+        task = asyncio.create_task(_run_memory_extraction(user_id, session_id, user_text, assistant_text))
+    except RuntimeError:
+        # No running event loop — degrade quietly (defensive; handlers always
+        # have one).
+        logger.debug("Memory extraction skipped: no running event loop")
+        return
+    _memory_extraction_tasks.add(task)
+    task.add_done_callback(_memory_extraction_tasks.discard)
+
+
 def _gather_chat_context(db: Session, user_id: int = 1) -> dict:
     """Collect personal context (goals, streaks/XP, top tags, recent notes)
     to send to the ai-service /chat endpoint.
@@ -642,6 +741,8 @@ async def chat(
                     "messages": [m.model_dump() for m in req.messages],
                     "context": context,
                     "locale": user_locale,
+                    # Scopes the ai-service memory recall + RAG retrieval to
+                    # this user (#2551, #2591).
                     "user_id": user_id,
                 },
                 headers=internal_headers(),
@@ -679,6 +780,9 @@ async def chat(
     if data.get("status") == "success" and answer:
         await asyncio.to_thread(_persist_chat_reply, db, session, answer)
         await asyncio.to_thread(_record_chat_usage, db, user_id, session.id)
+        # Post-turn memory extraction runs detached — never delays the reply
+        # (#2551).
+        schedule_memory_extraction(user_id, session.id, _last_user_text(req.messages), answer)
     else:
         # Non-success upstream statuses (disabled / circuit_open / provider
         # error surfaced as 200-with-status) get an error-marked assistant
@@ -730,6 +834,8 @@ async def chat_stream(
         "context": context,
         "stream": True,
         "locale": user_locale,
+        # Scopes the ai-service memory recall + RAG retrieval to this user
+        # (#2551, #2591).
         "user_id": user_id,
     }
     headers = internal_headers()
@@ -815,6 +921,8 @@ async def chat_stream(
         answer = "".join(tokens).strip()
         if answer:
             await asyncio.to_thread(_persist_stream_reply, db, session_id, user_id, answer)
+            # Post-turn memory extraction, detached (#2551).
+            schedule_memory_extraction(user_id, session_id, _last_user_text(req.messages), answer)
         elif failed:
             # No assistant tokens were produced — persist an error-marked
             # reply so the user turn doesn't dangle (#1460).
