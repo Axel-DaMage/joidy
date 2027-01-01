@@ -6,7 +6,7 @@
       "kind": "root",
       "path": "AGENTS.md",
       "source": "AGENTS.md",
-      "sha256": "dc095d29654f17cfdf937004cc693e787564507148039485143aca92cdc38dee",
+      "sha256": "73e504751cb09b52925e99c996197a04f4871c3ec96f4a75d80310af46613c33",
       "bytes": 33398
     },
     {
@@ -150,15 +150,15 @@
       "kind": "doc",
       "path": "docs/api.md",
       "source": "docs/api.md",
-      "sha256": "f8c4ce9814efc4c0e8316507bde6c6b7d222cd0a5562442640af5f17f9b2c173",
-      "bytes": 56226
+      "sha256": "06df3a703377aa8124459e4112fffeefe84db0256e5381b9766adb7c2bbbe741",
+      "bytes": 58672
     },
     {
       "id": "docs/architecture",
       "kind": "doc",
       "path": "docs/architecture.md",
       "source": "docs/architecture.md",
-      "sha256": "5db7fe90d8971cdd69db458c0031e488c81e4c995ce9a8d4f9b579617d8b4f46",
+      "sha256": "a0e15ea9a1594a279490ba11ad7e880d358b3cd242fa5c5d6d68d478706bbed1",
       "bytes": 48321
     },
     {
