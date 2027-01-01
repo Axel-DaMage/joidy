@@ -184,7 +184,6 @@
       >
         <Trash2 size={13} />
       </button>
-      <span class="sticky-note-hint">{$t('stickyNote.hint')}</span>
       <button
         type="button"
         class="sticky-note-save"
@@ -426,13 +425,6 @@
   .sticky-note-clear:focus-visible {
     outline: 1px solid var(--xp);
     outline-offset: 1px;
-  }
-  .sticky-note-hint {
-    font-size: 10px;
-    color: var(--text-muted);
-    opacity: 0.8;
-    /* Absorb the free space so [clear + hint] stay grouped on the left. */
-    margin-right: auto;
   }
   .sticky-note-save {
     display: flex;

@@ -601,8 +601,6 @@
     "editor": {
       "title": "Editor",
       "vimMode": "Vim-Modus",
-      "vimModeHint": "Modales NORMAL/INSERT-Editieren in beiden Editor-Oberflächen — Markdown und Visual (hjkl, dd, yy, p, i, Esc). Visual unterstützt eine Vim-Teilmenge (keine Wiederholungszähler oder visuelle Auswahl).",
-      "vimModeTouchHint": "Auf reinen Touch-Geräten nicht verfügbar.",
       "on": "aktiviert",
       "off": "deaktiviert",
       "defaultMode": "Standardmodus",
@@ -626,7 +624,8 @@
       "typewriterMode": "Typewriter-Modus",
       "typewriterModeHint": "Zentrierte, gut lesbare Spalte mit abgedunkelten Rändern.",
       "autosaveDelay": "Autospeichern-Verzögerung",
-      "autosaveDelayHint": "Wartezeit ohne Eingaben, bevor Änderungen automatisch gespeichert werden."
+      "autosaveDelayHint": "Wartezeit ohne Eingaben, bevor Änderungen automatisch gespeichert werden.",
+      "previewLabel": "Vorschau"
     },
     "shortcuts": {
       "hint": "Klicke auf +, um eine neue Belegung aufzunehmen. \"Ctrl\" steht für Strg unter Windows/Linux oder ⌘ unter macOS. Konflikte sind Warnungen — der erste passende Befehl gewinnt.",
@@ -918,7 +917,6 @@
     "clearConfirmTitle": "Haftnotiz leeren?",
     "clearConfirmMessage": "Das leert den Haftnotiz-Entwurf. Bereits gespeicherte Notizen bleiben erhalten.",
     "placeholder": "Notiere etwas…",
-    "hint": "Ctrl+Enter zum Speichern · Esc minimiert",
     "defaultTitle": "Haftnotiz",
     "created": "Notiz erstellt!",
     "error": "Notiz konnte nicht erstellt werden"
@@ -2508,7 +2506,6 @@
     "openTasks": "Aktuelle Aufgaben öffnen",
     "openStreaks": "Serien öffnen",
     "noteCreated": "Neue Notiz erstellt: „{title}“",
-    "noteUpdated": "Notiz aktualisiert: „{title}“",
     "xpGained": "+{xp} XP!",
     "streakReached": "{days} Tage Serie! 🔥",
     "pendingStreaksToday": "Du hast heute {count} ausstehende Serien!",

@@ -4,7 +4,7 @@
   import NoteEditorPreview from './NoteEditorPreview.svelte';
   import { showFrontmatter, hideTagsLine } from '$lib/stores/settings';
   import { vimModeEnabled, vimEditorMode, isTouchDevice } from '$lib/stores/vim';
-  import { editorPrefs, type EditorFontFamily } from '$lib/stores/editorPrefs';
+  import { editorPrefs, FONT_STACKS } from '$lib/stores/editorPrefs';
   import { VimEngine } from '$lib/utils/vimEngine';
   import { extractTagsFromContent, recomposeHiddenSlices } from '$lib/utils/noteContent';
   import { highlightMarkdown } from '$lib/utils/markdownHighlight';
@@ -142,12 +142,8 @@
   // ── Editor preferences (#2555) ──────────────────────────────────────────
   // Font/typography travel as CSS custom properties on `.content-area` so the
   // raw stack (textarea + syntax backdrop + vim-caret mirror + gutter) and the
-  // WYSIWYG pane all pick changes up without a reload.
-  const FONT_STACKS: Record<EditorFontFamily, string> = {
-    mono: 'var(--font-mono)',
-    sans: 'var(--font-sans)',
-    serif: "Georgia, 'Times New Roman', serif",
-  };
+  // WYSIWYG pane all pick changes up without a reload. FONT_STACKS lives in
+  // $lib/stores/editorPrefs (shared with the Settings live preview).
 
   // Tag extraction runs two regex sweeps over the entire document — debounce
   // it instead of scanning 100KB+ per keystroke (#1311). A trailing call

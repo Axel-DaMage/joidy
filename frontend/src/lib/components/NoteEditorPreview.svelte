@@ -173,20 +173,22 @@
     flex: 1;
     overflow-y: auto;
     padding: 24px;
-    font-family: var(--font-sans);
-    font-size: 14px;
+    /* Follows the editor typography prefs set on `.content-area` (#2555) —
+       headings scale off the root size so they keep their hierarchy. */
+    font-family: var(--editor-font-family, var(--font-sans));
+    font-size: var(--editor-font-size, 14px);
     line-height: 1.8;
     color: var(--text-primary);
   }
 
   .preview :global(h1) {
-    font-size: 20px;
+    font-size: 1.4em;
     font-weight: 500;
     margin: 0 0 12px;
     color: var(--md-h1, var(--text-primary));
   }
   .preview :global(h2) {
-    font-size: 16px;
+    font-size: 1.15em;
     font-weight: 500;
     margin: 16px 0 8px;
     color: var(--md-h2, var(--text-primary));
@@ -194,25 +196,25 @@
     padding-bottom: 4px;
   }
   .preview :global(h3) {
-    font-size: 14px;
+    font-size: 1em;
     font-weight: 500;
     margin: 12px 0 6px;
     color: var(--md-h3, var(--text-secondary));
   }
   .preview :global(h4) {
-    font-size: 13px;
+    font-size: 0.95em;
     font-weight: 500;
     margin: 10px 0 4px;
     color: var(--md-h4, var(--text-secondary));
   }
   .preview :global(h5) {
-    font-size: 12px;
+    font-size: 0.85em;
     font-weight: 600;
     margin: 8px 0 2px;
     color: var(--md-h5, var(--text-muted));
   }
   .preview :global(h6) {
-    font-size: 11px;
+    font-size: 0.8em;
     font-weight: 700;
     margin: 8px 0 2px;
     color: var(--md-h6, var(--text-muted));

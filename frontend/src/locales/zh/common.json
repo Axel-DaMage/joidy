@@ -601,8 +601,6 @@
     "editor": {
       "title": "编辑器",
       "vimMode": "Vim 模式",
-      "vimModeHint": "在 Markdown 和 Visual 两种编辑器界面中进行 NORMAL/INSERT 模态编辑（hjkl、dd、yy、p、i、Esc）。Visual 模式支持 vim 子集（不支持计数或可视选择）。",
-      "vimModeTouchHint": "纯触屏设备上不可用。",
       "on": "开",
       "off": "关",
       "defaultMode": "默认模式",
@@ -626,7 +624,8 @@
       "typewriterMode": "打字机模式",
       "typewriterModeHint": "居中可读列，两侧边距变暗。",
       "autosaveDelay": "自动保存延迟",
-      "autosaveDelayHint": "编辑后自动保存前的空闲时间。"
+      "autosaveDelayHint": "编辑后自动保存前的空闲时间。",
+      "previewLabel": "预览"
     },
     "shortcuts": {
       "hint": "点击 + 录制新的按键绑定。\"Ctrl\" 在 Windows/Linux 上指 Ctrl，在 macOS 上指 ⌘。冲突仅为警告 — 第一个匹配的命令生效。",
@@ -918,7 +917,6 @@
     "clearConfirmTitle": "清空便签？",
     "clearConfirmMessage": "这将清空便签草稿。已保存的笔记会保留。",
     "placeholder": "随手记点什么…",
-    "hint": "Ctrl+Enter 保存 · Esc 最小化",
     "defaultTitle": "便签",
     "created": "笔记已创建！",
     "error": "无法创建笔记"
@@ -2508,7 +2506,6 @@
     "openTasks": "打开当前任务",
     "openStreaks": "打开打卡",
     "noteCreated": "新笔记已创建：“{title}”",
-    "noteUpdated": "笔记已更新：“{title}”",
     "xpGained": "+{xp} XP！",
     "streakReached": "连续 {days} 天！🔥",
     "pendingStreaksToday": "你今天还有 {count} 条打卡待完成！",

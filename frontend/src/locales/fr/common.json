@@ -601,8 +601,6 @@
     "editor": {
       "title": "Éditeur",
       "vimMode": "Mode Vim",
-      "vimModeHint": "Édition modale NORMAL/INSERT dans les deux surfaces d’édition — Markdown et Visuel (hjkl, dd, yy, p, i, Échap). Le mode Visuel prend en charge un sous-ensemble de vim (sans répétitions ni sélection visuelle).",
-      "vimModeTouchHint": "Indisponible sur les appareils purement tactiles.",
       "on": "activé",
       "off": "désactivé",
       "defaultMode": "Mode par défaut",
@@ -626,7 +624,8 @@
       "typewriterMode": "Mode machine à écrire",
       "typewriterModeHint": "Colonne de lecture centrée avec marges estompées.",
       "autosaveDelay": "Délai d’enregistrement auto",
-      "autosaveDelayHint": "Temps d’inactivité avant l’enregistrement automatique des modifications."
+      "autosaveDelayHint": "Temps d’inactivité avant l’enregistrement automatique des modifications.",
+      "previewLabel": "Aperçu"
     },
     "shortcuts": {
       "hint": "Cliquez sur + pour enregistrer un nouveau raccourci. \"Ctrl\" signifie Ctrl sous Windows/Linux ou ⌘ sous macOS. Les conflits sont des avertissements — c’est la première commande correspondante qui gagne.",
@@ -918,7 +917,6 @@
     "clearConfirmTitle": "Vider la note autocollante ?",
     "clearConfirmMessage": "Cela vide le brouillon de la note autocollante. Les notes déjà enregistrées sont conservées.",
     "placeholder": "Notez quelque chose…",
-    "hint": "Ctrl+Entrée pour enregistrer · Échap réduit",
     "defaultTitle": "Note autocollante",
     "created": "Note créée !",
     "error": "Impossible de créer la note"
@@ -2508,7 +2506,6 @@
     "openTasks": "Ouvrir les tâches en cours",
     "openStreaks": "Ouvrir les séries",
     "noteCreated": "Nouvelle note créée : « {title} »",
-    "noteUpdated": "Note mise à jour : « {title} »",
     "xpGained": "+{xp} XP !",
     "streakReached": "Série de {days} jours ! 🔥",
     "pendingStreaksToday": "Vous avez {count} séries en attente aujourd’hui !",
