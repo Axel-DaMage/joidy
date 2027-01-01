@@ -129,6 +129,20 @@ export function isNoteInFolder(sourcePath: string, folderPath: string): boolean 
   return notePath === folder || notePath.startsWith(folder + '/');
 }
 
+// Vault-relative dirname of a note for display (`/vault/Diario/2024.md` →
+// `Diario`). Normalizes separators and strips a leading `/vault/` segment —
+// including a host-prefix variant (`…/vault/…`) — mirroring how buildTree
+// derives folders from `source_path`. Returns '' when the note sits at the
+// vault root or has no path.
+export function noteFolderPath(sourcePath: string | null | undefined): string {
+  const rel = (sourcePath ?? '')
+    .replace(/\\/g, '/')
+    .replace(/^.*?\/vault\//, '')
+    .replace(/^\/+|\/+$/g, '');
+  const slash = rel.lastIndexOf('/');
+  return slash < 0 ? '' : rel.slice(0, slash);
+}
+
 // ── Flat node (pre-processed, avoids recursive component rendering) ───────────
 
 export interface FlatNode {
