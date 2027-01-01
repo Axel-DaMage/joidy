@@ -1944,18 +1944,7 @@
     "dismissSuggestion": "提案を閉じる",
     "previewEmpty": "何か書くとプレビューが表示されます…",
     "shareNote": "ノートを共有",
-    "share": "共有",
-    "properties": "プロパティ",
-    "propertiesAdd": "プロパティを追加",
-    "propertiesRemove": "プロパティを削除",
-    "propertiesManaged": "Joidyが管理 — ロックされたプロパティは自動的に再生成されます",
-    "propertiesLocked": "Joidyが管理 — 読み取り専用",
-    "propertiesComplex": "複雑な値 — Raw YAMLで編集してください",
-    "propertiesRaw": "行はそのまま保持されます (解析されません)",
-    "propertiesKeyPlaceholder": "キー",
-    "propertiesValuePlaceholder": "値",
-    "propertiesListHint": "a, b, c",
-    "propertiesEmpty": "プロパティなし"
+    "share": "共有"
   },
   "goalEditor": {
     "zenMode": "禅モード (Escで終了)",

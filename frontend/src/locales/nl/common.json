@@ -1944,18 +1944,7 @@
     "dismissSuggestion": "Suggestie verwerpen",
     "previewEmpty": "Schrijf iets om het voorbeeld te zien…",
     "shareNote": "Notitie delen",
-    "share": "Delen",
-    "properties": "Eigenschappen",
-    "propertiesAdd": "Eigenschap toevoegen",
-    "propertiesRemove": "Eigenschap verwijderen",
-    "propertiesManaged": "Beheerd door Joidy — vergrendelde eigenschappen worden automatisch opnieuw gegenereerd",
-    "propertiesLocked": "Beheerd door Joidy — alleen-lezen",
-    "propertiesComplex": "Complexe waarde — bewerk die als ruwe YAML",
-    "propertiesRaw": "Regel letterlijk bewaard (niet geparseerd)",
-    "propertiesKeyPlaceholder": "sleutel",
-    "propertiesValuePlaceholder": "waarde",
-    "propertiesListHint": "a, b, c",
-    "propertiesEmpty": "Geen eigenschappen"
+    "share": "Delen"
   },
   "goalEditor": {
     "zenMode": "Zenmodus (Esc om te verlaten)",

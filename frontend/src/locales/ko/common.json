@@ -1944,18 +1944,7 @@
     "dismissSuggestion": "제안 무시",
     "previewEmpty": "미리보기를 보려면 내용을 작성하세요...",
     "shareNote": "노트 공유",
-    "share": "공유",
-    "properties": "속성",
-    "propertiesAdd": "속성 추가",
-    "propertiesRemove": "속성 제거",
-    "propertiesManaged": "Joidy 관리 — 잠긴 속성은 자동으로 재생성돼요",
-    "propertiesLocked": "Joidy 관리 — 읽기 전용",
-    "propertiesComplex": "복잡한 값 — raw YAML로 편집하세요",
-    "propertiesRaw": "줄이 그대로 보존됨 (파싱 안 함)",
-    "propertiesKeyPlaceholder": "키",
-    "propertiesValuePlaceholder": "값",
-    "propertiesListHint": "a, b, c",
-    "propertiesEmpty": "속성 없음"
+    "share": "공유"
   },
   "goalEditor": {
     "zenMode": "Zen 모드 (Esc로 종료)",

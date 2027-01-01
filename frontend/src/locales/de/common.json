@@ -1944,18 +1944,7 @@
     "dismissSuggestion": "Vorschlag verwerfen",
     "previewEmpty": "Schreib etwas, um die Vorschau zu sehen…",
     "shareNote": "Notiz teilen",
-    "share": "Teilen",
-    "properties": "Eigenschaften",
-    "propertiesAdd": "Eigenschaft hinzufügen",
-    "propertiesRemove": "Eigenschaft entfernen",
-    "propertiesManaged": "Von Joidy verwaltet — gesperrte Eigenschaften werden automatisch neu erzeugt",
-    "propertiesLocked": "Von Joidy verwaltet — schreibgeschützt",
-    "propertiesComplex": "Komplexer Wert — als rohes YAML bearbeiten",
-    "propertiesRaw": "Zeile wird wörtlich beibehalten (nicht geparst)",
-    "propertiesKeyPlaceholder": "Schlüssel",
-    "propertiesValuePlaceholder": "Wert",
-    "propertiesListHint": "a, b, c",
-    "propertiesEmpty": "Keine Eigenschaften"
+    "share": "Teilen"
   },
   "goalEditor": {
     "zenMode": "Zen-Modus (Esc zum Verlassen)",

@@ -1944,18 +1944,7 @@
     "dismissSuggestion": "Descartar sugestão",
     "previewEmpty": "Escreva algo para ver a pré-visualização...",
     "shareNote": "Compartilhar nota",
-    "share": "Compartilhar",
-    "properties": "Propriedades",
-    "propertiesAdd": "Adicionar propriedade",
-    "propertiesRemove": "Remover propriedade",
-    "propertiesManaged": "Gerenciado pelo Joidy — as propriedades bloqueadas são regeneradas automaticamente",
-    "propertiesLocked": "Gerenciado pelo Joidy — somente leitura",
-    "propertiesComplex": "Valor complexo — edite-o como YAML bruto",
-    "propertiesRaw": "Linha preservada literalmente (não analisável)",
-    "propertiesKeyPlaceholder": "chave",
-    "propertiesValuePlaceholder": "valor",
-    "propertiesListHint": "a, b, c",
-    "propertiesEmpty": "Sem propriedades"
+    "share": "Compartilhar"
   },
   "goalEditor": {
     "zenMode": "Modo Zen (Esc para sair)",

@@ -1944,18 +1944,7 @@
     "dismissSuggestion": "Отклонить предложение",
     "previewEmpty": "Напишите что-нибудь, чтобы увидеть предпросмотр…",
     "shareNote": "Поделиться заметкой",
-    "share": "Поделиться",
-    "properties": "Свойства",
-    "propertiesAdd": "Добавить свойство",
-    "propertiesRemove": "Удалить свойство",
-    "propertiesManaged": "Управляется Joidy — заблокированные свойства перегенерируются автоматически",
-    "propertiesLocked": "Управляется Joidy — только чтение",
-    "propertiesComplex": "Сложное значение — редактируйте как сырой YAML",
-    "propertiesRaw": "Строка сохранена дословно (не разбирается)",
-    "propertiesKeyPlaceholder": "ключ",
-    "propertiesValuePlaceholder": "значение",
-    "propertiesListHint": "а, б, в",
-    "propertiesEmpty": "Нет свойств"
+    "share": "Поделиться"
   },
   "goalEditor": {
     "zenMode": "Дзен-режим (Esc — выход)",

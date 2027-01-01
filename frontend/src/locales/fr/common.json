@@ -1944,18 +1944,7 @@
     "dismissSuggestion": "Ignorer la suggestion",
     "previewEmpty": "Écrivez quelque chose pour voir l’aperçu…",
     "shareNote": "Partager la note",
-    "share": "Partager",
-    "properties": "Propriétés",
-    "propertiesAdd": "Ajouter une propriété",
-    "propertiesRemove": "Supprimer la propriété",
-    "propertiesManaged": "Géré par Joidy — les propriétés verrouillées sont régénérées automatiquement",
-    "propertiesLocked": "Géré par Joidy — lecture seule",
-    "propertiesComplex": "Valeur complexe — modifiez-la en YAML brut",
-    "propertiesRaw": "Ligne conservée verbatim (non analysable)",
-    "propertiesKeyPlaceholder": "clé",
-    "propertiesValuePlaceholder": "valeur",
-    "propertiesListHint": "a, b, c",
-    "propertiesEmpty": "Aucune propriété"
+    "share": "Partager"
   },
   "goalEditor": {
     "zenMode": "Mode Zen (Échap pour quitter)",
