@@ -30,9 +30,14 @@ class StartupStepPayload(BaseModel):
     """Resume pointer — the step id the takeover should reopen at — plus an
     optional ``data`` bag for step-scoped payloads (e.g. the check-in step's
     ``{"energy": 1-5}``, #1809). Older clients that send only ``step`` keep
-    working unchanged."""
+    working unchanged.
 
-    step: str = Field(min_length=1, max_length=64, pattern=r"^[a-z0-9_-]+$")
+    ``step`` is either a bare step id or the route-scoped pointer form
+    ``"<route>:<step>"`` (e.g. ``light:checkin``) that the frontend's
+    ``formatResumePointer`` produces and ``parseResumePointer`` reads back
+    from ``GET /ritual/today`` (#2683)."""
+
+    step: str = Field(min_length=1, max_length=64, pattern=r"^[a-z0-9_:-]+$")
     data: dict[str, Any] | None = None
 
     @field_validator("data")
