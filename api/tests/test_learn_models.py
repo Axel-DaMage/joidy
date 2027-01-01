@@ -126,7 +126,8 @@ def test_progress_repository_lookups(db_session) -> None:
     db.add(ConceptProgress(user_id=2, concept_id=b.id, state="available"))
     db.flush()
 
-    assert repo.get_for(1, a.id).state == "mastered"
+    progress = repo.get_for(1, a.id)
+    assert progress is not None and progress.state == "mastered"
     assert repo.get_for(1, b.id) is None
     assert set(repo.get_many(1, [a.id, b.id])) == {a.id}
     assert len(repo.list_for_user(1, path_id=path.id)) == 1

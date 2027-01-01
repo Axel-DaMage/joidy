@@ -46,7 +46,7 @@ Las migraciones se gestionan con **Alembic** (`api/alembic/versions/`). Aplicar 
 
 ## 2. Esquema de Tablas
 
-El esquema activo consta de **46 tablas con modelo ORM** en `api/models/` más **1 tabla gestionada por SQLAlchemy Core** (`api_usage`, escrita por `ai-service`). La antigua tabla huérfana `email_messages` fue eliminada por la migración `p8q9r0s1t2u3` (ver [Sección 2.18](#218-esquema-huérfano--en-desuso)).
+El esquema activo consta de **49 tablas con modelo ORM** en `api/models/` más **2 tablas gestionadas por SQLAlchemy Core** (`api_usage`, escrita por `ai-service`, y `concept_prerequisites`, aristas del DAG de learning paths). La antigua tabla huérfana `email_messages` fue eliminada por la migración `p8q9r0s1t2u3` (ver [Sección 2.19](#219-esquema-huerfano--en-desuso)).
 
 ### 2.1 Notas y Etiquetas
 
@@ -1556,7 +1556,87 @@ CREATE INDEX ix_api_usage_operation ON api_usage(operation);
 
 ---
 
-### 2.18 Esquema Huérfano / En Desuso
+### 2.18 Rutas de Aprendizaje (Learning Paths)
+
+Dominio del epic #2713: maestría bottom-up sobre un **DAG de conceptos** (no un árbol — un concepto puede tener varios prerrequisitos). El catálogo (`is_system`, `user_id NULL`) es compartido y de solo lectura; cada usuario porta su propio `concept_progress` con la máquina de estados `locked → available → mastered` (one-shot, reseteable). `concept_prerequisites` es una tabla de aristas SQLAlchemy Core-style (PK compuesta, sin modelo ORM propio): `concept_id` *requiere* `prerequisite_id` dominado.
+
+#### learning_paths
+
+```sql
+CREATE TABLE learning_paths (
+    id INTEGER PRIMARY KEY,
+    slug VARCHAR(100) NOT NULL UNIQUE,
+    title VARCHAR(200) NOT NULL,
+    description TEXT,
+    domain VARCHAR(100),
+    icon VARCHAR(50),
+    sort_order INTEGER DEFAULT 0,
+    is_system BOOLEAN DEFAULT false,
+    user_id INTEGER,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX ix_learning_paths_domain ON learning_paths(domain);
+CREATE INDEX ix_learning_paths_user_id ON learning_paths(user_id);
+```
+
+#### concepts
+
+```sql
+CREATE TABLE concepts (
+    id INTEGER PRIMARY KEY,
+    path_id INTEGER NOT NULL REFERENCES learning_paths(id) ON DELETE CASCADE,
+    slug VARCHAR(150) NOT NULL,
+    title VARCHAR(300) NOT NULL,
+    summary TEXT,
+    study_items JSON,
+    sort_order INTEGER DEFAULT 0,
+    is_system BOOLEAN DEFAULT false,
+    user_id INTEGER,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (path_id, slug)
+);
+CREATE INDEX ix_concepts_path_id ON concepts(path_id);
+CREATE INDEX ix_concepts_user_id ON concepts(user_id);
+```
+
+`study_items` es el checklist ordenado que el estudiante marca; `summary` siembra la nota gestionada del vault.
+
+#### concept_prerequisites
+
+```sql
+CREATE TABLE concept_prerequisites (
+    concept_id INTEGER NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
+    prerequisite_id INTEGER NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
+    PRIMARY KEY (concept_id, prerequisite_id),
+    CHECK (concept_id != prerequisite_id)
+);
+CREATE INDEX ix_concept_prerequisites_prerequisite ON concept_prerequisites(prerequisite_id);
+```
+
+#### concept_progress
+
+```sql
+CREATE TABLE concept_progress (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    concept_id INTEGER NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
+    state VARCHAR(20) DEFAULT 'locked',
+    note_path VARCHAR(500),
+    done_items JSON,
+    mastered_at DATETIME,
+    reset_count INTEGER DEFAULT 0,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (user_id, concept_id)
+);
+CREATE INDEX ix_concept_progress_user_state ON concept_progress(user_id, state);
+```
+
+`state` está desnormalizado para lecturas rápidas del grafo; la propagación de unlocks vive en la capa API (#2716). `done_items` guarda los índices del checklist completados; `note_path` la ruta de la nota gestionada una vez creada.
+
+---
+
+### 2.19 Esquema Huérfano / En Desuso
 
 #### `email_messages` (eliminada — ver [#1990](https://github.com/Axel-DaMage/joidy/issues/1990))
 
@@ -1706,6 +1786,10 @@ erDiagram
     tags ||--o{ tag_cooccurrences : "tag_b"
 
     tags   ||--o| skills : "tracks"
+
+    learning_paths ||--o{ concepts : "contains"
+    concepts ||--o{ concept_prerequisites : "requires"
+    concepts ||--o{ concept_progress : "tracks"
     goals  }o--o| notes : "note_id"
     goals  }o--o| tags  : "tag_id"
     goals  }o--o| goals : "parent_id"
@@ -1958,6 +2042,46 @@ erDiagram
         datetime first_unlocked_at
         datetime updated_at
     }
+    learning_paths {
+        integer id PK
+        string slug
+        string title
+        string description
+        string domain
+        string icon
+        integer sort_order
+        boolean is_system
+        integer user_id
+        datetime created_at
+    }
+    concepts {
+        integer id PK
+        integer path_id FK
+        string slug
+        string title
+        text summary
+        json study_items
+        integer sort_order
+        boolean is_system
+        integer user_id
+        datetime created_at
+    }
+    concept_prerequisites {
+        integer concept_id PK,FK
+        integer prerequisite_id PK,FK
+    }
+    concept_progress {
+        integer id PK
+        integer user_id
+        integer concept_id FK
+        string state
+        string note_path
+        json done_items
+        datetime mastered_at
+        integer reset_count
+        datetime created_at
+        datetime updated_at
+    }
     personal_streaks {
         integer id PK
         string name
@@ -2200,6 +2324,7 @@ erDiagram
 | `google_event_deletion.py` | `GoogleEventDeletion` | `google_event_deletions` |
 | `google_token.py` | `GoogleToken` | `google_tokens` |
 | `integration_token.py` | `IntegrationToken` | `integration_tokens` |
+| `learn.py` | `LearningPath`, `Concept`, `ConceptProgress` (+ tabla Core `concept_prerequisites`) | `learning_paths`, `concepts`, `concept_progress` |
 | `mood_entry.py` | `MoodEntry` | `mood_entries` |
 | `note.py` | `Note`, `Tag`, `NoteTag`, `NoteLink`, `TagCooccurrence`, `EmbeddingFailure`, `NoteEmbedding`, `NoteShare` | `notes`, `tags`, `note_tags`, `note_links`, `tag_cooccurrences`, `embedding_failures`, `note_embeddings`, `note_shares` |
 | `personal_streaks.py` | `PersonalStreak`, `StreakCheckIn` | `personal_streaks`, `streak_checkins` |
