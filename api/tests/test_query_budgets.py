@@ -1084,7 +1084,7 @@ def _seed_learn_path(db: Session, *, slug: str, concepts: int, offset: int = 0, 
     path = LearningPath(slug=slug, title=f"Budget Path {slug}", is_system=True, sort_order=offset)
     db.add(path)
     db.flush()
-    chain = []
+    chain: list[Concept] = []
     for i in range(concepts):
         concept = Concept(
             path_id=path.id,
