@@ -121,11 +121,14 @@ class TimerService : Service() {
     }
 
     /** Logout/session-expiry → the WS bridge has nothing to talk to; without
-     *  a live timer the service has no reason to stay foreground. */
+     *  a live timer the service has no reason to stay foreground. Loading is
+     *  deliberately ignored: it's the transient pre-bootstrap state, and
+     *  wsClient resolves tokens from the stores directly anyway. */
     private fun watchSession() {
         sessionJob = scope.launch {
             container.sessionManager.state.collect { state ->
-                if (state !is SessionState.Active && store.load() == null) {
+                val loggedOut = state is SessionState.NeedsServer || state is SessionState.NeedsLogin
+                if (loggedOut && store.load() == null) {
                     container.wsClient.stop()
                     stopSelf()
                 }
