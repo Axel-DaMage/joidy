@@ -73,7 +73,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 <!-- BEGIN GENERATED ENDPOINTS (api/scripts/gen_api_reference.py) -->
 <!-- Do not edit by hand: run `make api-docs` to regenerate. -->
 
-348 operations in 46 groups (grouped by OpenAPI tag; integrations by provider).
+349 operations in 46 groups (grouped by OpenAPI tag; integrations by provider).
 
 ### core
 
@@ -250,6 +250,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 |--------|------|------|---------|-------|------|----------|
 | GET | `/folders/` | JWT | List Folders | — | — | — |
 | POST | `/folders/` | JWT | Create Folder | — | `FolderCreate` | — |
+| POST | `/folders/rename` | JWT | Move a vault folder on disk and keep managed-folder config in sync. | — | `FolderRename` | — |
 | DELETE | `/folders/{path}` | JWT | Delete Folder | — | — | — |
 
 ### gamification
