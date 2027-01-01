@@ -73,7 +73,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 <!-- BEGIN GENERATED ENDPOINTS (api/scripts/gen_api_reference.py) -->
 <!-- Do not edit by hand: run `make api-docs` to regenerate. -->
 
-349 operations in 46 groups (grouped by OpenAPI tag; integrations by provider).
+366 operations in 47 groups (grouped by OpenAPI tag; integrations by provider).
 
 ### core
 
@@ -443,6 +443,28 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | POST | `/integrations/strava/sync` | JWT | Pull recent activities and award XP idempotently. | — | — | `StravaSyncResult` |
 | GET | `/integrations/strava/webhook` | No | Strava subscription handshake: echo `hub.challenge` only when `hub.verify_token` matches the configured secret (constant-time). | — | — | — |
 | POST | `/integrations/strava/webhook` | No | Receive Strava activity events and award XP idempotently. | — | — | — |
+
+### learn
+
+| Method | Path | Auth | Summary | Query | Body | Response |
+|--------|------|------|---------|-------|------|----------|
+| GET | `/learn/paths` | JWT | Visible learning paths (system catalog + own) with progress aggregates. | — | — | — |
+| POST | `/learn/paths` | JWT | Create a user-authored path; `slug` auto-derives from the title. | — | `PathCreate` | (201) |
+| GET | `/learn/graph` | JWT | Cheap global overview: per-path aggregates + rolled-up totals. | — | — | — |
+| GET | `/learn/next` | JWT | The study frontier: `available` concepts across visible paths. | `limit` | — | — |
+| GET | `/learn/paths/{slug}` | JWT | Path detail with each concept's per-user effective state. | — | — | — |
+| GET | `/learn/paths/{slug}/graph` | JWT | Nodes/edges for the canvas; `edge.source` requires `edge.target`. | — | — | — |
+| PATCH | `/learn/paths/{path_id}` | JWT | Update mutable fields of a user-owned path (`slug` is immutable). | — | `PathUpdate` | — |
+| DELETE | `/learn/paths/{path_id}` | JWT | Delete a user-owned path — cascades concepts, edges and progress. | — | — | (204) |
+| POST | `/learn/paths/{path_id}/concepts` | JWT | Add a concept to a user-owned path (403 on the system catalog). | — | `ConceptCreate` | (201) |
+| PATCH | `/learn/concepts/{concept_id}` | JWT | Update mutable fields of a concept inside a user-owned path. | — | `ConceptUpdate` | — |
+| DELETE | `/learn/concepts/{concept_id}` | JWT | Delete a concept — cascades its edges and progress rows. | — | — | (204) |
+| POST | `/learn/concepts/{concept_id}/requires` | JWT | Add a prerequisite edge; rejects self-edges, cycles and cross-path links. | — | `RequiresCreate` | — |
+| POST | `/learn/concepts/{concept_id}/open` | JWT | Idempotent open: materializes the progress row and returns the checklist. | — | — | — |
+| PUT | `/learn/concepts/{concept_id}/items` | JWT | Persist checked `study_items` indices; rejected while `locked`. | — | `ItemsUpdate` | — |
+| POST | `/learn/concepts/{concept_id}/master` | JWT | Mark the concept mastered and propagate availability to dependents. | — | — | — |
+| POST | `/learn/concepts/{concept_id}/reset` | JWT | Un-master a concept; dependents that are merely `available` re-lock. | — | — | — |
+| DELETE | `/learn/concepts/{concept_id}/progress` | JWT | Drop the user's progress row; state re-derives on the next read. | — | — | (204) |
 
 ### metrics
 
