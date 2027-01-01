@@ -47,6 +47,9 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.joidy.app.AppContainer
 import com.joidy.app.data.ServerProfile
+import com.joidy.app.feature.timers.TimerOverlay
+import com.joidy.app.feature.timers.TimerScreen
+import com.joidy.app.feature.timers.TimerService
 import com.joidy.app.net.WsClient
 import kotlinx.coroutines.launch
 
@@ -82,9 +85,27 @@ fun AppShell(
     var menuOpen by remember { mutableStateOf(false) }
 
     // The /ws connection lives while the shell is shown — real-time events
-    // drive the surfaces added in later issues.
-    LaunchedEffect(profile.id) { container.wsClient.start() }
-    DisposableEffect(Unit) { onDispose { container.wsClient.stop() } }
+    // drive the surfaces added in later issues. While the timers service is
+    // foreground (#2738) it holds the connection for the notification bridge,
+    // so the shell only stops it when no service owns it.
+    LaunchedEffect(profile.id) {
+        container.wsClient.start()
+        container.timers.ensureService()
+    }
+    DisposableEffect(Unit) {
+        onDispose { if (!TimerService.isRunning) container.wsClient.stop() }
+    }
+
+    // Notification deep-links (#2738): a tapped notification lands here as a
+    // nav route ("timer", "today", "capture", …); consumed once.
+    LaunchedEffect(Unit) {
+        container.deepLinkRoute.collect { route ->
+            if (route != null) {
+                container.deepLinkRoute.value = null
+                runCatching { navController.navigate(route) { launchSingleTop = true } }
+            }
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -158,16 +179,24 @@ fun AppShell(
             }
         },
     ) { padding ->
-        NavHost(
-            navController = navController,
-            startDestination = TABS.first().route,
-            modifier = Modifier.padding(padding),
-        ) {
-            TABS.forEach { tab ->
-                composable(tab.route) {
-                    PlaceholderScreen(label = tab.label, featureIssue = tab.featureIssue)
+        Box(Modifier.padding(padding)) {
+            NavHost(
+                navController = navController,
+                startDestination = TABS.first().route,
+            ) {
+                TABS.forEach { tab ->
+                    composable(tab.route) {
+                        PlaceholderScreen(label = tab.label, featureIssue = tab.featureIssue)
+                    }
                 }
+                // Hidden timers destination (#2738): notification deep-links
+                // and the overlay chip, not a bottom-nav tab.
+                composable("timer") { TimerScreen(container.timers) }
             }
+            TimerOverlay(
+                controller = container.timers,
+                onOpenTimer = { navController.navigate("timer") { launchSingleTop = true } },
+            )
         }
     }
 }

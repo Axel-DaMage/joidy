@@ -4,9 +4,11 @@ import android.app.Application
 import android.content.Context
 import com.joidy.app.data.ProfileStore
 import com.joidy.app.data.TokenStore
+import com.joidy.app.feature.timers.TimerController
 import com.joidy.app.net.ApiFactory
 import com.joidy.app.net.SessionManager
 import com.joidy.app.net.WsClient
+import kotlinx.coroutines.flow.MutableStateFlow
 
 class JoidyApp : Application() {
 
@@ -27,4 +29,9 @@ class AppContainer(context: Context) {
     val sessionManager = SessionManager(profileStore, tokenStore)
     val apiFactory = ApiFactory(profileStore, tokenStore, sessionManager)
     val wsClient = WsClient(profileStore, tokenStore, sessionManager, apiFactory)
+    val timers = TimerController(appContext)
+
+    /** Notification deep-links (#2738): MainActivity writes the tapped
+     *  notification's target route; AppShell consumes + clears it. */
+    val deepLinkRoute = MutableStateFlow<String?>(null)
 }
