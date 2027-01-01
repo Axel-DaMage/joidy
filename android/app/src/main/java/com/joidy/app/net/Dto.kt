@@ -91,6 +91,33 @@ data class FocusEventResult(
     @SerialName("nag_sent") val nagSent: Boolean = false,
 )
 
+/** Shape of GET /focus/stats (api/services/focus_service.py::get_stats).
+ *  The endpoint stays JsonElement on JoidyApi for the Focus feature (#2735);
+ *  the dashboard decodes that element into this type. */
+@Serializable
+data class FocusStatsDto(
+    @SerialName("total_sessions") val totalSessions: Int = 0,
+    @SerialName("active_sessions") val activeSessions: Int = 0,
+    @SerialName("completed_sessions") val completedSessions: Int = 0,
+    @SerialName("abandoned_sessions") val abandonedSessions: Int = 0,
+    @SerialName("clean_sessions") val cleanSessions: Int = 0,
+    @SerialName("total_minutes") val totalMinutes: Double = 0.0,
+    @SerialName("total_distractions") val totalDistractions: Int = 0,
+    @SerialName("completion_rate") val completionRate: Double = 0.0,
+    @SerialName("current_streak") val currentStreak: Int = 0,
+    @SerialName("longest_streak") val longestStreak: Int = 0,
+    @SerialName("by_day") val byDay: List<FocusDayStats> = emptyList(),
+)
+
+/** One entry of FocusStatsDto.by_day: `{"day","sessions","minutes","distractions"}`. */
+@Serializable
+data class FocusDayStats(
+    val day: String = "",
+    val sessions: Int = 0,
+    val minutes: Double = 0.0,
+    val distractions: Int = 0,
+)
+
 // ── Goals (api/routers/goals.py::_serialize_goal) ─────────────────────────────
 
 @Serializable
@@ -123,6 +150,24 @@ data class GoalDayCheckIn(
     val source: String = "manual",
 )
 
+/** GET /goals/day-checks (api/routers/goals.py::list_day_checks, #2518): the
+ *  goal ids checked off for one local day — the "done today" state the
+ *  dashboard renders next to each goal. */
+@Serializable
+data class GoalDayChecks(
+    val date: String = "",
+    @SerialName("goal_ids") val goalIds: List<Int> = emptyList(),
+    val total: Int = 0,
+)
+
+/** GET /planning/assignments?date=… (api/routers/planning.py): the goals the
+ *  user planned into today — second tier of the web /today goal selection. */
+@Serializable
+data class PlanningAssignments(
+    val date: String = "",
+    @SerialName("goal_ids") val goalIds: List<Int> = emptyList(),
+)
+
 // ── Personal streaks (api/routers/personal_streaks.py::_streak_to_dict) ───────
 
 @Serializable
@@ -134,14 +179,59 @@ data class StreakDto(
     val color: String = "",
     val category: String = "general",
     val frequency: String = "daily",
+    @SerialName("start_date") val startDate: String? = null,
+    @SerialName("target_date") val targetDate: String? = null,
     @SerialName("current_streak") val currentStreak: Int = 0,
     @SerialName("longest_streak") val longestStreak: Int = 0,
     @SerialName("total_checkins") val totalCheckins: Int = 0,
+    @SerialName("freeze_count") val freezeCount: Int = 0,
+    @SerialName("freeze_used") val freezeUsed: Int = 0,
+    @SerialName("is_system") val isSystem: Boolean = false,
     @SerialName("days_remaining") val daysRemaining: Int? = null,
     @SerialName("completion_pct") val completionPct: Int? = null,
     @SerialName("today_checked") val todayChecked: Boolean = false,
     @SerialName("is_archived") val isArchived: Boolean = false,
     val history: List<JsonObject> = emptyList(),
+)
+
+// ── Gamification (api/routers/gamification.py::get_stats) ────────────────────
+
+@Serializable
+data class GamificationStats(
+    @SerialName("total_xp") val totalXp: Int = 0,
+    @SerialName("current_streak") val currentStreak: Int = 0,
+    @SerialName("longest_streak") val longestStreak: Int = 0,
+    @SerialName("plant_stage") val plantStage: Int = 0,
+    @SerialName("plant_stage_name") val plantStageName: String = "",
+    @SerialName("xp_to_next_stage") val xpToNextStage: Int? = null,
+    val level: Int = 1,
+    @SerialName("xp_to_next_level") val xpToNextLevel: Int? = null,
+    @SerialName("level_progress") val levelProgress: Double = 0.0,
+    @SerialName("streak_freezes") val streakFreezes: Int = 0,
+)
+
+// ── Ritual (api/routers/ritual.py::get_today) ─────────────────────────────────
+
+/** The ritual-day plan — first tier of the web /today goal selection
+ *  (frontend `selectTodayGoals`). The dashboard reads it read-only. */
+@Serializable
+data class RitualPlan(
+    @SerialName("plan_mode") val planMode: String? = null,
+    @SerialName("primary_goal_id") val primaryGoalId: Int? = null,
+    @SerialName("secondary_goal_ids") val secondaryGoalIds: List<Int> = emptyList(),
+    @SerialName("light_task_ids") val lightTaskIds: List<Int> = emptyList(),
+)
+
+@Serializable
+data class RitualSessionDto(
+    val day: String? = null,
+    @SerialName("startup_status") val startupStatus: String? = null,
+    val plan: RitualPlan? = null,
+)
+
+@Serializable
+data class RitualToday(
+    val session: RitualSessionDto? = null,
 )
 
 // ── Mood (api/routers/mood.py) ───────────────────────────────────────────────
