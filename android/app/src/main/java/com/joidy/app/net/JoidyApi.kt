@@ -65,6 +65,25 @@ interface JoidyApi {
         @Body body: GoalDayCheckIn = GoalDayCheckIn(),
     ): JsonElement
 
+    /** Per-day check-off state for goals (#2518). `check_date` defaults
+     *  server-side to the logical today when omitted. */
+    @GET("goals/day-checks")
+    suspend fun goalDayChecks(@Query("check_date") date: String? = null): GoalDayChecks
+
+    // ── Planning ──
+    @GET("planning/assignments")
+    suspend fun planningAssignments(@Query("date") date: String): PlanningAssignments
+
+    // ── Ritual ──
+    /** Today's ritual session + plan — the first tier of the /today goal
+     *  selection. `session.plan` is null while the Startup is pending. */
+    @GET("ritual/today")
+    suspend fun ritualToday(): RitualToday
+
+    // ── Gamification ──
+    @GET("gamification/stats")
+    suspend fun gamificationStats(): GamificationStats
+
     // ── Personal streaks ──
     @GET("personal-streaks/")
     suspend fun listStreaks(
