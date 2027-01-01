@@ -12,8 +12,7 @@
   import { addTimer } from '$lib/stores/timers';
   import { GOAL_COLOR_PRESETS } from '$lib/utils/goalColors';
   import Panel from './Panel.svelte';
-  import TimeSpinBox from './TimeSpinBox.svelte';
-  import { hmsToMs } from './primitives';
+  import { parseDuration } from './primitives';
 
   const {
     quiet,
@@ -36,20 +35,17 @@
     { minutes: 60, name: $t('timers.launcher.longSession') },
   ]);
 
-  const HMS_FIELDS = [
-    { key: 'h', max: 23, label: 'timers.timer.hours', unit: 'timers.timer.hoursShort' },
-    { key: 'm', max: 59, label: 'timers.timer.minutes', unit: 'timers.timer.minutesShort' },
-    { key: 's', max: 59, label: 'timers.timer.seconds', unit: 'timers.timer.secondsShort' },
-  ] as const;
-  const COLORS = ['#f59e0b', '#10b981', '#06b6d4', '#8b5cf6', '#ec4899', '#ef4444'];
-  // Swatch aria-labels must announce color names, not raw hex (#2296).
+  // The shared goal palette is already in spectral order (red → violet,
+  // slate last) — reusing it keeps every swatch's aria-label named (#2296).
+  const COLORS = GOAL_COLOR_PRESETS.map((p) => p.hex);
   const COLOR_NAME_BY_HEX = new Map(GOAL_COLOR_PRESETS.map((p) => [p.hex, p.nameKey]));
 
-  const hms = $state({ h: 0, m: 5, s: 0 });
+  let durationText = $state('');
   let label = $state('');
   let color = $state<string | null>(null);
 
-  const durationMs = $derived(hmsToMs(hms.h, hms.m, hms.s));
+  const durationMs = $derived(parseDuration(durationText) ?? 0);
+  const durationInvalid = $derived(durationText.trim() !== '' && durationMs < 1000);
 
   function start(name: string, ms: number, xp = false) {
     const id = addTimer(name, ms, {
@@ -61,7 +57,7 @@
   }
 </script>
 
-<Panel icon={Plus} title={$t('timers.launcher.title')} order={1}>
+<Panel icon={Plus} title={$t('timers.launcher.title')} order={1} fixed>
 
   <div class="launcher">
     <div class="presets" role="group" aria-label={$t('timers.timer.presets')}>
@@ -88,18 +84,14 @@
       }}
     >
       <span class="label">{$t('timers.launcher.custom')}</span>
-      <div class="hms">
-        {#each HMS_FIELDS as f (f.key)}
-          <TimeSpinBox
-            bind:value={hms[f.key]}
-            max={f.max}
-            ariaLabel={$t(f.label)}
-            stepUpLabel={$t('timers.timer.stepUp')}
-            stepDownLabel={$t('timers.timer.stepDown')}
-          />
-          <span class="caption">{$t(f.unit)}</span>
-        {/each}
-      </div>
+      <input
+        class={['input duration', { invalid: durationInvalid }]}
+        type="text"
+        placeholder={$t('timers.launcher.durationPlaceholder')}
+        aria-label={$t('timers.launcher.durationPlaceholder')}
+        aria-invalid={durationInvalid}
+        bind:value={durationText}
+      />
       <input
         class="input name"
         type="text"
@@ -142,6 +134,9 @@
     display: flex;
     flex-direction: column;
     gap: var(--s3);
+    /* Panel height is pinned (--hub-bottom-h), so spread the rows. */
+    min-height: 100%;
+    justify-content: space-between;
   }
   .color-row {
     display: flex;
@@ -193,24 +188,40 @@
     flex-wrap: wrap;
     gap: var(--s3);
   }
-  .hms {
-    display: flex;
-    align-items: center;
-    gap: var(--s1_5);
+  .duration {
+    flex: 0 1 160px;
+    width: auto;
+    min-height: 32px;
+    font-family: var(--font-mono);
+  }
+  .duration.invalid {
+    border-color: var(--error);
   }
   .name {
     flex: 1 1 160px;
     width: auto;
-    min-height: 40px;
+    min-height: 32px;
   }
+  /* Chip-sized (~32px) like the other timers controls; the 40px tap target
+     survives as a transparent overlay (#2288). */
   .start {
-    min-height: 40px;
+    position: relative;
+    min-height: 32px;
+    padding: 0 var(--s3);
   }
+  .start::before {
+    content: '';
+    position: absolute;
+    inset: -4px;
+  }
+  /* Swatches stretch to fill the row edge-to-edge. */
   .swatches {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
+    justify-content: space-between;
     gap: var(--s1);
-    min-height: 40px;
+    min-height: 32px;
   }
   .swatch {
     width: 28px;

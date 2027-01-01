@@ -10,6 +10,7 @@
     title,
     order = 0,
     fill = false,
+    fixed = false,
     bodyHeight = $bindable(0),
     actions,
     children,
@@ -20,6 +21,9 @@
     order?: number;
     /** Take the column's remaining height; the body scrolls. */
     fill?: boolean;
+    /** Pin height to --hub-bottom-h from the /timers grid; the body scrolls.
+     *  Keeps the bottom panels of both columns edge-aligned. */
+    fixed?: boolean;
     /** Measured height available to the content. */
     bodyHeight?: number;
     actions?: Snippet;
@@ -29,7 +33,7 @@
 </script>
 
 <section
-  class={['card panel', { fill }]}
+  class={['card panel', { fill, fixed }]}
   aria-label={title}
   in:rise={{ delay: staggerDelay(order) }}
 >
@@ -54,6 +58,10 @@
     flex: 1 1 0;
     min-height: 200px;
   }
+  .panel.fixed {
+    flex: 0 0 var(--hub-bottom-h, auto);
+    min-height: 0;
+  }
   .panel-head {
     display: flex;
     align-items: center;
@@ -76,8 +84,17 @@
     margin-left: auto;
   }
   .head-actions :global(.btn) {
+    position: relative;
+    min-height: 30px;
     padding: var(--s1_5) var(--s2);
     font-size: 12px;
+  }
+  /* 40px tap target (#2288): transparent overlay grows the hit area
+     without growing the 30px visual. */
+  .head-actions :global(.btn)::before {
+    content: '';
+    position: absolute;
+    inset: -5px -4px;
   }
   .panel-body {
     flex: 1;

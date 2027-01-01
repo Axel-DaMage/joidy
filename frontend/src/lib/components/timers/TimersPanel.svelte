@@ -124,10 +124,10 @@
   let stageHeight = $state(0);
   let viewportWidth = $state(0);
   const dialSize = $derived.by(() => {
-    if (viewportWidth <= 1100) return 250;
+    if (viewportWidth <= 1100) return 280;
     // Controls plus the strip of other timers, reserved even while empty so
     // starting a second timer does not resize the dial.
-    return Math.max(170, Math.min(300, stageHeight - 242));
+    return Math.max(170, Math.min(360, stageHeight - 232));
   });
 
   const progress = (c: Countdown): number =>
@@ -269,21 +269,18 @@
               </span>
             </div>
           </ProgressRing>
-          <div class="focus-text">
-            <strong>{$t('timers.now.idleTitle')}</strong>
-            <span class="muted">
-              {#if $nextAlarm}
+          {#if $nextAlarm}
+            <div class="focus-text">
+              <span class="muted">
                 {$t('timers.now.nextAlarm', {
                   values: {
                     time: clock($nextAlarm.at),
                     in: formatDurationShort($nextAlarm.at - $now),
                   },
                 })}
-              {:else}
-                {$t('timers.now.idleHint')}
-              {/if}
-            </span>
-          </div>
+              </span>
+            </div>
+          {/if}
         </div>
       {/if}
 
@@ -402,11 +399,21 @@
     justify-content: center;
     gap: var(--s2);
   }
+  /* Chip-sized controls (~32px) matching the .segctl-btn scale; the 40px
+     tap target survives as a transparent overlay (#2288). */
   .controls .btn {
-    min-height: 40px;
+    position: relative;
+    min-height: 32px;
+    padding: 0 var(--s3);
+  }
+  .controls .btn::before {
+    content: '';
+    position: absolute;
+    inset: -4px;
   }
   .controls .btn-icon {
-    width: 40px;
+    width: 32px;
+    height: 32px;
   }
   .others {
     display: grid;
@@ -445,6 +452,18 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
+  }
+  .other .btn-icon {
+    position: relative;
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
+  }
+  /* 40px tap target (#2288). */
+  .other .btn-icon::before {
+    content: '';
+    position: absolute;
+    inset: -4px;
   }
   .other-text .caption {
     overflow: hidden;

@@ -80,9 +80,11 @@ describe('TimersPanel stage', () => {
     setTimers();
   });
 
-  it('teaches what to do when nothing is running', () => {
-    const { getByText } = render(TimersPanel);
-    expect(getByText('Nada en marcha')).toBeTruthy();
+  it('shows the live clock when nothing is running', () => {
+    const { container } = render(TimersPanel);
+    expect(container.querySelector('.focus .dial-time')?.textContent).toBeTruthy();
+    // The idle caption was removed: no headline under the dial.
+    expect(container.querySelector('.focus strong')).toBeNull();
   });
 
   it('features the timer that ends first and swaps on click', async () => {

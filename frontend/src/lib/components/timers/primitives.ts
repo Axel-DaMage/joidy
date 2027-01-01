@@ -57,3 +57,18 @@ export function hmsToMs(h: number = 0, m: number = 0, s: number = 0): number {
   const n = (v: number) => (Number.isFinite(v) ? v : 0);
   return (n(h) * 3600 + n(m) * 60 + n(s)) * 1000;
 }
+
+/** Free-form duration text → milliseconds, or null when the input is not a
+ *  plain duration. Accepted shapes: "25" (minutes), "1:30" (minutes:seconds)
+ *  and "1:30:00" (hours:minutes:seconds). Fields are digit-only; overflow like
+ *  "0:90" is allowed and treated exactly like hmsToMs would. The caller owns
+ *  the ≥1s floor and the empty-input state. */
+export function parseDuration(text: string): number | null {
+  const parts = text.trim().split(':');
+  if (parts.length === 0 || parts.length > 3) return null;
+  if (parts.some((p) => !/^\d+$/.test(p))) return null;
+  const [a = 0, b = 0, c = 0] = parts.map(Number);
+  if (parts.length === 1) return a * 60_000;
+  if (parts.length === 2) return hmsToMs(0, a, b);
+  return hmsToMs(a, b, c);
+}

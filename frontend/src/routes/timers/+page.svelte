@@ -60,6 +60,10 @@
 
 <style>
   .time-hub {
+    /* Height shared by the bottom panel of each column (TimerLauncher and
+       StopwatchPanel use Panel's `fixed` mode): pinning both to the same
+       value keeps their top edges aligned no matter what runs inside. */
+    --hub-bottom-h: 272px;
     display: grid;
     grid-template-columns: minmax(0, 1fr) 380px;
     gap: var(--s3);
@@ -76,6 +80,7 @@
   }
   @media (max-width: 1100px) {
     .time-hub {
+      --hub-bottom-h: auto;
       grid-template-columns: minmax(0, 1fr);
       grid-auto-rows: max-content;
       overflow-y: auto;

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   clampSpinValue,
   hmsToMs,
+  parseDuration,
   RING_CIRCUMFERENCE,
   RING_RADIUS,
   ringDashOffset,
@@ -82,5 +83,26 @@ describe('hmsToMs', () => {
   it('treats missing and non-finite fields as 0', () => {
     expect(hmsToMs()).toBe(0);
     expect(hmsToMs(NaN, NaN, NaN)).toBe(0);
+  });
+});
+
+describe('parseDuration', () => {
+  it('parses a bare number as minutes', () => {
+    expect(parseDuration('25')).toBe(1_500_000);
+    expect(parseDuration(' 5 ')).toBe(300_000);
+  });
+
+  it('parses m:ss and h:mm:ss', () => {
+    expect(parseDuration('1:30')).toBe(90_000);
+    expect(parseDuration('1:30:00')).toBe(5_400_000);
+    expect(parseDuration('0:00:45')).toBe(45_000);
+  });
+
+  it('rejects non-numeric and over-segmented input', () => {
+    expect(parseDuration('')).toBeNull();
+    expect(parseDuration('abc')).toBeNull();
+    expect(parseDuration('1:2:3:4')).toBeNull();
+    expect(parseDuration('-5')).toBeNull();
+    expect(parseDuration('1.5')).toBeNull();
   });
 });
