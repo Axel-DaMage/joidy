@@ -5,6 +5,7 @@
     "notes": "Note",
     "graph": "Grafo",
     "skills": "Abilità",
+    "paths": "Percorsi",
     "ai": "IA",
     "goals": "Obiettivi",
     "streaks": "Serie",
@@ -2484,6 +2485,48 @@
     "loadingTree": "Caricamento albero...",
     "emptyTree": "Aggiungi 3+ note con un tag per sbloccare un'abilità.",
     "empty": "Nessuna abilità ancora."
+  },
+  "learn": {
+    "pageTitle": "Percorsi di apprendimento",
+    "construction": "In costruzione",
+    "constructionHint": "Attiva la Modalità Sviluppatore nelle Impostazioni per accedere ai Percorsi di apprendimento.",
+    "loading": "Caricamento dei percorsi…",
+    "loadError": "Impossibile caricare i percorsi di apprendimento.",
+    "loadingGraph": "Caricamento del grafo…",
+    "empty": "Ancora nessun percorso di apprendimento.",
+    "emptyHint": "I curricula precaricati appariranno qui quando il catalogo sarà caricato.",
+    "pathNotFound": "Percorso di apprendimento non trovato.",
+    "backToPaths": "Tutti i percorsi",
+    "totals": "{concepts} concetti · {mastered} padroneggiati · {available} disponibili",
+    "nextUp": "Prossimi",
+    "continue": "Continua",
+    "masteredProgress": "{mastered}/{total} padroneggiati",
+    "availableNow": "{count} disponibili",
+    "searchConcepts": "Cerca concetti…",
+    "clearSearch": "Cancella ricerca",
+    "allStates": "Tutti",
+    "noResults": "Nessun concetto corrisponde.",
+    "legendHint": "Scorri per lo zoom · trascina per spostare · clicca un nodo per i dettagli",
+    "states": {
+      "locked": "Bloccato",
+      "available": "Disponibile",
+      "mastered": "Padroneggiato"
+    },
+    "graph": {
+      "summary": "Grafo di apprendimento: {total} concetti — {mastered} padroneggiati, {available} disponibili, {locked} bloccati.",
+      "empty": "Questo percorso non ha ancora concetti.",
+      "expandHint": "+{count} nascosti — clicca il badge per espandere"
+    },
+    "detail": {
+      "checklist": "Checklist di studio",
+      "progress": "{done}/{total}",
+      "prereqCount": "{count} prerequisiti",
+      "note": "Nota del vault: {path}",
+      "markMastered": "Segna come padroneggiato",
+      "reset": "Reimposta progresso",
+      "lockedHint": "Padroneggia prima i prerequisiti per sbloccare questo concetto.",
+      "mutationError": "Impossibile salvare la modifica."
+    }
   },
   "layout": {
     "testNotification": "Clicca per una notifica di prova",

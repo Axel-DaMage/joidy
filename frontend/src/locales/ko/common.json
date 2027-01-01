@@ -5,6 +5,7 @@
     "notes": "노트",
     "graph": "그래프",
     "skills": "스킬",
+    "paths": "학습 경로",
     "ai": "AI",
     "goals": "목표",
     "streaks": "스트릭",
@@ -2484,6 +2485,48 @@
     "loadingTree": "트리 불러오는 중...",
     "emptyTree": "태그가 있는 노트 3개 이상을 추가하면 스킬이 언락돼요.",
     "empty": "아직 스킬이 없어요."
+  },
+  "learn": {
+    "pageTitle": "학습 경로",
+    "construction": "공사 중",
+    "constructionHint": "설정에서 개발자 모드를 켜면 학습 경로에 접근할 수 있습니다.",
+    "loading": "학습 경로 불러오는 중…",
+    "loadError": "학습 경로를 불러오지 못했습니다.",
+    "loadingGraph": "그래프 불러오는 중…",
+    "empty": "아직 학습 경로가 없습니다.",
+    "emptyHint": "카탈로그가 로드되면 기본 커리큘럼이 여기에 표시됩니다.",
+    "pathNotFound": "학습 경로를 찾을 수 없습니다.",
+    "backToPaths": "모든 경로",
+    "totals": "개념 {concepts}개 · 마스터 {mastered}개 · 사용 가능 {available}개",
+    "nextUp": "다음 학습",
+    "continue": "계속",
+    "masteredProgress": "{mastered}/{total} 마스터",
+    "availableNow": "{count}개 사용 가능",
+    "searchConcepts": "개념 검색…",
+    "clearSearch": "검색 지우기",
+    "allStates": "전체",
+    "noResults": "일치하는 개념이 없습니다.",
+    "legendHint": "스크롤로 확대 · 드래그로 이동 · 노드 클릭으로 상세 보기",
+    "states": {
+      "locked": "잠김",
+      "available": "사용 가능",
+      "mastered": "마스터"
+    },
+    "graph": {
+      "summary": "학습 그래프: 개념 {total}개 — 마스터 {mastered}개, 사용 가능 {available}개, 잠김 {locked}개.",
+      "empty": "이 경로에는 아직 개념이 없습니다.",
+      "expandHint": "+{count}개 숨김 — 배지를 클릭해 펼치기"
+    },
+    "detail": {
+      "checklist": "학습 체크리스트",
+      "progress": "{done}/{total}",
+      "prereqCount": "선행 개념 {count}개",
+      "note": "Vault 노트: {path}",
+      "markMastered": "마스터로 표시",
+      "reset": "진행 초기화",
+      "lockedHint": "이 개념을 잠금 해제하려면 먼저 선행 개념을 마스터하세요.",
+      "mutationError": "변경 사항을 저장하지 못했습니다."
+    }
   },
   "layout": {
     "testNotification": "클릭해서 테스트 알림",

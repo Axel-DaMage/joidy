@@ -21,6 +21,8 @@ const NAV_ITEM_DEFS = [
   { path: '/notes', labelKey: 'nav.notes', icon: 'BookOpen', status: 'ready' },
   { path: '/graph', labelKey: 'nav.graph', icon: 'Network', status: 'dev' },
   { path: '/skills', labelKey: 'nav.skills', icon: 'Zap', status: 'dev' },
+  // #2718 — Learning Paths (bottom-up mastery DAG, epic #2713).
+  { path: '/paths', labelKey: 'nav.paths', icon: 'Route', status: 'dev' },
   { path: '/ai', labelKey: 'nav.ai', icon: 'Brain', status: 'dev' },
   { path: '/streaks', labelKey: 'nav.streaks', icon: 'Flame', status: 'ready' },
   { path: '/goals', labelKey: 'nav.goals', icon: 'Target', status: 'ready' },

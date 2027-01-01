@@ -5,6 +5,7 @@
     "notes": "Notatki",
     "graph": "Graf",
     "skills": "Umiejętności",
+    "paths": "Ścieżki",
     "ai": "AI",
     "goals": "Cele",
     "streaks": "Serie",
@@ -2484,6 +2485,48 @@
     "loadingTree": "Ładowanie drzewa...",
     "emptyTree": "Dodaj 3+ notatki z jednym tagiem, aby odblokować umiejętność.",
     "empty": "Nie masz jeszcze umiejętności."
+  },
+  "learn": {
+    "pageTitle": "Ścieżki nauki",
+    "construction": "W budowie",
+    "constructionHint": "Włącz tryb deweloperski w Ustawieniach, aby uzyskać dostęp do Ścieżek nauki.",
+    "loading": "Ładowanie ścieżek…",
+    "loadError": "Nie udało się załadować ścieżek nauki.",
+    "loadingGraph": "Ładowanie grafu…",
+    "empty": "Brak ścieżek nauki.",
+    "emptyHint": "Wbudowane programy pojawią się tutaj po załadowaniu katalogu.",
+    "pathNotFound": "Nie znaleziono ścieżki nauki.",
+    "backToPaths": "Wszystkie ścieżki",
+    "totals": "{concepts} pojęć · {mastered} opanowanych · {available} dostępnych",
+    "nextUp": "Następne",
+    "continue": "Kontynuuj",
+    "masteredProgress": "{mastered}/{total} opanowanych",
+    "availableNow": "{count} dostępnych",
+    "searchConcepts": "Szukaj pojęć…",
+    "clearSearch": "Wyczyść wyszukiwanie",
+    "allStates": "Wszystkie",
+    "noResults": "Brak pasujących pojęć.",
+    "legendHint": "Przewiń, aby powiększyć · przeciągnij, aby przesunąć · kliknij węzeł, aby zobaczyć szczegóły",
+    "states": {
+      "locked": "Zablokowane",
+      "available": "Dostępne",
+      "mastered": "Opanowane"
+    },
+    "graph": {
+      "summary": "Graf nauki: {total} pojęć — {mastered} opanowanych, {available} dostępnych, {locked} zablokowanych.",
+      "empty": "Ta ścieżka nie ma jeszcze pojęć.",
+      "expandHint": "+{count} ukrytych — kliknij odznakę, aby rozwinąć"
+    },
+    "detail": {
+      "checklist": "Lista zadań do nauki",
+      "progress": "{done}/{total}",
+      "prereqCount": "{count} wymaganych",
+      "note": "Notatka vault: {path}",
+      "markMastered": "Oznacz jako opanowane",
+      "reset": "Zresetuj postęp",
+      "lockedHint": "Najpierw opanuj wymagania, aby odblokować to pojęcie.",
+      "mutationError": "Nie udało się zapisać zmiany."
+    }
   },
   "layout": {
     "testNotification": "Kliknij, aby wysłać testowe powiadomienie",
