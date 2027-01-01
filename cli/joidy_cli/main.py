@@ -33,6 +33,7 @@ from .commands.goals import goals_app
 from .commands.import_cmd import import_app
 from .commands.inbox import inbox_app
 from .commands.integrations import integrations_app
+from .commands.learn import learn_app
 from .commands.metrics import metrics as metrics_cmd
 from .commands.mood import mood_app
 from .commands.notes import notes_app
@@ -72,6 +73,7 @@ app.add_typer(goals_app, name="goals")
 app.add_typer(streaks_app, name="streaks")
 app.add_typer(tags_app, name="tags")
 app.add_typer(skills_app, name="skills")
+app.add_typer(learn_app, name="learn")
 app.add_typer(ai_app, name="ai")
 app.add_typer(agent_app, name="agent")
 app.add_typer(config_app, name="config")
