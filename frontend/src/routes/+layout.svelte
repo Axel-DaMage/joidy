@@ -83,6 +83,7 @@
     initRitualPolling,
     refreshRitual,
     requestStartup,
+    ritualCloseAvailable,
     ritualDoStartupAvailable,
     ritualTakeoverOpen,
   } from '$lib/stores/ritual';
@@ -497,22 +498,28 @@
 
       <!-- #1809/#1819 — persistent "Do Startup" entry: after a skip, or
            while the session is pending/in_progress with the startup lock
-           disabled — until completed or day rollover. -->
-      {#if $ritualDoStartupAvailable}
-        <button
-          type="button"
-          class="btn btn-primary ritual-resume"
-          onclick={() => requestStartup()}
-        >
-          <Sunrise size={13} />
-          {$t('ritual.doStartup')}
-        </button>
-      {/if}
+           disabled — until completed or day rollover. The ritual day
+           actions stay hidden until the header is hovered/focused
+           (see .header-ritual-actions in app.css). -->
+      {#if $ritualDoStartupAvailable || $ritualCloseAvailable}
+        <div class="header-ritual-actions">
+          {#if $ritualDoStartupAvailable}
+            <button
+              type="button"
+              class="btn btn-primary ritual-resume"
+              onclick={() => requestStartup()}
+            >
+              <Sunrise size={13} />
+              {$t('ritual.doStartup')}
+            </button>
+          {/if}
 
-      <!-- #1813 — manual close stays reachable from every route once the
-           Startup is completed/skipped; the component also owns confirm and
-           end-of-day summary modals. -->
-      <CloseDayControls />
+          <!-- #1813 — manual close stays reachable from every route once the
+               Startup is completed/skipped; the component also owns confirm and
+               end-of-day summary modals. -->
+          <CloseDayControls />
+        </div>
+      {/if}
 
       {#if $appHeaderTabs}
         <div

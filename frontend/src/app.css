@@ -381,6 +381,33 @@ body.zen-mode-active .app-shell {
   position: relative;
 }
 
+/* Ritual day actions ("Do Startup" / "Close day"): occasional actions, not
+   primary chrome — hidden until the header is hovered or a header control
+   takes focus. `visibility` (not just opacity) keeps them out of the tab
+   order and pointer path while hidden; :focus-within still reveals them
+   for keyboard users tabbing through the header. Scoped to real hover so
+   touch layouts keep the buttons always visible (same convention as the
+   nav-item hover labels below). */
+@media (hover: hover) and (pointer: fine) {
+  .header-ritual-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s2);
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity var(--t-fast) ease,
+      visibility 0s linear var(--t-fast);
+  }
+
+  .app-header:hover .header-ritual-actions,
+  .app-header:focus-within .header-ritual-actions {
+    opacity: 1;
+    visibility: visible;
+    transition: opacity var(--t-fast) ease;
+  }
+}
+
 
 .app-sidebar {
   grid-area: sidebar;
