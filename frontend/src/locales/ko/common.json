@@ -2526,6 +2526,29 @@
       "reset": "진행 초기화",
       "lockedHint": "이 개념을 잠금 해제하려면 먼저 선행 개념을 마스터하세요.",
       "mutationError": "변경 사항을 저장하지 못했습니다."
+    },
+    "study": {
+      "panelTitle": "학습 세션",
+      "timer": "학습 타이머",
+      "startFocus": "집중 세션 시작",
+      "pause": "타이머 일시 정지",
+      "resume": "타이머 재개",
+      "focusLockedHint": "이 개념을 잠금 해제하면 연결된 세션을 시작할 수 있습니다.",
+      "focusLinked": "이 개념에 연결된 집중 세션",
+      "focusUnlinked": "집중 세션 활성 — 이 개념에 연결되지 않음",
+      "focusOther": "집중 세션 활성 — 다른 개념에 연결됨",
+      "noItems": "아직 학습 항목이 없습니다.",
+      "note": "볼트 노트",
+      "noteLoading": "노트 불러오는 중…",
+      "noteError": "볼트 노트를 불러오지 못했습니다.",
+      "noteMissing": "관리 노트를 사용할 수 없습니다 — 볼트가 마운트되지 않았을 수 있습니다.",
+      "evidence": "XP는 증거에 따라 증가합니다: 체크리스트 항목, 연결된 집중 세션, 관리 노트 편집.",
+      "xpAwarded": "+{xp} XP",
+      "masteredAt": "{date} 마스터함",
+      "resetCount": "초기화 {count}회",
+      "deleteProgress": "진행 상황 삭제",
+      "deleteTitle": "개념 진행 상황을 삭제할까요?",
+      "deleteMessage": "이 개념의 체크리스트 상태와 마스터리가 삭제됩니다. 카탈로그 개념은 유지됩니다."
     }
   },
   "layout": {

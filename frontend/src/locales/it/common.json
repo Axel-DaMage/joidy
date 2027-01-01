@@ -2526,6 +2526,29 @@
       "reset": "Reimposta progresso",
       "lockedHint": "Padroneggia prima i prerequisiti per sbloccare questo concetto.",
       "mutationError": "Impossibile salvare la modifica."
+    },
+    "study": {
+      "panelTitle": "Sessione di studio",
+      "timer": "Timer di studio",
+      "startFocus": "Avvia sessione di concentrazione",
+      "pause": "Metti in pausa il timer",
+      "resume": "Riprendi il timer",
+      "focusLockedHint": "Sblocca questo concetto per avviare una sessione collegata.",
+      "focusLinked": "Sessione di concentrazione collegata a questo concetto",
+      "focusUnlinked": "Sessione di concentrazione attiva — non collegata a questo concetto",
+      "focusOther": "Sessione di concentrazione attiva — collegata a un altro concetto",
+      "noItems": "Nessun elemento di studio per ora.",
+      "note": "Nota del vault",
+      "noteLoading": "Caricamento nota…",
+      "noteError": "Impossibile caricare la nota del vault.",
+      "noteMissing": "La nota gestita non è disponibile — il vault potrebbe non essere montato.",
+      "evidence": "I XP crescono con le prove: elementi della checklist, sessioni di concentrazione collegate e modifiche alla nota gestita.",
+      "xpAwarded": "+{xp} XP",
+      "masteredAt": "Padroneggiato il {date}",
+      "resetCount": "{count} ripristini",
+      "deleteProgress": "Elimina progresso",
+      "deleteTitle": "Eliminare il progresso del concetto?",
+      "deleteMessage": "Lo stato della checklist e la maestria di questo concetto verranno rimossi. Il concetto del catalogo viene mantenuto."
     }
   },
   "layout": {

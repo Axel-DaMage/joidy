@@ -2526,6 +2526,29 @@
       "reset": "重置进度",
       "lockedHint": "先掌握前置要求以解锁此概念。",
       "mutationError": "无法保存更改。"
+    },
+    "study": {
+      "panelTitle": "学习会话",
+      "timer": "学习计时器",
+      "startFocus": "开始专注会话",
+      "pause": "暂停计时器",
+      "resume": "继续计时器",
+      "focusLockedHint": "解锁此概念以开始关联会话。",
+      "focusLinked": "专注会话已关联此概念",
+      "focusUnlinked": "专注会话进行中 — 未关联此概念",
+      "focusOther": "专注会话进行中 — 已关联其他概念",
+      "noItems": "暂无学习项目。",
+      "note": "Vault 笔记",
+      "noteLoading": "正在加载笔记…",
+      "noteError": "无法加载 Vault 笔记。",
+      "noteMissing": "托管笔记不可用 — Vault 可能未挂载。",
+      "evidence": "XP 随证据增长：清单项目、关联的专注会话和托管笔记的编辑。",
+      "xpAwarded": "+{xp} XP",
+      "masteredAt": "已于 {date} 掌握",
+      "resetCount": "已重置 {count} 次",
+      "deleteProgress": "删除进度",
+      "deleteTitle": "删除此概念的进度？",
+      "deleteMessage": "此概念的清单状态和掌握程度将被移除。目录概念保持不变。"
     }
   },
   "layout": {

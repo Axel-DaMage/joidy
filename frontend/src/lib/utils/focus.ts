@@ -302,7 +302,10 @@ export function parseRulesImport(input: string | unknown): FocusRuleSet | null {
  * Routes reachable during an active session without triggering the abandon
  * flow. The path where the session started is always implicitly allowed.
  */
-export const DEFAULT_FOCUS_ALLOWED_ROUTES = ['/', '/notes', '/timers', '/focus'];
+// '/paths' covers the Learning Paths index — the study page itself is always
+// allowed implicitly (sessionStartPath), the index is the only other
+// study-adjacent route (#2719).
+export const DEFAULT_FOCUS_ALLOWED_ROUTES = ['/', '/notes', '/timers', '/focus', '/paths'];
 
 export function isFocusRouteAllowed(
   pathname: string,

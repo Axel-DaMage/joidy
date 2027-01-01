@@ -38,6 +38,10 @@ def start(
     ctx: typer.Context,
     minutes: Annotated[int, typer.Option("--minutes", "-m", min=1, max=1440, help="Planned duration in minutes.")] = 25,
     note_id: Annotated[int | None, typer.Option("--note-id", help="Optional linked note ID.")] = None,
+    concept_id: Annotated[
+        int | None,
+        typer.Option("--concept-id", help="Optional Learning Paths concept ID the session earns study evidence for."),
+    ] = None,
     client_session_id: Annotated[
         str | None, typer.Option("--client-id", help="Idempotency key (auto-generated if omitted).")
     ] = None,
@@ -59,6 +63,8 @@ def start(
     }
     if note_id is not None:
         body["note_id"] = note_id
+    if concept_id is not None:
+        body["concept_id"] = concept_id
     flags.emit(client_mod.call(flags.client(), "POST", "/focus/sessions", body=body))
 
 

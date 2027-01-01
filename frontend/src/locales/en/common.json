@@ -2526,6 +2526,29 @@
       "reset": "Reset progress",
       "lockedHint": "Master the prerequisites first to unlock this concept.",
       "mutationError": "The change could not be saved."
+    },
+    "study": {
+      "panelTitle": "Study session",
+      "timer": "Study timer",
+      "startFocus": "Start focus session",
+      "pause": "Pause timer",
+      "resume": "Resume timer",
+      "focusLockedHint": "Unlock this concept to start a linked session.",
+      "focusLinked": "Focus session linked to this concept",
+      "focusUnlinked": "Focus session active — not linked to this concept",
+      "focusOther": "Focus session active — linked to another concept",
+      "noItems": "No study items yet.",
+      "note": "Vault note",
+      "noteLoading": "Loading note…",
+      "noteError": "Couldn't load the vault note.",
+      "noteMissing": "The managed note isn't available — the vault may not be mounted.",
+      "evidence": "XP scales with evidence: checklist items, linked focus sessions and edits to the managed note.",
+      "xpAwarded": "+{xp} XP",
+      "masteredAt": "Mastered {date}",
+      "resetCount": "{count} resets",
+      "deleteProgress": "Delete progress",
+      "deleteTitle": "Delete concept progress?",
+      "deleteMessage": "Checklist state and mastery for this concept will be removed. The catalog concept is kept."
     }
   },
   "layout": {

@@ -2526,6 +2526,29 @@
       "reset": "Fortschritt zurücksetzen",
       "lockedHint": "Meistere zuerst die Voraussetzungen, um dieses Konzept freizuschalten.",
       "mutationError": "Die Änderung konnte nicht gespeichert werden."
+    },
+    "study": {
+      "panelTitle": "Lernsitzung",
+      "timer": "Lern-Timer",
+      "startFocus": "Fokus-Sitzung starten",
+      "pause": "Timer pausieren",
+      "resume": "Timer fortsetzen",
+      "focusLockedHint": "Schalte dieses Konzept frei, um eine verknüpfte Sitzung zu starten.",
+      "focusLinked": "Fokus-Sitzung mit diesem Konzept verknüpft",
+      "focusUnlinked": "Fokus-Sitzung aktiv — nicht mit diesem Konzept verknüpft",
+      "focusOther": "Fokus-Sitzung aktiv — mit einem anderen Konzept verknüpft",
+      "noItems": "Noch keine Lernschritte.",
+      "note": "Vault-Notiz",
+      "noteLoading": "Notiz wird geladen…",
+      "noteError": "Vault-Notiz konnte nicht geladen werden.",
+      "noteMissing": "Die verwaltete Notiz ist nicht verfügbar — der Vault ist möglicherweise nicht eingebunden.",
+      "evidence": "XP skaliert mit Nachweisen: Checklistenpunkte, verknüpfte Fokus-Sitzungen und Bearbeitungen der verwalteten Notiz.",
+      "xpAwarded": "+{xp} XP",
+      "masteredAt": "Gemeistert am {date}",
+      "resetCount": "{count} Zurücksetzungen",
+      "deleteProgress": "Fortschritt löschen",
+      "deleteTitle": "Konzeptfortschritt löschen?",
+      "deleteMessage": "Checklisten-Status und Meisterschaft für dieses Konzept werden entfernt. Das Katalogkonzept bleibt erhalten."
     }
   },
   "layout": {

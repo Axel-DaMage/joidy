@@ -2526,6 +2526,29 @@
       "reset": "進捗をリセット",
       "lockedHint": "この概念を解除するには、まず前提を習得してください。",
       "mutationError": "変更を保存できませんでした。"
+    },
+    "study": {
+      "panelTitle": "学習セッション",
+      "timer": "学習タイマー",
+      "startFocus": "フォーカスセッションを開始",
+      "pause": "タイマーを一時停止",
+      "resume": "タイマーを再開",
+      "focusLockedHint": "この概念を解除すると、リンクしたセッションを開始できます。",
+      "focusLinked": "この概念にリンクしたフォーカスセッション",
+      "focusUnlinked": "フォーカスセッション実行中 — この概念にはリンクしていません",
+      "focusOther": "フォーカスセッション実行中 — 別の概念にリンクしています",
+      "noItems": "学習項目はまだありません。",
+      "note": "Vault ノート",
+      "noteLoading": "ノートを読み込み中…",
+      "noteError": "Vault ノートを読み込めませんでした。",
+      "noteMissing": "管理ノートを利用できません — Vault がマウントされていない可能性があります。",
+      "evidence": "XPはエビデンスに応じて増加します：チェックリスト項目、リンクしたフォーカスセッション、管理ノートの編集。",
+      "xpAwarded": "+{xp} XP",
+      "masteredAt": "{date}に習得",
+      "resetCount": "リセット{count}回",
+      "deleteProgress": "進捗を削除",
+      "deleteTitle": "概念の進捗を削除しますか？",
+      "deleteMessage": "この概念のチェックリスト状態と習得が削除されます。カタログの概念は保持されます。"
     }
   },
   "layout": {
