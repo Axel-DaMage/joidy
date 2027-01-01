@@ -25,6 +25,16 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- ── Focus Mode (#2735) ────────────────────────────────────────────
+         PACKAGE_USAGE_STATS: foreground-app distraction detection (granted
+           via Settings → Usage access deep-link; never install-time).
+         FOREGROUND_SERVICE + _SPECIAL_USE: the session HUD / UsageStats
+           polling service. No WAKE_LOCK — distraction detection only needs
+           the CPU while the user is interacting with the device. -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+
     <application
         android:name=".JoidyApp"
         android:allowBackup="false"
@@ -77,5 +87,18 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+
+        <!-- ── Focus Mode (#2735) ───────────────────────────────────────
+             Session HUD + DND + UsageStats distraction monitor. specialUse
+             is the correct Android 14+ type: this is neither data sync nor
+             media — it is user-facing session enforcement. -->
+        <service
+            android:name=".feature.focus.FocusService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Focus Mode enforcement: polls the foreground app via UsageStats for distraction detection and manages Do Not Disturb for the session duration." />
+        </service>
     </application>
 </manifest>
