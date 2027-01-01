@@ -148,24 +148,6 @@
     </select>
   </div>
 
-  <!-- Live preview: static sample note styled by the prefs above — the
-       typography changes are visible without opening a real note. -->
-  <div class="row-hint">{$t('settings.editor.previewLabel')}</div>
-  <div
-    class={[
-      'editor-preview',
-      { typewriter: $editorPrefs.typewriterMode, nowrap: !$editorPrefs.wordWrap },
-    ]}
-    style="font-family: {FONT_STACKS[$editorPrefs.fontFamily]}; font-size: {$editorPrefs.fontSize}px; tab-size: {$editorPrefs.tabSize};"
-    aria-hidden="true"
-  >
-    <div class="preview-inner">
-      <div class="preview-heading">Sample note</div>
-      <p class="preview-text">The quick brown fox jumps over the lazy dog.</p>
-      <div class="preview-task"><span class="preview-checkbox"></span>Task item</div>
-    </div>
-  </div>
-
   <!-- Reading aids -->
   <div class="row">
     <div class="row-label">
@@ -265,6 +247,35 @@
     </select>
   </div>
   <div class="row-hint">{$t('settings.editor.autosaveDelayHint')}</div>
+
+  <!-- Live preview: static sample note styled by every visual pref — the
+       typography, tab indent, line-number gutter and layout changes are
+       visible without opening a real note. -->
+  <div class="row-hint">{$t('settings.editor.previewLabel')}</div>
+  <div
+    class={[
+      'editor-preview',
+      { typewriter: $editorPrefs.typewriterMode, nowrap: !$editorPrefs.wordWrap },
+    ]}
+    style="font-family: {FONT_STACKS[$editorPrefs.fontFamily]}; font-size: {$editorPrefs.fontSize}px; tab-size: {$editorPrefs.tabSize};"
+    aria-hidden="true"
+  >
+    <div
+      class={['preview-inner', { 'with-gutter': $editorPrefs.lineNumbers }]}
+      spellcheck={$editorPrefs.spellcheck}
+    >
+      {#if $editorPrefs.lineNumbers}<span class="preview-ln">1</span>{/if}
+      <div class="preview-heading">Sample note</div>
+      {#if $editorPrefs.lineNumbers}<span class="preview-ln">2</span>{/if}
+      <p class="preview-text">The quick brown fox jumps over the lazy dog.</p>
+      {#if $editorPrefs.lineNumbers}<span class="preview-ln">3</span>{/if}
+      <pre class="preview-code">for fox in forest:</pre>
+      {#if $editorPrefs.lineNumbers}<span class="preview-ln">4</span>{/if}
+      <pre class="preview-code">&#9;jump() — indented by one tab</pre>
+      {#if $editorPrefs.lineNumbers}<span class="preview-ln">5</span>{/if}
+      <div class="preview-task"><span class="preview-checkbox"></span>Task item</div>
+    </div>
+  </div>
 </div>
 
 <style>
@@ -359,6 +370,27 @@
   .editor-preview.typewriter .preview-inner {
     max-width: 75ch;
     margin-inline: auto;
+  }
+  /* Line-number gutter: one slim muted number per sample line, aligned to
+     each line's baseline via a 2-col grid when the pref is on. */
+  .preview-inner.with-gutter {
+    display: grid;
+    grid-template-columns: min-content 1fr;
+    column-gap: 10px;
+    align-items: baseline;
+  }
+  .preview-ln {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--text-muted);
+    text-align: right;
+    user-select: none;
+  }
+  /* Code sample lines keep the chosen editor font/size so `tab-size` is
+     the only visible difference when the pref changes. */
+  .preview-code {
+    margin: 0;
+    font: inherit;
   }
   .preview-heading {
     font-size: 1.25em;
