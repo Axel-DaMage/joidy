@@ -134,9 +134,13 @@
     display: flex;
     flex-direction: column;
     gap: var(--s3);
-    /* Panel height is pinned (--hub-bottom-h), so spread the rows. */
+    /* Panel height is pinned (--hub-bottom-h), so spread the rows. The bottom
+       padding keeps the last row's tap-target ::before overlays inside the
+       panel-body scrollport — without it they protrude ~4px and force a
+       vertical scrollbar on the fixed-height panel. */
     min-height: 100%;
     justify-content: space-between;
+    padding-bottom: 6px;
   }
   .color-row {
     display: flex;
@@ -209,10 +213,13 @@
     min-height: 32px;
     padding: 0 var(--s3);
   }
+  /* Vertical-only overlay: the button sits flush on the form's right edge, so
+     a horizontal inset would protrude past .panel-body and force an x-scroll.
+     The button is already ~84px wide — the 40px tap target only needs height. */
   .start::before {
     content: '';
     position: absolute;
-    inset: -4px;
+    inset: -4px 0;
   }
   /* Swatches stretch to fill the row edge-to-edge. */
   .swatches {
