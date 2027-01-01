@@ -20,6 +20,12 @@ this module persists that state in ``system_config``:
 - ``share_tunnel_prev_public_url`` — the operator's previous ``public_url``,
   restored on unregister so enabling the tunnel never destroys a manually
   configured value.
+- ``share_tunnel_enabled`` — the runtime on/off flag (#2641). Toggled from
+  Settings → Servicios (or ``joidy share-tunnel enable|disable``); the
+  ``share-tunnel`` supervisor polls it via ``GET
+  /internal/share-tunnel/enabled`` and only runs cloudflared while it is
+  ``"true"``. The sidecars always run — the flag gates the tunnel process,
+  not the containers.
 
 Security boundary: the tunnel URL is NOT a credential — share tokens are.
 The URL is only accepted over the internal compose network behind
@@ -44,6 +50,7 @@ if TYPE_CHECKING:
 TUNNEL_URL_KEY = "share_tunnel_url"
 TUNNEL_REGISTERED_AT_KEY = "share_tunnel_registered_at"
 TUNNEL_PREV_PUBLIC_URL_KEY = "share_tunnel_prev_public_url"
+TUNNEL_ENABLED_KEY = "share_tunnel_enabled"
 
 # Quick-tunnel hostnames are always <random>.trycloudflare.com over https.
 TUNNEL_HOST_SUFFIX = ".trycloudflare.com"
@@ -110,6 +117,7 @@ def register_tunnel_url(db: Session, raw_url: str) -> dict[str, Any]:
     registered_at = datetime.now(UTC).isoformat()
     repo.set(TUNNEL_REGISTERED_AT_KEY, registered_at)
     set_public_url(db, url)
+    db.commit()
     return {"url": url, "public_url": url, "registered_at": registered_at}
 
 
@@ -134,10 +142,39 @@ def unregister_tunnel(db: Session) -> dict[str, Any]:
     return {"public_url_cleared": cleared, "public_url": get_public_url(db)}
 
 
-def share_tunnel_enabled() -> bool:
-    """Whether the operator opted in via ``SHARE_TUNNEL_ENABLED`` (.env)."""
+def _legacy_env_enabled() -> bool:
+    """Deprecated ``SHARE_TUNNEL_ENABLED`` (.env) opt-in — back-compat seed only.
+
+    Since #2641 the flag lives in ``system_config`` and is toggled at
+    runtime; the env var is consulted only while the DB key has never been
+    written, so installs that previously opted in keep their tunnel until
+    they flip the Settings toggle once. New installs should not set it.
+    """
     raw = (os.environ.get("SHARE_TUNNEL_ENABLED") or read_env().get("SHARE_TUNNEL_ENABLED") or "").strip()
     return raw.lower() in ("1", "true", "yes", "on")
+
+
+def share_tunnel_enabled(db: Session) -> bool:
+    """Whether the runtime tunnel flag is on (DB flag, off by default)."""
+    raw = _config_repo(db).get(TUNNEL_ENABLED_KEY)
+    if raw is None or not raw.strip():
+        return _legacy_env_enabled()
+    return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
+def set_tunnel_enabled(db: Session, enabled: bool) -> None:
+    """Persist the runtime on/off flag.
+
+    Disabling also runs ``unregister_tunnel`` so ``public_url`` is restored
+    even when the supervisor's own unregister call races or never arrives
+    (the supervisor still unregisters when it notices the flag, but that
+    call is then a no-op).
+    """
+    _config_repo(db).set(TUNNEL_ENABLED_KEY, "true" if enabled else "false")
+    if not enabled:
+        unregister_tunnel(db)  # commits
+    else:
+        db.commit()
 
 
 def tunnel_status(db: Session) -> dict[str, Any]:
@@ -146,12 +183,23 @@ def tunnel_status(db: Session) -> dict[str, Any]:
     url = get_share_tunnel_url(db)
     registered_at = (repo.get(TUNNEL_REGISTERED_AT_KEY) or "").strip() or None
     public_url = get_public_url(db)
+    enabled = share_tunnel_enabled(db)
+    # The tunnel owns the public URL only while both agree — a manual
+    # public_url override takes precedence and detaches the status.
+    active = url is not None and public_url == url
+    # Supervisor-derived lifecycle hint for the UI: the flag flips instantly
+    # but cloudflared takes a few seconds to assign and register a URL.
+    if not enabled:
+        runtime = "stopped"
+    elif active:
+        runtime = "running"
+    else:
+        runtime = "starting"
     return {
-        "enabled": share_tunnel_enabled(),
+        "enabled": enabled,
         "url": url,
         "registered_at": registered_at,
         "public_url": public_url,
-        # The tunnel owns the public URL only while both agree — a manual
-        # public_url override takes precedence and detaches the status.
-        "active": url is not None and public_url == url,
+        "active": active,
+        "runtime": runtime,
     }

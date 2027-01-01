@@ -868,10 +868,17 @@
       "hint": "休止: AI ServiceとWorkerを停止します (APIとデータベースは利用可能なまま)。シャットダウン: APIとデータベース以外をすべて停止します — 再起動には `joidy up` を使います。",
       "tunnelTitle": "共有トンネル(ノートの公開リンク)",
       "tunnelStatusError": "共有トンネルのステータスを取得できませんでした",
-      "tunnelDisabled": "共有トンネルはオフです。.env で `SHARE_TUNNEL_ENABLED=true` を設定し、`joidy up` を実行すると共有リンクがインターネットからアクセス可能になります。",
+      "tunnelDisabled": "共有トンネルはオフです — 共有ノートのリンクはこのネットワーク内でのみ動作します。有効にするとインターネットからアクセス可能になります(ルーターやファイアウォールの変更は不要)。",
       "tunnelPending": "共有トンネルは有効ですが、まだ公開 URL が登録されていません — cloudflared が接続するとここに表示されます(`joidy logs share-tunnel` を参照)。",
       "tunnelCopy": "公開 URL をコピー",
-      "tunnelHint": "共有リンクは、共有ノートページのみを配信する一時的な `*.trycloudflare.com` トンネル経由で公開されます — URL は再起動のたびに変わり、以前のセッションのリンクは機能しなくなります。"
+      "tunnelHint": "共有リンクは、共有ノートページのみを配信する一時的な `*.trycloudflare.com` トンネル経由で公開されます — URL は再起動のたびに変わり、以前のセッションのリンクは機能しなくなります。",
+      "tunnelEnable": "公開アクセスを有効化",
+      "tunnelEnableConfirm": "確認 — 共有ノートを公開する",
+      "tunnelDisable": "公開アクセスを無効化",
+      "tunnelWorking": "適用中…",
+      "tunnelOnToast": "共有トンネルを有効化 — 公開 URL を割り当て中",
+      "tunnelOffToast": "共有トンネルを無効化しました",
+      "tunnelToggleError": "共有トンネルを更新できませんでした"
     },
     "roles": {
       "admin": "管理者",
@@ -3483,6 +3490,13 @@
     "createError": "共有リンクの作成エラー",
     "updateRoleError": "ロールの更新エラー",
     "revokeError": "共有リンクの取り消しエラー"
+  },
+  "shareModal": {
+    "publicHint": "現在、共有リンクはこのネットワーク内でのみ動作します。",
+    "publicEnable": "リンクを公開アクセス可能にする",
+    "publicEnabling": "有効化中…",
+    "publicEnabled": "公開アクセスを有効にしました — 数秒後にリンクが公開されます。",
+    "publicEnableError": "公開アクセスを有効にできませんでした"
   },
   "relativeTime": {
     "yesterday": "昨日",

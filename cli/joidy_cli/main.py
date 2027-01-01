@@ -92,8 +92,10 @@ app.add_typer(analytics_app, name="analytics")
 app.add_typer(export_app, name="export")
 app.add_typer(import_app, name="import")
 app.command("metrics")(metrics_cmd)
-# Share-only public ingress (#2572): tunnel status from the API. Enabling is a
-# stack-level opt-in (SHARE_TUNNEL_ENABLED + `joidy up` overlay), not an API op.
+# Share-only public ingress (#2572, runtime toggle #2641): status +
+# enable/disable against the API's DB-backed flag — the sidecars always run
+# and the supervisor gates cloudflared on it. SHARE_TUNNEL_ENABLED is
+# deprecated (back-compat seed only).
 app.add_typer(share_tunnel_app, name="share-tunnel")
 
 system_app = typer.Typer(help="Manage the Docker stack (delegated to scripts/joidy.sh).", no_args_is_help=True)

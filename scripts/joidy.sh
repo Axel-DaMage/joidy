@@ -323,12 +323,12 @@ if [ -z "$POWER_MGMT_ENABLED" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; the
 fi
 [ "$POWER_MGMT_ENABLED" = "true" ] || POWER_MGMT_ENABLED="false"
 
-# ─── Share tunnel flag (#2572) ────────────────────────────────────
-# Resolved once here: env var → .env → default off. When true, `joidy up` adds
-# the docker-compose.share-tunnel.yml overlay: a share-only nginx ingress
-# (share-proxy) plus a supervised cloudflared quick tunnel (share-tunnel)
-# that exposes ONLY /shared/* and the /yjs collab WebSocket on an ephemeral
-# https://*.trycloudflare.com URL. Off by default.
+# ─── Share tunnel flag (#2572, DEPRECATED since #2641) ────────────
+# DEPRECATED: the tunnel is toggled at runtime from Settings → Servicios
+# (DB-backed flag); both sidecars are always part of the stack now. The
+# env var is still read only to warn operators who have it set — the API
+# treats env=true as a one-time back-compat seed until the DB flag is
+# written (see api/services/share_tunnel.py). Resolved: env var → .env.
 SHARE_TUNNEL_ENABLED="${SHARE_TUNNEL_ENABLED:-}"
 if [ -z "$SHARE_TUNNEL_ENABLED" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; then
   SHARE_TUNNEL_ENABLED=$(grep -E '^SHARE_TUNNEL_ENABLED=' "$ENV_FILE" | tail -1 | cut -d'=' -f2-)
@@ -702,12 +702,15 @@ power_compose_args() {
   fi
 }
 
-# docker-compose.share-tunnel.yml — share-only public ingress (#2572); only
-# added when SHARE_TUNNEL_ENABLED=true. Fills the global TUNNEL_ARGS argv.
+# docker-compose.share-tunnel.yml — share-only public ingress (#2572); since
+# #2641 the overlay is ALWAYS included when present: both sidecars are
+# internal-only and near-idle, and the share-tunnel supervisor gates
+# cloudflared on the DB flag toggled in Settings → Servicios. Fills the
+# global TUNNEL_ARGS argv.
 TUNNEL_ARGS=()
 tunnel_compose_args() {
   TUNNEL_ARGS=()
-  if [ "$SHARE_TUNNEL_ENABLED" = "true" ] && [ -f "$PROJECT_DIR/docker-compose.share-tunnel.yml" ]; then
+  if [ -f "$PROJECT_DIR/docker-compose.share-tunnel.yml" ]; then
     TUNNEL_ARGS=(-f docker-compose.share-tunnel.yml)
   fi
 }
@@ -1071,11 +1074,9 @@ compose_up_stack() {
     print_warn "POWER_MANAGEMENT_ENABLED=true but docker-compose.power.yml not found in $PROJECT_DIR"
     print_warn "The socket will NOT be mounted and Settings → Servicios will show Docker as unavailable."
   fi
-  if [ "${#TUNNEL_ARGS[@]}" -gt 0 ]; then
-    print_warn "Share tunnel enabled — public share ingress via ephemeral trycloudflare.com URL (docker-compose.share-tunnel.yml)"
-  elif [ "$SHARE_TUNNEL_ENABLED" = "true" ]; then
-    print_warn "SHARE_TUNNEL_ENABLED=true but docker-compose.share-tunnel.yml not found in $PROJECT_DIR"
-    print_warn "Share links will NOT be publicly reachable."
+  if [ "$SHARE_TUNNEL_ENABLED" = "true" ]; then
+    print_warn "SHARE_TUNNEL_ENABLED is deprecated (#2641) — toggle the share tunnel at runtime in Settings → Servicios."
+    print_warn "The DB flag wins; the env value only seeds installs that never touched the toggle."
   fi
   # Vault bind-mount guard (#2260): Docker auto-creates missing host paths as
   # root-owned directory trees — a typo'd JOIDY_VAULT_PATH would fabricate
@@ -1151,7 +1152,10 @@ cmd_update() {
 
 cmd_down() {
   print_status "Stopping all Joidy services..."
-  dc down
+  # The share-tunnel overlay is always part of the stack (#2641): include it
+  # so down removes the sidecars instead of leaving them as orphans.
+  tunnel_compose_args
+  dc "${TUNNEL_ARGS[@]}" down
   print_ok "All services stopped."
 }
 
@@ -1220,18 +1224,21 @@ cmd_status() {
       *) die_usage "Unknown option: $arg" "joidy status [--json]" ;;
     esac
   done
+  # Always include the share-tunnel overlay (#2641) so share-proxy /
+  # share-tunnel show up in status like every other service.
+  tunnel_compose_args
   if [ "$json" = "1" ]; then
     # One JSON object per line, matching `docker compose ps --format json`;
     # the joidy CLI wrapper collects these into a JSON array for agents.
     # Bounded: a wedged daemon must fail, not hang the caller (#2349).
-    dc_probe ps --format json || return 1
+    dc_probe "${TUNNEL_ARGS[@]}" ps --format json || return 1
     return 0
   fi
   print_status "Joidy service status:"
   echo ""
   # Both the --format listing and the plain-ps fallback are bounded — a wedged
   # daemon fails fast instead of hanging `joidy status` forever (#2349).
-  dc_probe ps --format "table {{.Name}}\t{{.Status}}\t{{.Ports}}" 2>/dev/null || dc_probe ps
+  dc_probe "${TUNNEL_ARGS[@]}" ps --format "table {{.Name}}\t{{.Status}}\t{{.Ports}}" 2>/dev/null || dc_probe "${TUNNEL_ARGS[@]}" ps
 }
 
 cmd_logs() {
@@ -1243,9 +1250,9 @@ cmd_logs() {
       -*) die_usage "Unknown option: $arg" "joidy logs [service ...]" ;;
     esac
   done
-  # Include the share-tunnel overlay when enabled (#2572) so `joidy logs
-  # share-tunnel`/`share-proxy` resolve — compose validates named services
-  # against the loaded files.
+  # Include the share-tunnel overlay (always part of the stack since #2641)
+  # so `joidy logs share-tunnel`/`share-proxy` resolve — compose validates
+  # named services against the loaded files.
   tunnel_compose_args
   if [ "$#" -gt 0 ]; then
     dc "${TUNNEL_ARGS[@]}" logs -f -- "$@"

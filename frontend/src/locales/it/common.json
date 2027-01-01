@@ -868,10 +868,17 @@
       "hint": "Iberna: arresta AI Service e Worker (l'API e il database restano disponibili). Arresta: ferma tutto tranne l'API e il database — usa `joidy up` per riavviare.",
       "tunnelTitle": "Tunnel di condivisione (link pubblici alle note)",
       "tunnelStatusError": "Impossibile ottenere lo stato del tunnel di condivisione",
-      "tunnelDisabled": "Il tunnel di condivisione è disattivato. Imposta `SHARE_TUNNEL_ENABLED=true` in .env ed esegui `joidy up` per rendere i link di condivisione raggiungibili da Internet.",
+      "tunnelDisabled": "Il tunnel di condivisione è disattivato — i link delle note condivise funzionano solo su questa rete. Attivalo per renderli raggiungibili da internet (nessuna modifica a router o firewall).",
       "tunnelPending": "Il tunnel di condivisione è attivo ma non ha ancora registrato un URL pubblico — apparirà qui quando cloudflared si connette (vedi `joidy logs share-tunnel`).",
       "tunnelCopy": "Copia URL pubblico",
-      "tunnelHint": "I link di condivisione sono esposti tramite un tunnel `*.trycloudflare.com` effimero che serve solo le pagine delle note condivise — l'URL cambia a ogni riavvio e i link delle sessioni precedenti smettono di funzionare."
+      "tunnelHint": "I link di condivisione sono esposti tramite un tunnel `*.trycloudflare.com` effimero che serve solo le pagine delle note condivise — l'URL cambia a ogni riavvio e i link delle sessioni precedenti smettono di funzionare.",
+      "tunnelEnable": "Attiva accesso pubblico",
+      "tunnelEnableConfirm": "Conferma — esponi le note condivise pubblicamente",
+      "tunnelDisable": "Disattiva accesso pubblico",
+      "tunnelWorking": "Applicazione…",
+      "tunnelOnToast": "Tunnel di condivisione attivato — assegnazione di un URL pubblico",
+      "tunnelOffToast": "Tunnel di condivisione disattivato",
+      "tunnelToggleError": "Impossibile aggiornare il tunnel di condivisione"
     },
     "roles": {
       "admin": "Admin",
@@ -3483,6 +3490,13 @@
     "createError": "Errore nella creazione del link di condivisione",
     "updateRoleError": "Errore nell'aggiornamento del ruolo",
     "revokeError": "Errore nella revoca del link di condivisione"
+  },
+  "shareModal": {
+    "publicHint": "I link di condivisione funzionano attualmente solo su questa rete.",
+    "publicEnable": "Rendi i link raggiungibili pubblicamente",
+    "publicEnabling": "Attivazione…",
+    "publicEnabled": "Accesso pubblico attivato — i link funzioneranno pubblicamente tra pochi secondi.",
+    "publicEnableError": "Impossibile attivare l'accesso pubblico"
   },
   "relativeTime": {
     "yesterday": "ieri",

@@ -254,6 +254,15 @@ on. With the flag off, `/system/power` mutation routes are not registered and
 `/status` returns `docker_available: false` → Settings → Servicios shows
 "Docker no está disponible".
 
+The share tunnel (#2572) is a **runtime toggle** since #2641: `joidy up`
+always includes `docker-compose.share-tunnel.yml` (both sidecars are
+internal-only), and a `system_config` flag (`share_tunnel_enabled`) gates
+cloudflared — the `share-tunnel` supervisor polls
+`GET /internal/share-tunnel/enabled` every ~5s. Users toggle it in
+Settings → Servicios or via `joidy share-tunnel enable|disable` /
+`POST /share-tunnel/enable|disable`; `SHARE_TUNNEL_ENABLED` is deprecated
+(back-compat seed only).
+
 ### Install-channel integrity (#1296, #1394)
 
 - `install.sh`/`install.ps1` resolve the **latest GitHub release tag** via the

@@ -868,10 +868,17 @@
       "hint": "Hibernar: para o AI Service e o Worker (a API e o banco de dados continuam disponíveis). Desligar: para tudo exceto a API e o banco de dados — use `joidy up` para reiniciar.",
       "tunnelTitle": "Túnel de partilha (links públicos de notas)",
       "tunnelStatusError": "Não foi possível obter o estado do túnel de partilha",
-      "tunnelDisabled": "O túnel de partilha está desligado. Defina `SHARE_TUNNEL_ENABLED=true` no .env e execute `joidy up` para tornar os links de partilha acessíveis a partir da internet.",
+      "tunnelDisabled": "O túnel de partilha está desligado — os links de notas partilhadas só funcionam nesta rede. Ative-o para os tornar acessíveis a partir da internet (sem alterações no router ou firewall).",
       "tunnelPending": "O túnel de partilha está ativado mas ainda não registou um URL público — aparece aqui assim que o cloudflared ligar (ver `joidy logs share-tunnel`).",
       "tunnelCopy": "Copiar URL público",
-      "tunnelHint": "Os links de partilha são expostos através de um túnel `*.trycloudflare.com` efémero que serve apenas páginas de notas partilhadas — o URL muda a cada reinício e os links de sessões anteriores deixam de funcionar."
+      "tunnelHint": "Os links de partilha são expostos através de um túnel `*.trycloudflare.com` efémero que serve apenas páginas de notas partilhadas — o URL muda a cada reinício e os links de sessões anteriores deixam de funcionar.",
+      "tunnelEnable": "Ativar acesso público",
+      "tunnelEnableConfirm": "Confirmar — expor notas partilhadas publicamente",
+      "tunnelDisable": "Desativar acesso público",
+      "tunnelWorking": "A aplicar…",
+      "tunnelOnToast": "Túnel de partilha ativado — a atribuir um URL público",
+      "tunnelOffToast": "Túnel de partilha desativado",
+      "tunnelToggleError": "Não foi possível atualizar o túnel de partilha"
     },
     "roles": {
       "admin": "Admin",
@@ -3483,6 +3490,13 @@
     "createError": "Erro ao criar o link de compartilhamento",
     "updateRoleError": "Erro ao atualizar o papel",
     "revokeError": "Erro ao revogar o link de compartilhamento"
+  },
+  "shareModal": {
+    "publicHint": "Os links de partilha funcionam atualmente apenas nesta rede.",
+    "publicEnable": "Tornar os links acessíveis publicamente",
+    "publicEnabling": "A ativar…",
+    "publicEnabled": "Acesso público ativado — os links funcionarão publicamente em alguns segundos.",
+    "publicEnableError": "Não foi possível ativar o acesso público"
   },
   "relativeTime": {
     "yesterday": "ontem",

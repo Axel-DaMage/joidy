@@ -868,10 +868,17 @@
       "hint": "Ruhezustand: stoppt AI-Service und Worker (API und Datenbank bleiben verfügbar). Herunterfahren: stoppt alles außer API und Datenbank — zum Neustarten `joidy up` nutzen.",
       "tunnelTitle": "Share-Tunnel (öffentliche Notiz-Links)",
       "tunnelStatusError": "Der Status des Share-Tunnels konnte nicht abgerufen werden",
-      "tunnelDisabled": "Der Share-Tunnel ist aus. Setze `SHARE_TUNNEL_ENABLED=true` in .env und führe `joidy up` aus, um Freigabe-Links aus dem Internet erreichbar zu machen.",
+      "tunnelDisabled": "Der Share-Tunnel ist aus — Links geteilter Notizen funktionieren nur in diesem Netzwerk. Aktiviere ihn, um sie aus dem Internet erreichbar zu machen (keine Router-/Firewall-Änderungen nötig).",
       "tunnelPending": "Der Share-Tunnel ist aktiviert, hat aber noch keine öffentliche URL registriert — sie erscheint hier, sobald cloudflared verbunden ist (siehe `joidy logs share-tunnel`).",
       "tunnelCopy": "Öffentliche URL kopieren",
-      "tunnelHint": "Freigabe-Links werden über einen ephemeren `*.trycloudflare.com`-Tunnel bereitgestellt, der nur Seiten geteilter Notizen ausliefert — die URL ändert sich bei jedem Neustart und Links aus früheren Sitzungen funktionieren nicht mehr."
+      "tunnelHint": "Freigabe-Links werden über einen ephemeren `*.trycloudflare.com`-Tunnel bereitgestellt, der nur Seiten geteilter Notizen ausliefert — die URL ändert sich bei jedem Neustart und Links aus früheren Sitzungen funktionieren nicht mehr.",
+      "tunnelEnable": "Öffentlichen Zugriff aktivieren",
+      "tunnelEnableConfirm": "Bestätigen — geteilte Notizen öffentlich zugänglich machen",
+      "tunnelDisable": "Öffentlichen Zugriff deaktivieren",
+      "tunnelWorking": "Wird angewendet…",
+      "tunnelOnToast": "Share-Tunnel aktiviert — öffentliche URL wird zugewiesen",
+      "tunnelOffToast": "Share-Tunnel deaktiviert",
+      "tunnelToggleError": "Der Share-Tunnel konnte nicht aktualisiert werden"
     },
     "roles": {
       "admin": "Admin",
@@ -3483,6 +3490,13 @@
     "createError": "Fehler beim Erstellen des Freigabe-Links",
     "updateRoleError": "Fehler beim Aktualisieren der Rolle",
     "revokeError": "Fehler beim Widerrufen des Freigabe-Links"
+  },
+  "shareModal": {
+    "publicHint": "Freigabe-Links funktionieren derzeit nur in diesem Netzwerk.",
+    "publicEnable": "Links öffentlich erreichbar machen",
+    "publicEnabling": "Wird aktiviert…",
+    "publicEnabled": "Öffentlicher Zugriff aktiviert — Links funktionieren in wenigen Sekunden öffentlich.",
+    "publicEnableError": "Öffentlicher Zugriff konnte nicht aktiviert werden"
   },
   "relativeTime": {
     "yesterday": "gestern",

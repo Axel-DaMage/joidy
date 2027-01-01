@@ -868,10 +868,17 @@
       "hint": "Hiberner : arrête AI Service et Worker (l’API et la base de données restent disponibles). Arrêter : arrête tout sauf l’API et la base de données — utilisez `joidy up` pour redémarrer.",
       "tunnelTitle": "Tunnel de partage (liens publics de notes)",
       "tunnelStatusError": "Impossible d'obtenir le statut du tunnel de partage",
-      "tunnelDisabled": "Le tunnel de partage est désactivé. Définissez `SHARE_TUNNEL_ENABLED=true` dans .env et exécutez `joidy up` pour rendre les liens de partage accessibles depuis Internet.",
+      "tunnelDisabled": "Le tunnel de partage est désactivé — les liens de notes partagées ne fonctionnent que sur ce réseau. Activez-le pour les rendre accessibles depuis Internet (aucun changement de routeur ou pare-feu requis).",
       "tunnelPending": "Le tunnel de partage est activé mais n'a pas encore enregistré d'URL publique — elle apparaît ici dès que cloudflared se connecte (voir `joidy logs share-tunnel`).",
       "tunnelCopy": "Copier l'URL publique",
-      "tunnelHint": "Les liens de partage sont exposés via un tunnel `*.trycloudflare.com` éphémère qui ne sert que les pages de notes partagées — l'URL change à chaque redémarrage et les liens des sessions précédentes cessent de fonctionner."
+      "tunnelHint": "Les liens de partage sont exposés via un tunnel `*.trycloudflare.com` éphémère qui ne sert que les pages de notes partagées — l'URL change à chaque redémarrage et les liens des sessions précédentes cessent de fonctionner.",
+      "tunnelEnable": "Activer l'accès public",
+      "tunnelEnableConfirm": "Confirmer — exposer les notes partagées publiquement",
+      "tunnelDisable": "Désactiver l'accès public",
+      "tunnelWorking": "Application…",
+      "tunnelOnToast": "Tunnel de partage activé — attribution d'une URL publique",
+      "tunnelOffToast": "Tunnel de partage désactivé",
+      "tunnelToggleError": "Impossible de mettre à jour le tunnel de partage"
     },
     "roles": {
       "admin": "Admin",
@@ -3483,6 +3490,13 @@
     "createError": "Erreur lors de la création du lien de partage",
     "updateRoleError": "Erreur lors de la mise à jour du rôle",
     "revokeError": "Erreur lors de la révocation du lien de partage"
+  },
+  "shareModal": {
+    "publicHint": "Les liens de partage ne fonctionnent actuellement que sur ce réseau.",
+    "publicEnable": "Rendre les liens accessibles publiquement",
+    "publicEnabling": "Activation…",
+    "publicEnabled": "Accès public activé — les liens fonctionneront publiquement dans quelques secondes.",
+    "publicEnableError": "Impossible d'activer l'accès public"
   },
   "relativeTime": {
     "yesterday": "hier",

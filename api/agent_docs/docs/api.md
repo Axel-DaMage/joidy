@@ -73,7 +73,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 <!-- BEGIN GENERATED ENDPOINTS (api/scripts/gen_api_reference.py) -->
 <!-- Do not edit by hand: run `make api-docs` to regenerate. -->
 
-345 operations in 46 groups (grouped by OpenAPI tag; integrations by provider).
+348 operations in 46 groups (grouped by OpenAPI tag; integrations by provider).
 
 ### core
 
@@ -531,11 +531,14 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | Method | Path | Auth | Summary | Query | Body | Response |
 |--------|------|------|---------|-------|------|----------|
 | GET | `/share-tunnel/status` | JWT | Tunnel status for Settings/CLI: enabled flag, live URL, active state. | — | — | — |
+| POST | `/share-tunnel/enable` | JWT | Turn the share tunnel on at runtime (#2641). | — | — | — |
+| POST | `/share-tunnel/disable` | JWT | Turn the share tunnel off at runtime (#2641). | — | — | — |
 
 ### share-tunnel-internal
 
 | Method | Path | Auth | Summary | Query | Body | Response |
 |--------|------|------|---------|-------|------|----------|
+| GET | `/internal/share-tunnel/enabled` | No | Poll target for the share-tunnel supervisor's runtime gate (#2641). | — | — | — |
 | POST | `/internal/share-tunnel/register` | No | Register the ephemeral `*.trycloudflare.com` URL assigned to this run. | — | `TunnelRegisterIn` | — |
 | POST | `/internal/share-tunnel/unregister` | No | Tear down tunnel state on shutdown; restores the previous public_url. | — | — | — |
 

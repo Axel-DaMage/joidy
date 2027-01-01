@@ -3,9 +3,9 @@ SPDX-FileCopyrightText: 2026 Axel-DaMage
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-# Share Tunnel — ingress público solo-para-compartir (#2572)
+# Share Tunnel — ingress público solo-para-compartir (#2572, toggle runtime #2641)
 
-**Estado:** opt-in, `SHARE_TUNNEL_ENABLED=true`
+**Estado:** toggle runtime en **Ajustes → Servicios** (off por defecto); `SHARE_TUNNEL_ENABLED` está **deprecado**.
 **Audiencia:** operadores que quieren que los enlaces de notas compartidas funcionen desde internet.
 
 Joidy ya puede crear enlaces públicos de notas (`POST /notes/{id}/shares`) pero en una instalación local (AUR, `make dev`, servidor doméstico tras CGNAT) esos enlaces no son alcanzables desde internet. El **share tunnel** lo resuelve con un *quick tunnel* de Cloudflare (`cloudflared tunnel --url`): conexión **solo saliente**, sin cuenta de Cloudflare, sin abrir puertos, con una URL efímera `https://<aleatorio>.trycloudflare.com` por sesión.
@@ -30,7 +30,7 @@ internet ── https ──> <rand>.trycloudflare.com ──> cloudflared (shar
 Componentes (ambos en `docker-compose.share-tunnel.yml`, sin puertos publicados en el host):
 
 - **`share-proxy`** (`share-proxy/nginx.conf`, imagen `nginx:1.28-alpine` fijada por digest): único listener que cloudflared expone. Reenvía **únicamente** la superficie anónima de compartición y devuelve `404` a todo lo demás — ni login, ni `/notes`, ni `/ws`, ni `/health` de upstreams son alcanzables. Incluye `limit_conn`/`limit_req` conservadores y timeouts acotados.
-- **`share-tunnel`** (`share-tunnel/`, imagen construida localmente con `cloudflared` fijado por versión): supervisor que lanza el quick tunnel, extrae la URL asignada de la salida del proceso y la registra en la API vía `POST /internal/share-tunnel/register` (autenticado con `X-Internal-Secret`). Al salir o recibir TERM llama a `unregister`. Se reinicia con backoff (`TUNNEL_RESTART_DELAY`, 5 s por defecto) y `restart: unless-stopped`.
+- **`share-tunnel`** (`share-tunnel/`, imagen construida localmente con `cloudflared` fijado por versión): supervisor que consulta el flag runtime en la API (`GET /internal/share-tunnel/enabled`, `X-Internal-Secret`) y solo mantiene cloudflared corriendo mientras está activo — *fail-closed* ante cualquier error. Con el flag on, lanza el quick tunnel, extrae la URL asignada de la salida del proceso y la registra vía `POST /internal/share-tunnel/register`. Al apagarse el flag, al salir o recibir TERM, mata cloudflared y llama a `unregister`. Reintentos con el intervalo `TUNNEL_RESTART_DELAY` (5 s por defecto) y `restart: unless-stopped`. Ambos sidecars corren siempre (internos, ~coste cero); el flag DB gobierna solo el proceso del túnel.
 
 Auto-configuración: al registrar la URL, la API escribe `public_url` con ella (guardando el valor anterior y restaurándolo al desregistrar), de modo que los **nuevos** `share_url` salen absolutos (`<túnel>/shared/<token>`) y `collab_ws_url` pasa a `wss://<túnel>/yjs` — mismo origen en 443, enrutado por path por el proxy.
 
@@ -45,22 +45,24 @@ El **share token sigue siendo la credencial**; la URL del túnel es solo alcanza
 
 ## Habilitar / deshabilitar
 
+Desde **Ajustes → Servicios** (botón *Enable public access*, con confirmación) o por CLI:
+
 ```bash
-# .env
-SHARE_TUNNEL_ENABLED=true
-joidy up          # añade el overlay automáticamente (como POWER_MANAGEMENT_ENABLED)
+joidy share-tunnel enable --yes    # expone las páginas compartidas en segundos
+joidy share-tunnel disable --yes   # apaga el túnel y restaura public_url
+joidy share-tunnel status          # {enabled, url, registered_at, public_url, active, runtime}
 ```
 
-Manual: `docker compose -f docker-compose.yml -f docker-compose.share-tunnel.yml up -d`
+El flag vive en `system_config` (`share_tunnel_enabled`) — no requiere `.env` ni reinicio: los dos sidecars ya corren con el stack (`joidy up` añade el overlay siempre) y el supervisor recoge el cambio en ~5 s. Con compose plano basta añadir el overlay una vez: `docker compose -f docker-compose.yml -f docker-compose.share-tunnel.yml up -d`.
 
-Estado: **Ajustes → Servicios** (URL + copiar) o `joidy share-tunnel status` (`--json` para agentes: `{enabled, url, registered_at, public_url, active}`).
+**Deprecado:** `SHARE_TUNNEL_ENABLED=true` en `.env` ya no hace falta. Se respeta como *seed* de compatibilidad solo mientras el flag DB nunca se haya escrito (una instalación que lo tenía activo sigue con el túnel encendido hasta tocar el toggle una vez); `joidy up` muestra un aviso de deprecación si está definido.
 
-Endpoints nuevos: `GET /share-tunnel/status` (auth), `POST /internal/share-tunnel/register` y `POST /internal/share-tunnel/unregister` (internos, `X-Internal-Secret`; las URLs registradas se validan estrictamente: solo orígenes `https://*.trycloudflare.com` sin puerto/path/credenciales).
+Endpoints nuevos: `GET /share-tunnel/status`, `POST /share-tunnel/enable` y `POST /share-tunnel/disable` (auth); `GET /internal/share-tunnel/enabled`, `POST /internal/share-tunnel/register` y `POST /internal/share-tunnel/unregister` (internos, `X-Internal-Secret`; las URLs registradas se validan estrictamente: solo orígenes `https://*.trycloudflare.com` sin puerto/path/credenciales).
 
 ## Comportamiento efímero (documentado)
 
-- Cada (re)inicio del túnel produce una **URL nueva**: `public_url` se reescribe y los enlaces creados con la URL anterior dejan de funcionar (el token sigue existiendo; lo que muere es la alcanzabilidad).
-- Al desregistrar (stop del contenedor o `joidy down`) se restaura el `public_url` previo del operador; si el operador reconfiguró `public_url` a mano mientras el túnel corría, su valor se respeta.
+- Cada (re)inicio del túnel produce una **URL nueva**: `public_url` se reescribe y los enlaces creados con la URL anterior dejan de funcionar (el token sigue existiendo; lo que muere es la alcanzabilidad). Apagar y encender el toggle también produce una URL nueva.
+- Al desregistrar (toggle off, stop del contenedor o `joidy down`) se restaura el `public_url` previo del operador; si el operador reconfiguró `public_url` a mano mientras el túnel corría, su valor se respeta.
 - Mientras el túnel está caído, los enlaces compartidos abren la página con error — mismo estado "share unavailable" que una URL `public_url` inalcanzable.
 
 ## Seguridad
@@ -72,6 +74,6 @@ Endpoints nuevos: `GET /share-tunnel/status` (auth), `POST /internal/share-tunne
 
 ## Limitaciones conocidas / trabajos futuros
 
-- No hay toggle runtime desde la UI — habilitar/deshabilitar es `.env` + `joidy up` (los contenedores se crean por compose; un toggle real requeriría el socket Docker, opt-in aparte vía `docker-compose.power.yml`).
+- Al desactivar el flag el supervisor tarda hasta ~5 s en matar cloudflared (intervalo de poll); el `/share-tunnel/disable` ya restauró `public_url` en ese intervalo, así que los enlaces nuevos dejan de salir públicos de inmediato aunque el túnel viejo tarde unos segundos en morir.
 - Las notas con imágenes `/uploads/*` siguen sin renderizar para invitados (requieren JWT) — sin cambios respecto a invitados en LAN.
 - Guest UX offline: si el túnel está caído la página muestra el estado de error genérico; un estado específico "sharing unavailable" queda como mejora de UX menor.
