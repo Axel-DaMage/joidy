@@ -364,6 +364,24 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         except Exception:
             logger.exception("Failed to ensure vault inbox folder")
 
+    # Learning Paths seed catalog (#2715): upsert the bundled curricula
+    # (api/seed_data/learning_paths/*.toml) into system rows. Best-effort
+    # like the blocks above — the docs-check gate
+    # (scripts/check_learning_paths.py) and the api test suite already make
+    # a bad seed unmergeable, but a corrupt image must never take the API
+    # down. Skipped under APP_ENV=test so tests own their catalog state.
+    if settings.app_env != "test":
+        try:
+            from database import SessionLocal
+            from services.learn_seed_service import sync_learning_path_seeds
+
+            with SessionLocal() as db:
+                summary = sync_learning_path_seeds(db)
+                if summary["paths_created"] or summary["concepts_created"]:
+                    logger.info("Learning-path seed sync: %s", summary)
+        except Exception:
+            logger.exception("Failed to sync learning-path seeds")
+
     # Periodic goal evaluation (#1519): expirations, rollovers, snowball
     # spawns and the vault-file sync they trigger happen here instead of
     # inside GET /goals. Skipped under APP_ENV=test like the vault

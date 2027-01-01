@@ -265,14 +265,14 @@ api/
 │       ├── health.py
 │       ├── spotify.py
 │       └── strava.py
-├── services/                    # 64 módulos de lógica de negocio + email_providers/
+├── services/                    # 65 módulos de lógica de negocio + email_providers/
 │   ├── agent_tools.py, auth_service.py, gamification_engine.py, xp_curve.py, goal_service.py,
 │   ├── note_service.py, personal_streak_service.py, ritual_service.py,
 │   ├── focus_service.py, tag_graph.py, skill_tree.py, embedding_service.py,
 │   ├── embedding_retry.py, response_cache.py, joidy_vault_writer.py,
 │   ├── sync_service.py, sanitizer.py, http_client.py, diagnostics_service.py, ...
 │   └── email_providers/         # base.py, gmail.py
-├── models/                      # 30 módulos SQLAlchemy ORM (46 tablas)
+├── models/                      # 31 módulos SQLAlchemy ORM (49 tablas)
 ├── alembic/
 │   ├── env.py
 │   └── versions/                # Migraciones de esquema (make migrate)

@@ -1391,3 +1391,10 @@ jobs:
       # bundle (api/agent_docs/) is byte-identical to a fresh build.
       - name: Check agent skill packs & docs bundle
         run: python scripts/check_agent_skills.py
+
+      # Learning-path seed gate (#2715): parses every
+      # api/seed_data/learning_paths/*.toml through the canonical loader
+      # (stdlib tomllib) and enforces the DAG invariants — unique slugs,
+      # resolvable `requires`, acyclic prerequisites, non-empty study_items.
+      - name: Check learning-path seed curricula
+        run: python scripts/check_learning_paths.py

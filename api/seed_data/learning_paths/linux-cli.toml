@@ -1,0 +1,164 @@
+# SPDX-FileCopyrightText: 2025 D4MAG3_WIZ4RD and contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Learning-path seed (#2715, epic #2713) — Línea de comandos Linux.
+# Esqueleto de referencia: missing-semester (MIT, sesiones Shell Tools,
+# Editors, Data Wrangling) y linuxjourney.com.
+slug = "linux-cli"
+title = "Linux: línea de comandos"
+domain = "developer-tools"
+description = "Dominio de la terminal: navegación, archivos, permisos, pipes, procesos, SSH y scripting básico en bash."
+icon = "terminal"
+sort_order = 60
+
+[[concepts]]
+slug = "cli-shell-basics"
+title = "La shell y los comandos"
+summary = "Qué es una shell, anatomía de un comando (programa + argumentos + flags) y cómo pedir ayuda con man/--help."
+source_url = "https://missing.csail.mit.edu/2020/course-shell/"
+license = "MIT"
+study_items = [
+  "Ejecutar comandos con argumentos y flags (-l, --help)",
+  "Consultar documentación con man y --help",
+  "Usar autocompletado con Tab y el historial (Ctrl+R)",
+  "Distinguir built-ins de la shell de programas externos",
+]
+requires = []
+
+[[concepts]]
+slug = "cli-filesystem-navigation"
+title = "Navegación del filesystem"
+summary = "El árbol de directorios: pwd, cd, ls, rutas absolutas vs relativas, . y .. y atajos de navegación."
+source_url = "https://missing.csail.mit.edu/2020/course-shell/"
+license = "MIT"
+study_items = [
+  "Ubicarse con pwd y moverse con cd",
+  "Listar contenido con ls -la e interpretar la salida",
+  "Usar rutas absolutas, relativas, ~, . y ..",
+  "Volver al directorio anterior con cd -",
+]
+requires = ["cli-shell-basics"]
+
+[[concepts]]
+slug = "cli-file-operations"
+title = "Operaciones sobre archivos"
+summary = "Crear, copiar, mover, renombrar y borrar archivos y directorios: touch, mkdir, cp, mv, rm con cuidado."
+source_url = "https://missing.csail.mit.edu/2020/course-shell/"
+license = "MIT"
+study_items = [
+  "Crear archivos con touch y directorios con mkdir -p",
+  "Copiar y mover con cp y mv (incluido -r)",
+  "Borrar con rm/rmdir entendiendo que no hay papelera",
+  "Ver metadatos con file, stat y du",
+]
+requires = ["cli-filesystem-navigation"]
+
+[[concepts]]
+slug = "cli-text-viewing"
+title = "Leer y ver archivos"
+summary = "Inspeccionar contenido: cat, less, head, tail -f, wc y edición básica con un editor de terminal."
+source_url = "https://missing.csail.mit.edu/2020/shell-tools/"
+license = "MIT"
+study_items = [
+  "Volcar archivos con cat y paginar con less",
+  "Ver extremos con head, tail y tail -f",
+  "Contar líneas/palabras con wc",
+  "Editar un archivo con un editor de terminal (vim/nano)",
+]
+requires = ["cli-filesystem-navigation"]
+
+[[concepts]]
+slug = "cli-permissions"
+title = "Permisos y usuarios"
+summary = "Permisos rwx sobre owner/group/others, chmod en notación simbólica y octal, chown y el uso de sudo."
+source_url = "https://linuxjourney.com/lesson/file-permissions"
+study_items = [
+  "Leer permisos en ls -l (rwx, usuario, grupo)",
+  "Cambiar permisos con chmod simbólico y octal (u+x, 755)",
+  "Cambiar propietario con chown",
+  "Usar sudo de forma deliberada, no por defecto",
+]
+requires = ["cli-file-operations"]
+
+[[concepts]]
+slug = "cli-pipes-redirection"
+title = "Pipes y redirección"
+summary = "stdin/stdout/stderr: encadenar programas con |, redirigir con >, >>, < y silenciar con 2>/dev/null."
+source_url = "https://missing.csail.mit.edu/2020/shell-tools/"
+license = "MIT"
+study_items = [
+  "Encadenar comandos con pipes (cmd1 | cmd2)",
+  "Redirigir salida con > y >> sin destruir archivos por error",
+  "Separar stdout de stderr (2>, 2>&1, /dev/null)",
+  "Alimentar comandos con < y here-docs",
+]
+requires = ["cli-text-viewing"]
+
+[[concepts]]
+slug = "cli-search-find"
+title = "Buscar texto y archivos"
+summary = "grep con regex básica, find por nombre/tipo/fecha y combinar ambos para localizar cosas en el sistema."
+source_url = "https://missing.csail.mit.edu/2020/shell-tools/"
+license = "MIT"
+study_items = [
+  "Buscar texto con grep (-r, -i, -n, -E)",
+  "Localizar archivos con find por nombre y tipo",
+  "Combinar find + grep para auditorías rápidas",
+  "Contar coincidencias con grep -c y wc -l",
+]
+requires = ["cli-pipes-redirection"]
+
+[[concepts]]
+slug = "cli-processes"
+title = "Procesos"
+summary = "Ver y controlar procesos: ps, top/htop, señales con kill, jobs en primer/segundo plano y & / Ctrl+Z."
+source_url = "https://missing.csail.mit.edu/2020/command-line/"
+license = "MIT"
+study_items = [
+  "Listar procesos con ps aux y monitorear con top/htop",
+  "Terminar procesos con kill (SIGTERM vs SIGKILL)",
+  "Mover trabajos entre fg, bg y &",
+  "Inspeccionar uso de recursos de un proceso",
+]
+requires = ["cli-shell-basics"]
+
+[[concepts]]
+slug = "cli-package-management"
+title = "Gestión de paquetes"
+summary = "Instalar y actualizar software con el gestor de paquetes de la distro (apt/dnf/pacman) de forma segura."
+source_url = "https://linuxjourney.com/lesson/packages-apt-yum"
+study_items = [
+  "Actualizar el índice y los paquetes (apt update && apt upgrade)",
+  "Instalar y desinstalar paquetes con el gestor de la distro",
+  "Buscar paquetes y ver información antes de instalar",
+  "Distinguir repositorios oficiales de fuentes externas",
+]
+requires = ["cli-permissions"]
+
+[[concepts]]
+slug = "cli-ssh-remote"
+title = "SSH y acceso remoto"
+summary = "Conectar a servidores con ssh, copiar archivos con scp/rsync y autenticación por claves (ssh-keygen)."
+source_url = "https://missing.csail.mit.edu/2020/command-line/"
+license = "MIT"
+study_items = [
+  "Conectar a un host con ssh usuario@host",
+  "Generar un par de claves con ssh-keygen y usar ssh-agent",
+  "Copiar archivos con scp y rsync -av",
+  "Configurar hosts en ~/.ssh/config",
+]
+requires = ["cli-shell-basics"]
+
+[[concepts]]
+slug = "cli-shell-scripting"
+title = "Scripting en bash"
+summary = "Scripts .sh: shebang, variables, argumentos ($1, $@), condicionales, bucles y exit codes."
+source_url = "https://missing.csail.mit.edu/2020/shell-tools/"
+license = "MIT"
+study_items = [
+  "Crear un script ejecutable con shebang y chmod +x",
+  "Usar variables, $1/$@ y comillas correctas",
+  "Escribir condicionales y bucles sobre archivos",
+  "Controlar errores con exit codes y set -e",
+]
+requires = ["cli-pipes-redirection", "cli-search-find"]

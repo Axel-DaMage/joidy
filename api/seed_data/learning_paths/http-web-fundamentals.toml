@@ -1,0 +1,138 @@
+# SPDX-FileCopyrightText: 2025 D4MAG3_WIZ4RD and contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Learning-path seed (#2715, epic #2713) — HTTP y fundamentos web.
+# Espina dorsal: alex/what-happens-when (CC0) y la documentación de MDN
+# sobre HTTP (CC BY-SA, referencia estructural).
+slug = "http-web-fundamentals"
+title = "HTTP y fundamentos web"
+domain = "web-fundamentals"
+description = "Cómo funciona la web: cliente-servidor, mensajes HTTP, métodos, códigos de estado, HTTPS, caché y APIs REST."
+icon = "globe"
+sort_order = 50
+
+[[concepts]]
+slug = "web-client-server"
+title = "Modelo cliente-servidor"
+summary = "El viaje de una URL: DNS, TCP, request/response entre cliente y servidor, y las piezas de una URL."
+source_url = "https://github.com/alex/what-happens-when"
+license = "CC0"
+study_items = [
+  "Descomponer una URL en esquema, host, puerto, path y query",
+  "Explicar qué resuelve DNS y el handshake TCP",
+  "Distinguir cliente, servidor e intermediarios (proxy, CDN)",
+  "Relacionar IP, dominio y el rol del navegador",
+]
+requires = []
+
+[[concepts]]
+slug = "http-messages"
+title = "Mensajes HTTP"
+summary = "Anatomía de request y response: línea inicial, headers y body; HTTP como protocolo de texto sin estado."
+source_url = "https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Messages"
+license = "CC-BY-SA"
+study_items = [
+  "Leer una request: método, path, versión y headers",
+  "Leer una response: status line, headers y body",
+  "Explicar por qué HTTP es stateless",
+  "Inspeccionar requests reales con las DevTools (Network)",
+]
+requires = ["web-client-server"]
+
+[[concepts]]
+slug = "http-methods"
+title = "Métodos HTTP"
+summary = "GET, POST, PUT, PATCH, DELETE, HEAD y OPTIONS: semántica, seguridad (safe) e idempotencia."
+source_url = "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Methods"
+license = "CC-BY-SA"
+study_items = [
+  "Asociar cada método a su intención (CRUD)",
+  "Distinguir métodos safe e idempotentes",
+  "Diferenciar PUT (reemplazo) de PATCH (parcial)",
+  "Explicar para qué sirve OPTIONS en CORS",
+]
+requires = ["http-messages"]
+
+[[concepts]]
+slug = "http-status-codes"
+title = "Códigos de estado"
+summary = "Las familias 1xx–5xx y los códigos esenciales: 200, 201, 301/302, 400, 401/403, 404, 500."
+source_url = "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status"
+license = "CC-BY-SA"
+study_items = [
+  "Clasificar respuestas por familia (2xx éxito, 4xx cliente, 5xx servidor)",
+  "Distinguir 401 (no autenticado) de 403 (sin permiso)",
+  "Interpretar redirects 301 vs 302 y 304 Not Modified",
+  "Reconocer 404, 409, 422, 429 y 500 en la práctica",
+]
+requires = ["http-messages"]
+
+[[concepts]]
+slug = "http-headers-cookies"
+title = "Headers, cookies y sesiones"
+summary = "Headers clave (Content-Type, Accept, Authorization), cookies con atributos y cómo se mantiene una sesión."
+source_url = "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers"
+license = "CC-BY-SA"
+study_items = [
+  "Usar Content-Type y Accept para negociar formato",
+  "Enviar credenciales con Authorization: Bearer",
+  "Leer atributos de cookies (HttpOnly, Secure, SameSite)",
+  "Explicar cómo una cookie sostiene una sesión en HTTP stateless",
+]
+requires = ["http-messages"]
+
+[[concepts]]
+slug = "http-caching"
+title = "Caché HTTP"
+summary = "Cache-Control, ETag/Last-Modified y peticiones condicionales: cómo la web evita re-descargar lo mismo."
+source_url = "https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Caching"
+license = "CC-BY-SA"
+study_items = [
+  "Interpretar Cache-Control (max-age, no-cache, no-store)",
+  "Validar recursos con ETag e If-None-Match",
+  "Entender el 304 Not Modified",
+  "Distinguir caché de navegador, CDN y service worker",
+]
+requires = ["http-headers-cookies"]
+
+[[concepts]]
+slug = "https-tls"
+title = "HTTPS y TLS"
+summary = "Qué cifra TLS, el handshake, certificados y autoridades certificadoras; por qué HTTP plano es inseguro."
+source_url = "https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Transport_Layer_Security"
+license = "CC-BY-SA"
+study_items = [
+  "Explicar qué protege TLS (confidencialidad, integridad, autenticidad)",
+  "Describir el handshake TLS a alto nivel",
+  "Entender la cadena de confianza de un certificado",
+  "Reconocer riesgos de HTTP plano (sniffing, MITM)",
+]
+requires = ["web-client-server", "http-messages"]
+
+[[concepts]]
+slug = "web-browser-pipeline"
+title = "El pipeline del navegador"
+summary = "De escribir una URL a ver la página: DNS → TCP → TLS → HTTP → parseo HTML/CSS/JS → render."
+source_url = "https://github.com/alex/what-happens-when"
+license = "CC0"
+study_items = [
+  "Ordenar las etapas desde la URL hasta el primer byte",
+  "Explicar el parseo del HTML y la construcción del DOM",
+  "Relacionar CSSOM, layout y paint con el render",
+  "Identificar qué bloquea el render (scripts, CSS)",
+]
+requires = ["web-client-server"]
+
+[[concepts]]
+slug = "rest-apis"
+title = "APIs REST"
+summary = "Recursos identificados por URL, operaciones con métodos HTTP, payloads JSON y diseño de endpoints."
+source_url = "https://developer.mozilla.org/en-US/docs/Glossary/REST"
+license = "CC-BY-SA"
+study_items = [
+  "Modelar recursos con URLs sustantivas (/users/42)",
+  "Mapear operaciones CRUD a métodos HTTP",
+  "Elegir códigos de estado coherentes (200/201/404/422)",
+  "Probar endpoints con curl o un cliente REST",
+]
+requires = ["http-methods", "http-status-codes"]
