@@ -37,10 +37,14 @@ from __future__ import annotations
 
 import logging
 import re
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from models.focus import FOCUS_COMPLETED, FocusSession
+from models.gamification import XPEvent
 from models.learn import Concept, ConceptProgress, LearningPath
+from models.note import Note
 from repositories import ConceptProgressRepository, ConceptRepository, LearningPathRepository
 from services import learn_vault_service
 from services.exceptions import (
@@ -56,6 +60,7 @@ from sqlalchemy.orm import Session
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
+    from services.gamification_engine import GamificationResult
 logger = logging.getLogger(__name__)
 
 # Same shape the seed validator enforces on slugs (lowercase kebab-case,
@@ -502,19 +507,308 @@ def set_done_items(db: Session, user_id: int, concept_id: int, done: list[int]) 
     return _concept_detail(concept, prereqs, progress_map)
 
 
+# ─── Gamification (XP economy #1828 + achievements #1320) ────────────────────
+#
+# Mastery XP is evidence-scaled, never flat (#2720): completing a concept is
+# always allowed — the system never gates the action — but the award scales
+# with *server-verifiable* study evidence:
+#
+# - ``concept_progress.done_items`` — the persisted study checklist state;
+# - concept-linked focus sessions — ``FocusSession.concept_id`` rows that
+#   pass ``focus_service.session_is_study_evidence`` (completed + elapsed);
+# - edits to the concept's managed vault note — ``note_edited`` ledger rows
+#   attributed to the ``notes`` row whose ``source_path`` equals
+#   ``ConceptProgress.note_path`` (populated by the vault child #2717).
+#
+# Every award flows through ``services.gamification_engine.process_event`` —
+# the same ledger, level curve and within-day decay as the rest of the
+# economy (no side channel). Mastery is a one-shot per (user, concept): a
+# shared dedup key across the tier event types plus an explicit cross-tier
+# check make a reset → re-master cycle pay nothing. The achievement unlocks
+# use the server-verified catalog in ``achievement_service`` — the same
+# anti-cheat contract as #1320, never client-asserted state.
+
+CONCEPT_STUDY_SESSION_EVENT = "concept_study_session"
+CONCEPT_MASTERED_EVENT_TYPES = ("concept_mastered_t1", "concept_mastered_t2", "concept_mastered_t3")
+LEARNING_PATH_COMPLETED_EVENT = "learning_path_completed"
+
+# Tier-2 checklist threshold from the #2720 spec ("checklist ≥50% or one
+# focus session").
+_MASTERY_CHECKLIST_BASE_FRACTION = 0.5
+
+
+@dataclass(frozen=True)
+class MasteryEvidence:
+    """Server-verified study evidence backing a mastery award (#2720)."""
+
+    checklist_done: int
+    checklist_total: int
+    checklist_ratio: float
+    checklist_complete: bool
+    focus_sessions: int
+    note_edits: int
+    depth: int
+
+
+def concept_mastery_dedup_key(concept_id: int) -> str:
+    """One mastery award per (user, concept) — shared across evidence tiers."""
+    return f"learn:concept_mastered:{concept_id}"
+
+
+def path_completed_dedup_key(path_id: int) -> str:
+    """One path-completion bonus per (user, path)."""
+    return f"learn:path_completed:{path_id}"
+
+
+def _concept_note_edit_count(db: Session, user_id: int, prog: ConceptProgress) -> int:
+    """``note_edited`` awards on the concept's managed note, 0 until linked.
+
+    ``note_path`` stays null until the vault child (#2717) lands, so the
+    no-link case short-circuits before touching ``notes``. Edits below the
+    #1828 substance floor never minted a ledger row, so every counted row is
+    already substantive.
+    """
+    if not prog.note_path:
+        return 0
+    note_row = db.query(Note.id).filter(Note.user_id == user_id, Note.source_path == prog.note_path).first()
+    if note_row is None:
+        return 0
+    return int(
+        db.query(func.count(XPEvent.id))
+        .filter(
+            XPEvent.user_id == user_id,
+            XPEvent.event_type == "note_edited",
+            XPEvent.note_id == note_row.id,
+            XPEvent.xp > 0,
+        )
+        .scalar()
+        or 0
+    )
+
+
+def _linked_study_session_count(db: Session, user_id: int, concept_id: int) -> int:
+    """Completed concept-linked focus sessions meeting the evidence floor."""
+    from services import focus_service  # lazy: focus_service links back lazily
+
+    sessions = (
+        db.query(FocusSession)
+        .filter(
+            FocusSession.user_id == user_id,
+            FocusSession.concept_id == concept_id,
+            FocusSession.status == FOCUS_COMPLETED,
+        )
+        .all()
+    )
+    return sum(1 for s in sessions if focus_service.session_is_study_evidence(s))
+
+
+def _concept_depth(concept_id: int, prereqs: dict[int, list[int]]) -> int:
+    """Longest prerequisite chain above the concept (0 = frontier root).
+
+    Recorded in the mastery ledger metadata — the #2720 spec leaves the
+    depth/difficulty weighting of the full award to the #1828 economy tuning,
+    so the raw depth is persisted for that calibration to consume.
+    """
+    memo: dict[int, int] = {}
+
+    def depth(cid: int, visiting: frozenset[int]) -> int:
+        if cid in memo:
+            return memo[cid]
+        parents = prereqs.get(cid, [])
+        if not parents:
+            memo[cid] = 0
+            return 0
+        best = 0
+        for pid in parents:
+            if pid in visiting:
+                continue  # defensive; the DAG is validated acyclic
+            best = max(best, depth(pid, visiting | {cid}) + 1)
+        memo[cid] = best
+        return best
+
+    return depth(concept_id, frozenset())
+
+
+def _mastery_evidence(
+    db: Session,
+    user_id: int,
+    concept: Concept,
+    prog: ConceptProgress,
+    prereqs: dict[int, list[int]],
+) -> MasteryEvidence:
+    items = concept.study_items or []
+    total = len(items)
+    # done_items indices are bounds-validated by set_done_items; clamp anyway
+    # so a checklist shortened after progress can never exceed 100%.
+    done_n = min(len(prog.done_items or []), total)
+    return MasteryEvidence(
+        checklist_done=done_n,
+        checklist_total=total,
+        checklist_ratio=done_n / total if total else 0.0,
+        # A concept without a checklist is "complete" — there was nothing to
+        # check; the tier-3 gate still demands session + note evidence.
+        checklist_complete=total == 0 or done_n >= total,
+        focus_sessions=_linked_study_session_count(db, user_id, concept.id),
+        note_edits=_concept_note_edit_count(db, user_id, prog),
+        depth=_concept_depth(concept.id, prereqs),
+    )
+
+
+def _mastery_tier(evidence: MasteryEvidence) -> int:
+    """Evidence tier per the #2720 spec.
+
+    - 3: full study loop — checklist complete + linked session(s) + note edits;
+    - 2: partial evidence — checklist ≥50% or at least one linked session;
+    - 1: bare click — allowed, but pays the floor.
+    """
+    if evidence.checklist_complete and evidence.focus_sessions >= 1 and evidence.note_edits >= 1:
+        return 3
+    if evidence.checklist_ratio >= _MASTERY_CHECKLIST_BASE_FRACTION or evidence.focus_sessions >= 1:
+        return 2
+    return 1
+
+
+def _mastery_already_awarded(db: Session, user_id: int, concept_id: int) -> bool:
+    """True iff ANY tier of the concept's mastery award already exists.
+
+    The three tier event types share one dedup key — a same-tier replay is
+    also caught by the engine's own dedup, but a reset → re-master at a
+    different evidence tier would slip past it, so the cross-tier check is
+    what keeps the one-shot contract.
+    """
+    key = concept_mastery_dedup_key(concept_id)
+    return (
+        db.query(XPEvent.id)
+        .filter(
+            XPEvent.user_id == user_id,
+            XPEvent.event_type.in_(CONCEPT_MASTERED_EVENT_TYPES),
+            XPEvent.dedup_key == key,
+        )
+        .first()
+        is not None
+    )
+
+
+def _path_fully_mastered(db: Session, user_id: int, path_id: int) -> bool:
+    """Every concept in the path has a mastered progress row for the user."""
+    concepts = ConceptRepository(db).list_by_path(path_id)
+    if not concepts:
+        return False
+    progress_map = ConceptProgressRepository(db).get_many(user_id, [c.id for c in concepts])
+    return all((prog := progress_map.get(c.id)) is not None and prog.state == "mastered" for c in concepts)
+
+
+def _try_unlock_achievement(db: Session, user_id: int, achievement_key: str) -> None:
+    """Server-side unlock attempt — the catalog verifier re-checks the
+    precondition, so calling it is safe even when the criteria regressed
+    between the caller's check and the write."""
+    from services.achievement_service import AchievementCriteriaNotMetError, unlock_achievement
+
+    try:
+        unlock_achievement(db, user_id, achievement_key)
+    except AchievementCriteriaNotMetError:
+        pass
+
+
+def _award_mastery_gamification(
+    db: Session,
+    user_id: int,
+    concept: Concept,
+    prog: ConceptProgress,
+) -> GamificationResult | None:
+    """Emit the evidence-scaled mastery award + path-completion bonus (#2720).
+
+    Returns the mastery ``GamificationResult``, or ``None`` when the award
+    was already granted in a previous mastery (one-shot per concept per
+    user). Path-completion bonus and achievement unlocks are idempotent and
+    always evaluated — they cannot double-fire thanks to their dedup keys /
+    the achievements unique constraint.
+    """
+    from services.gamification_engine import process_event
+
+    prereqs = _prereq_index(ConceptRepository(db).list_edges(concept.path_id))
+    evidence = _mastery_evidence(db, user_id, concept, prog, prereqs)
+    tier = _mastery_tier(evidence)
+
+    gami: GamificationResult | None = None
+    if not _mastery_already_awarded(db, user_id, concept.id):
+        gami = process_event(
+            db,
+            CONCEPT_MASTERED_EVENT_TYPES[tier - 1],
+            {
+                "concept_id": concept.id,
+                "path_id": concept.path_id,
+                "evidence_tier": tier,
+                "checklist_done": evidence.checklist_done,
+                "checklist_total": evidence.checklist_total,
+                "focus_sessions": evidence.focus_sessions,
+                "note_edits": evidence.note_edits,
+                "depth": evidence.depth,
+            },
+            dedup_key=concept_mastery_dedup_key(concept.id),
+            user_id=user_id,
+        )
+
+    if _path_fully_mastered(db, user_id, concept.path_id):
+        process_event(
+            db,
+            LEARNING_PATH_COMPLETED_EVENT,
+            {"path_id": concept.path_id, "concept_id": concept.id},
+            dedup_key=path_completed_dedup_key(concept.path_id),
+            user_id=user_id,
+        )
+        _try_unlock_achievement(db, user_id, "path_complete")
+
+    _try_unlock_achievement(db, user_id, "first_concept_mastered")
+    mastered_total = int(
+        db.query(func.count(ConceptProgress.id))
+        .filter(ConceptProgress.user_id == user_id, ConceptProgress.state == "mastered")
+        .scalar()
+        or 0
+    )
+    if mastered_total >= 10:
+        _try_unlock_achievement(db, user_id, "ten_concepts_mastered")
+    return gami
+
+
+def ensure_concept_study_linkable(db: Session, user_id: int, concept_id: int) -> Concept:
+    """Validate ``concept_id`` for binding a focus session (#2720).
+
+    ``focus_service.start_session`` calls this when the client links a
+    session to a concept: the concept must be visible to the user and not
+    ``locked`` — study evidence may only accrue on concepts the learner can
+    actually reach. Raises ``ResourceNotFoundError`` for invisible/foreign
+    concepts and ``ConflictError`` for locked ones.
+    """
+    concept = _get_visible_concept(db, user_id, concept_id)
+    prereqs = _prereq_index(ConceptRepository(db).list_edges(concept.path_id))
+    progress_map = ConceptProgressRepository(db).get_many(user_id, [concept_id, *prereqs.get(concept_id, [])])
+    if effective_state(concept_id, prereqs.get(concept_id, []), progress_map) == "locked":
+        raise ConflictError("Concept is locked — master its prerequisites first")
+    return concept
+
+
 def master_concept(db: Session, user_id: int, concept_id: int) -> dict[str, Any]:
     """POST …/master — mark mastered, then propagate availability.
 
     Idempotent (already-mastered is a 200 no-op). A ``locked`` concept cannot
     be mastered — the state machine only advances ``available → mastered``,
     so mastery can never leapfrog unmet prerequisites.
+
+    A fresh mastery emits the evidence-scaled ``concept_mastered_tN`` XP
+    award plus, when the path completes, the one-shot
+    ``learning_path_completed`` bonus and catalog achievement unlocks
+    (#2720). The response carries ``gamification`` — the award's
+    ``GamificationResult`` as a dict, ``None`` on a no-op or re-award.
     """
     concept = _get_visible_concept(db, user_id, concept_id)
     prereqs = _prereq_index(ConceptRepository(db).list_edges(concept.path_id))
     progress_map = ConceptProgressRepository(db).get_many(user_id, [concept_id, *prereqs.get(concept_id, [])])
     state = effective_state(concept_id, prereqs.get(concept_id, []), progress_map)
     if state == "mastered":
-        return _concept_detail(concept, prereqs, progress_map)
+        detail = _concept_detail(concept, prereqs, progress_map)
+        detail["gamification"] = None
+        return detail
     if state == "locked":
         raise ConflictError("Concept is locked — master its prerequisites first")
     prog = _get_or_create_progress(db, user_id, concept_id, state)
@@ -523,8 +817,11 @@ def master_concept(db: Session, user_id: int, concept_id: int) -> dict[str, Any]
     refresh_availability(db, user_id, concept.path_id)
     _sync_vault_note(db, user_id, concept, prog)
     db.commit()
+    gami = _award_mastery_gamification(db, user_id, concept, prog)
     progress_map[concept_id] = prog
-    return _concept_detail(concept, prereqs, progress_map)
+    detail = _concept_detail(concept, prereqs, progress_map)
+    detail["gamification"] = vars(gami) if gami is not None else None
+    return detail
 
 
 def reset_concept(db: Session, user_id: int, concept_id: int) -> dict[str, Any]:
@@ -755,15 +1052,21 @@ def add_requirement(db: Session, user_id: int, concept_id: int, prerequisite_id:
 
 
 __all__ = [
+    "CONCEPT_MASTERED_EVENT_TYPES",
+    "CONCEPT_STUDY_SESSION_EVENT",
+    "LEARNING_PATH_COMPLETED_EVENT",
     "MAX_STUDY_ITEMS",
     "SLUG_RE",
+    "MasteryEvidence",
     "add_requirement",
+    "concept_mastery_dedup_key",
     "create_concept",
     "create_path",
     "delete_concept",
     "delete_path",
     "delete_progress",
     "effective_state",
+    "ensure_concept_study_linkable",
     "get_frontier",
     "get_global_graph",
     "get_path_detail",
@@ -771,6 +1074,7 @@ __all__ = [
     "list_path_summaries",
     "master_concept",
     "open_concept",
+    "path_completed_dedup_key",
     "refresh_availability",
     "reset_concept",
     "set_done_items",

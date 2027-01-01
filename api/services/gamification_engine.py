@@ -85,6 +85,19 @@ DEFAULT_XP_TABLE = {
     # Focus Mode v2 (#1912): bonus for a session completed with zero
     # distractions, dedup-keyed per session id so replays never double-award.
     "focus_clean_session": 25,
+    # Learning Paths (#2720, epic #2713): mastery XP is evidence-scaled —
+    # completing a concept is always allowed, but the award scales with
+    # server-verifiable study evidence (persisted checklist, concept-linked
+    # focus sessions, managed-note edits), coordinated with this economy
+    # rather than parallel to it. The three concept_mastered_* tiers are the
+    # same logical award at different prices — dedup-keyed per concept so a
+    # reset → re-master cycle can never re-pay. concept_study_session is the
+    # repeatable one (decays within the day like all repeat work).
+    "concept_study_session": 10,
+    "concept_mastered_t1": 5,
+    "concept_mastered_t2": 50,
+    "concept_mastered_t3": 100,
+    "learning_path_completed": 150,
 }
 
 # Plant growth is re-keyed onto the 1–100 level curve (#1828): the seven
@@ -278,6 +291,16 @@ DEFAULT_STREAK_ADVANCING_EVENTS = frozenset(
         "ritual_startup_fast",
         "ritual_primary_completed",
         "ritual_day_closed",
+        # Learning Paths (#2720): a linked study session counts as the day's
+        # meaningful action — a distinct event type, not a literal
+        # daily_activity row (the daily bonus stays engine-derived). Mastery
+        # and path completion are real accomplishments on par with
+        # goal_completed.
+        "concept_study_session",
+        "concept_mastered_t1",
+        "concept_mastered_t2",
+        "concept_mastered_t3",
+        "learning_path_completed",
     }
 )
 
@@ -304,6 +327,13 @@ WEIGHTING_EXEMPT_EVENTS = frozenset(
         "ritual_streak_milestone_7",
         "ritual_streak_milestone_30",
         "ritual_streak_milestone_100",
+        # Learning Paths (#2720): mastery/path awards are dedup-keyed
+        # one-shots per concept/path — they can never repeat within a day,
+        # same contract as the other once-per-period rows above.
+        "concept_mastered_t1",
+        "concept_mastered_t2",
+        "concept_mastered_t3",
+        "learning_path_completed",
     }
 )
 

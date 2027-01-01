@@ -32,6 +32,9 @@ MAX_IMPORT_BODY_BYTES = focus_service.MAX_IMPORT_BYTES
 class SessionStart(BaseModel):
     client_session_id: str = Field(min_length=1, max_length=64)
     note_id: int | None = None
+    # Learning Paths (#2720): optional link to the concept being studied —
+    # server-verified at start time (visible to the user, not locked).
+    concept_id: int | None = None
     planned_minutes: int = Field(default=25, ge=1, le=24 * 60)
 
 
@@ -67,6 +70,7 @@ def _serialize_session(s: FocusSession) -> dict:
         "id": s.id,
         "user_id": s.user_id,
         "note_id": s.note_id,
+        "concept_id": s.concept_id,
         "client_session_id": s.client_session_id,
         "started_at": s.started_at.isoformat() if s.started_at else None,
         "ended_at": s.ended_at.isoformat() if s.ended_at else None,
@@ -103,7 +107,7 @@ def start_session(
     """Start (or idempotently re-fetch) a focus session."""
     try:
         session, _created = focus_service.start_session(
-            db, user_id, data.client_session_id, data.note_id, data.planned_minutes
+            db, user_id, data.client_session_id, data.note_id, data.planned_minutes, data.concept_id
         )
     except FocusError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
@@ -155,18 +159,19 @@ def finish_session(
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
 ) -> Any:
-    """Close a session. Clean completions award ``focus_clean_session`` XP."""
+    """Close a session. Clean completions award ``focus_clean_session`` XP;
+    concept-linked completions also award ``concept_study_session`` (#2720)."""
     try:
-        session, gami = focus_service.finish_session(
+        session, awards = focus_service.finish_session(
             db, user_id, session_id, data.status, data.elapsed_seconds, data.pomodoros_done
         )
     except FocusError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     return {
         **_serialize_session(session),
-        "xp_awarded": gami.xp_awarded if gami else 0,
-        "xp_events": ["focus_clean_session"] if gami and gami.xp_awarded else [],
-        "message": gami.message if gami else "",
+        "xp_awarded": sum(gami.xp_awarded for _event, gami in awards),
+        "xp_events": [event for event, gami in awards if gami.xp_awarded],
+        "message": " · ".join(gami.message for _event, gami in awards if gami.message),
     }
 
 

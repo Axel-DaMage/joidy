@@ -3534,6 +3534,18 @@
     "plant_tree": {
       "title": "Albero",
       "description": "La tua pianta raggiunge la fase di albero"
+    },
+    "first_concept_mastered": {
+      "title": "Primo concetto",
+      "description": "Padroneggia il tuo primo concetto"
+    },
+    "ten_concepts_mastered": {
+      "title": "Erudito",
+      "description": "Padroneggia 10 concetti"
+    },
+    "path_complete": {
+      "title": "Apripista",
+      "description": "Completa un percorso di apprendimento"
     }
   },
   "colorNames": {

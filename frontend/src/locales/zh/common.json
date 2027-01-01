@@ -3534,6 +3534,18 @@
     "plant_tree": {
       "title": "大树",
       "description": "你的植物到达大树阶段"
+    },
+    "first_concept_mastered": {
+      "title": "首个概念",
+      "description": "掌握你的第一个概念"
+    },
+    "ten_concepts_mastered": {
+      "title": "学者",
+      "description": "掌握 10 个概念"
+    },
+    "path_complete": {
+      "title": "开拓者",
+      "description": "完成一条学习路径"
     }
   },
   "colorNames": {
