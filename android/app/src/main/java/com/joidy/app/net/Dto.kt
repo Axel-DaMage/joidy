@@ -114,6 +114,15 @@ data class GoalDto(
     @SerialName("updated_at") val updatedAt: String? = null,
 )
 
+/** POST /goals/{id}/checkin body — marks the goal done for the local day
+ *  (notification "Mark done" action, #2738). `source` is server-side
+ *  Literal["manual","ritual","system"]. */
+@Serializable
+data class GoalDayCheckIn(
+    @SerialName("check_date") val checkDate: String? = null,
+    val source: String = "manual",
+)
+
 // ── Personal streaks (api/routers/personal_streaks.py::_streak_to_dict) ───────
 
 @Serializable

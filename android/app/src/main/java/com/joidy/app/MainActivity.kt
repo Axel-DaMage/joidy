@@ -17,6 +17,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.lifecycle.viewmodel.initializer
+import com.joidy.app.feature.timers.DeepLinks
 import com.joidy.app.login.LoginScreen
 import com.joidy.app.net.SessionState
 import com.joidy.app.onboarding.OnboardingScreen
@@ -37,6 +38,7 @@ class MainActivity : ComponentActivity() {
         pendingPairLink.value = intent?.dataString
 
         val container = (application as JoidyApp).container
+        container.deepLinkRoute.value = intent?.getStringExtra(DeepLinks.EXTRA_ROUTE)
 
         setContent {
             JoidyTheme {
@@ -85,6 +87,11 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         intent.dataString?.let { pendingPairLink.value = it }
+        // Notification taps while the activity is already running — AppShell
+        // consumes the route and navigates.
+        intent.getStringExtra(DeepLinks.EXTRA_ROUTE)?.let {
+            (application as JoidyApp).container.deepLinkRoute.value = it
+        }
     }
 }
 

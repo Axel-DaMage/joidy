@@ -15,6 +15,15 @@
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <!-- Native notifications for timers/realtime events (#2738) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Timers + realtime bridge foreground service (#2738): the specialUse
+         type covers "holds an authenticated /ws connection + runs exact
+         pomodoro deadlines" — no better declared type exists. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <application
         android:name=".JoidyApp"
@@ -44,5 +53,29 @@
                 <data android:scheme="joidy-pair" />
             </intent-filter>
         </activity>
+
+        <!-- #2738 — timers + realtime notification bridge. specialUse is the
+             only honest type for "persistent /ws connection + exact timer
+             deadlines"; Android 14 requires the subtype property. -->
+        <service
+            android:name=".feature.timers.TimerService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Pomodoro/focus countdown timers with exact alarms and the realtime WebSocket bridge that turns server events into native notifications" />
+        </service>
+
+        <receiver
+            android:name=".feature.timers.TimerAlarmReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".feature.timers.BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>
