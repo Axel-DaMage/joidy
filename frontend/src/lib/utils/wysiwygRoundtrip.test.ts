@@ -22,7 +22,7 @@ vi.mock('$app/env', () => ({ browser: true, dev: false }));
 import { marked } from 'marked';
 import TurndownService from 'turndown';
 import { gfm as turndownGfm } from 'turndown-plugin-gfm';
-import { restoreCalloutMarkers, tagCalloutBlockquotes } from './markdown';
+import { restoreCalloutMarkers, restoreWikilinks, tagCalloutBlockquotes } from './markdown';
 
 function makeTurndown(): TurndownService {
   const turndown = new TurndownService({
@@ -132,5 +132,60 @@ describe('WYSIWYG callout round-trip (#2528)', () => {
     const html = String(marked.parse(md, { gfm: true }));
     const back = restoreCalloutMarkers(makeTurndown().turndown(html));
     expect(back).toContain('> just a quote');
+  });
+});
+
+describe('WYSIWYG wikilink round-trip (#2687)', () => {
+  // Mirrors WysiwygEditor.htmlToMarkdown: marked → (TipTap document text) →
+  // turndown → restoreWikilinks. Turndown escapes literal [[…]] text into
+  // \[\[…\]\] — the bug that corrupted wikilinks/embeds on save.
+  const serialize = (md: string) =>
+    restoreWikilinks(
+      makeTurndown().turndown(String(marked.parse(md, { gfm: true, breaks: true })))
+    );
+
+  it('restores [[wikilinks]] and ![[embeds]] escaped by turndown', () => {
+    const back = serialize('Link a [[Nota de prueba E2E]] y ![[img.png]] embed.');
+    expect(back).toContain('[[Nota de prueba E2E]]');
+    expect(back).toContain('![[img.png]]');
+    expect(back).not.toContain('\\[');
+  });
+
+  it('restores [[title|alias]] links', () => {
+    const back = serialize('See [[Note Title|pretty alias]] here.');
+    expect(back).toContain('[[Note Title|pretty alias]]');
+  });
+
+  it('keeps wikilinks inside blockquotes and list items', () => {
+    expect(serialize('> quote with [[Note]] inside')).toContain('[[Note]]');
+    expect(serialize('- item [[Other Note]]')).toContain('[[Other Note]]');
+  });
+
+  it('undoes turndown escapes inside the target so titles stay verbatim', () => {
+    // `*` and `_` inside titles serialize as \* / \_ — the restore must not
+    // leave those backslashes inside the reconstructed link.
+    expect(serialize('See [[a*b_c]]')).toContain('[[a*b_c]]');
+  });
+
+  it('is a stable loop — a second round-trip is identical', () => {
+    const md = 'Link a [[Nota de prueba E2E]] y ![[img.png]] embed.';
+    const once = serialize(md);
+    expect(serialize(once)).toBe(once);
+  });
+
+  it('leaves escaped wikilinks inside fenced code untouched', () => {
+    // Code documenting the literal escape syntax keeps its backslashes.
+    const back = serialize('```\n\\[\\[x\\]\\]\n```');
+    expect(back).toContain('\\[\\[x\\]\\]');
+  });
+
+  it('does not unescape brackets that are not wikilinks', () => {
+    const input = 'plain \\[x\\] and \\[not a link\\] stay\n';
+    expect(restoreWikilinks(input)).toBe(input);
+  });
+
+  it('requires a non-empty target', () => {
+    const input = 'empty \\[\\[\\]\\] and blank \\[\\[ \\]\\] stay';
+    expect(restoreWikilinks(input)).toBe(input);
   });
 });
