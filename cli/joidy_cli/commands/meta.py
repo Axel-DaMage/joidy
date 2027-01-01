@@ -125,6 +125,9 @@ _READ_ONLY_VERBS = {
     "tools",
     "actions",
     "me",
+    # #2721 — learning paths read surface.
+    "show",
+    "next",
 }
 
 _CONFIRM_VERBS = {
@@ -137,6 +140,7 @@ _CONFIRM_VERBS = {
     "purge",
     "revoke",
     "revoke-sessions",
+    "forget",
 }
 
 

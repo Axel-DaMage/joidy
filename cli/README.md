@@ -69,6 +69,7 @@ export JOIDY_TOKEN=<jwt>
 | `streaks` | `ls` (`list`), `get`, `new` (`create`), `edit`, `checkin` (`check-in`), `uncheckin`, `freeze`, `fail`, `history`, `stats`, `categories`, `rm` (`delete`) |
 | `tags` | `ls` (`list`), `new` (`create`), `set-parent`, `tree`, `graph` |
 | `skills` | `ls` (`list`), `tree`, `sync` |
+| `learn` | `paths` (`ls`/`create`/`edit`/`rm`), `show <path>`, `tree <path>`, `graph [path]`, `next`, `open <concept>`, `items <concept>`, `check <concept> <index>`, `done` (`master`), `reset`, `forget`, `concepts` (`add`/`edit`/`rm`), `requires` (`add`) — Learning Paths surface; `<concept>`/`<path>` accept a slug or numeric id, `--path` scopes slug lookups |
 | `ai` | `chat`, `history`, `clear-history`, `classify`, `cluster`, `daily-recap`, `usage` (`status`) |
 | `agent` | `chat` (`--session-id`), `tools`, `settings` (`--enable`/`--disable`/`--auto-confirm`/`--no-auto-confirm`), `actions` (`--status`, `--limit`), `confirm <id>...`, `reject <id>` — the `/agent-tools` tool-calling surface (pending write approvals) |
 | `config` | `list` (`ls`), `get`, `set`, `keys`, `gamification` (pass `--user` for `/user-settings`), `setup-status`, `setup` |
