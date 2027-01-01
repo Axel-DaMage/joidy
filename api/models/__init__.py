@@ -15,6 +15,7 @@ from .google_calendar_sync import *
 from .google_event_deletion import *
 from .google_token import *
 from .integration_token import *
+from .learn import *
 from .mood_entry import *
 from .note import *
 from .personal_streaks import *

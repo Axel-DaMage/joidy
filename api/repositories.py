@@ -12,6 +12,7 @@ from models.config import SystemConfig
 from models.gamification import StreakRecord, UserStats, XPEvent
 from models.github import GitHubItem, GitHubRepo
 from models.goal import Goal, GoalState
+from models.learn import Concept, ConceptProgress, LearningPath, concept_prerequisites
 from models.personal_streaks import StreakCheckIn
 from models.skill import Skill
 from services.timezone_utils import get_logical_today
@@ -212,6 +213,77 @@ class SkillRepository(BaseRepository[Skill]):
 class StreakCheckInRepository(BaseRepository[StreakCheckIn]):
     def __init__(self, db: Session) -> None:
         super().__init__(db, StreakCheckIn)
+
+
+# ─── Learning Paths ──────────────────────────────────────────────────────────
+
+
+class LearningPathRepository(BaseRepository[LearningPath]):
+    def __init__(self, db: Session) -> None:
+        super().__init__(db, LearningPath)
+
+    def list_visible(self, user_id: int) -> list[LearningPath]:
+        """System catalog plus the user's own paths, in display order."""
+        return (
+            self._db.query(LearningPath)
+            .filter((LearningPath.user_id.is_(None)) | (LearningPath.user_id == user_id))
+            .order_by(LearningPath.sort_order, LearningPath.title)
+            .all()
+        )
+
+    def get_by_slug(self, slug: str) -> LearningPath | None:
+        return self._db.query(LearningPath).filter(LearningPath.slug == slug).first()
+
+
+class ConceptRepository(BaseRepository[Concept]):
+    def __init__(self, db: Session) -> None:
+        super().__init__(db, Concept)
+
+    def list_by_path(self, path_id: int) -> list[Concept]:
+        return (
+            self._db.query(Concept).filter(Concept.path_id == path_id).order_by(Concept.sort_order, Concept.title).all()
+        )
+
+    def list_edges(self, path_id: int) -> list[tuple[int, int]]:
+        """``(concept_id, prerequisite_id)`` pairs for every concept in a path."""
+        return [
+            (row.concept_id, row.prerequisite_id)
+            for row in self._db.query(concept_prerequisites)
+            .join(Concept, Concept.id == concept_prerequisites.c.concept_id)
+            .filter(Concept.path_id == path_id)
+            .all()
+        ]
+
+    def get_by_path_and_slug(self, path_id: int, slug: str) -> Concept | None:
+        return self._db.query(Concept).filter(Concept.path_id == path_id, Concept.slug == slug).first()
+
+
+class ConceptProgressRepository(BaseRepository[ConceptProgress]):
+    def __init__(self, db: Session) -> None:
+        super().__init__(db, ConceptProgress)
+
+    def get_for(self, user_id: int, concept_id: int) -> ConceptProgress | None:
+        return (
+            self._db.query(ConceptProgress)
+            .filter(ConceptProgress.user_id == user_id, ConceptProgress.concept_id == concept_id)
+            .first()
+        )
+
+    def get_many(self, user_id: int, concept_ids: list[int]) -> dict[int, ConceptProgress]:
+        if not concept_ids:
+            return {}
+        rows = (
+            self._db.query(ConceptProgress)
+            .filter(ConceptProgress.user_id == user_id, ConceptProgress.concept_id.in_(concept_ids))
+            .all()
+        )
+        return {row.concept_id: row for row in rows}
+
+    def list_for_user(self, user_id: int, path_id: int | None = None) -> list[ConceptProgress]:
+        query = self._db.query(ConceptProgress).filter(ConceptProgress.user_id == user_id)
+        if path_id is not None:
+            query = query.join(Concept, Concept.id == ConceptProgress.concept_id).filter(Concept.path_id == path_id)
+        return query.all()
 
 
 # ─── Config ──────────────────────────────────────────────────────────────────
