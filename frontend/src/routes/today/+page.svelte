@@ -476,6 +476,10 @@
     box-sizing: border-box;
     height: 100%;
     overflow-y: auto;
+    /* Single-column layout: center the grid block vertically when it is
+       shorter than the viewport. `safe` falls back to top-aligned when the
+       content overflows, so the top row can never be clipped unreachable. */
+    justify-content: safe center;
   }
 
   /* Mobile-first: single column; two balanced columns on wider screens.
@@ -487,6 +491,11 @@
     gap: var(--s2);
     align-items: stretch;
     align-content: start;
+    /* ≥900px the grid is flex:1 (full viewport height) while rows stay
+       content-sized — center the row group vertically instead of pinning it
+       to the top with dead space below. `safe` degrades to `start` on
+       overflow or older engines, matching the previous behavior. */
+    align-content: safe center;
   }
   @media (min-width: 900px) {
     .today-grid {
