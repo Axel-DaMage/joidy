@@ -674,6 +674,7 @@
       "firstSeen": "Pierwsze logowanie",
       "expires": "Wygasa",
       "revoke": "Odwołaj",
+      "revokeOthers": "Odwołaj pozostałe",
       "sessionRevoked": "Sesja odwołana",
       "sessionsEmpty": "Nie znaleziono aktywnych sesji.",
       "apiDown": "Zarządzanie profilem i hasłem wymaga API użytkowników, które nie jest jeszcze dostępne w tym backendzie.",

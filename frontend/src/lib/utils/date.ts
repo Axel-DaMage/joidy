@@ -26,6 +26,14 @@ export function formatRelativeDate(date: string | Date): string {
   const d = typeof date === 'string' ? new Date(date) : date;
   const now = new Date();
   const diffMs = now.getTime() - d.getTime();
+
+  // Future timestamps (session expiry, scheduled items) have no "ago" form —
+  // without this guard the negative diffDays fell into the `days` branch and
+  // rendered garbage like "hace -1d" (#2730).
+  if (diffMs < 0) {
+    return d.toLocaleDateString(getLocale(), { day: 'numeric', month: 'short' });
+  }
+
   const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
 
   if (diffDays === 0) {

@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 
 vi.mock('$app/env', () => ({ browser: true, dev: false }));
 
-import { localDayKey, parseLocalDate } from './date';
+import { localDayKey, parseLocalDate, formatRelativeDate } from './date';
 
 describe('parseLocalDate (#1306)', () => {
   it('parses a date-only string as a local date, not UTC midnight', () => {
@@ -41,5 +41,23 @@ describe('localDayKey (#1306)', () => {
 
   it('zero-pads month and day', () => {
     expect(localDayKey(new Date(2026, 1, 3))).toBe('2026-02-03');
+  });
+});
+
+describe('formatRelativeDate (#2730)', () => {
+  it('renders future timestamps as an absolute date, never "hace -Nd"', () => {
+    const future = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    const out = formatRelativeDate(future);
+    expect(out).not.toMatch(/-/);
+    expect(out).toContain(String(future.getDate()));
+  });
+
+  it('still renders past timestamps relatively', () => {
+    const past = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    const out = formatRelativeDate(past);
+    // Past dates keep the relative form — never the absolute fallback.
+    expect(out).not.toBe(
+      past.toLocaleDateString('en', { day: 'numeric', month: 'short' })
+    );
   });
 });

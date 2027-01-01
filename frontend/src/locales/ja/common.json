@@ -674,6 +674,7 @@
       "firstSeen": "初回ログイン",
       "expires": "有効期限",
       "revoke": "取り消す",
+      "revokeOthers": "他をすべて取り消す",
       "sessionRevoked": "セッションを取り消しました",
       "sessionsEmpty": "アクティブなセッションが見つかりません。",
       "apiDown": "プロフィールとパスワードの管理にはユーザー API が必要ですが、このバックエンドではまだ利用できません。",

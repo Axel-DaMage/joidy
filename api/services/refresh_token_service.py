@@ -149,6 +149,16 @@ def revoke_family_by_jti(db: Session, jti: str) -> bool:
     return True
 
 
+def _aware_utc(dt: datetime) -> datetime:
+    """Reattach UTC to a naive ``DateTime`` column value.
+
+    Columns store UTC instants without tzinfo; serializing them naive makes
+    clients parse the ISO string as *local* time, shifting every timestamp
+    by the viewer's UTC offset (#2730).
+    """
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
+
+
 def list_families(db: Session, user_id: int) -> list[dict]:
     """Return ``user_id``'s live token families for the sessions API (#2588).
 
@@ -157,7 +167,8 @@ def list_families(db: Session, user_id: int) -> list[dict]:
     still report families all-or-nothing. Each entry aggregates the family's
     rows: ``first_seen_at`` is the family's first ``issued_at`` (the login
     that started it), ``last_active_at`` the latest ``issued_at`` (the last
-    rotation), and ``expires_at`` the furthest expiry still claimable.
+    rotation), and ``expires_at`` the furthest expiry still claimable. All
+    timestamps come back tz-aware UTC so API consumers parse them correctly.
     """
     now = _now()
     rows = db.execute(
@@ -178,9 +189,9 @@ def list_families(db: Session, user_id: int) -> list[dict]:
     return [
         {
             "family_id": family_id,
-            "first_seen_at": first_seen_at,
-            "last_active_at": last_active_at,
-            "expires_at": expires_at,
+            "first_seen_at": _aware_utc(first_seen_at),
+            "last_active_at": _aware_utc(last_active_at),
+            "expires_at": _aware_utc(expires_at),
         }
         for family_id, first_seen_at, last_active_at, expires_at in rows
     ]
@@ -220,25 +231,25 @@ def revoke_by_family_id(db: Session, family_id: str, user_id: int) -> bool:
     return True
 
 
-def revoke_all_for_user(db: Session, user_id: int) -> int:
+def revoke_all_for_user(db: Session, user_id: int, keep_family_id: str | None = None) -> int:
     """Revoke every family of ``user_id`` (deactivation/deletion #2587, admin revocation #2588).
 
-    Returns the number of distinct sessions (families) marked — rotation can
-    leave several token rows inside one family, while already-revoked rows are
-    skipped so re-running is idempotent.
+    ``keep_family_id`` spares one family — the caller's own session when a
+    user bulk-revokes their *other* logins (#2730). Returns the number of
+    distinct sessions (families) marked — rotation can leave several token
+    rows inside one family, while already-revoked rows are skipped so
+    re-running is idempotent.
     """
-    family_ids = {
-        row[0]
-        for row in db.execute(
-            select(RefreshToken.family_id).where(
-                RefreshToken.user_id == user_id,
-                RefreshToken.revoked_at.is_(None),
-            )
-        ).all()
-    }
+    stmt = select(RefreshToken.family_id).where(
+        RefreshToken.user_id == user_id,
+        RefreshToken.revoked_at.is_(None),
+    )
+    if keep_family_id is not None:
+        stmt = stmt.where(RefreshToken.family_id != keep_family_id)
+    family_ids = {row[0] for row in db.execute(stmt).all()}
     if not family_ids:
         return 0
-    db.execute(
+    update_stmt = (
         update(RefreshToken)
         .where(
             RefreshToken.user_id == user_id,
@@ -246,6 +257,9 @@ def revoke_all_for_user(db: Session, user_id: int) -> int:
         )
         .values(revoked_at=_now())
     )
+    if keep_family_id is not None:
+        update_stmt = update_stmt.where(RefreshToken.family_id != keep_family_id)
+    db.execute(update_stmt)
     db.commit()
     return len(family_ids)
 

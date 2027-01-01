@@ -674,6 +674,7 @@
       "firstSeen": "Zuerst gesehen",
       "expires": "Läuft ab",
       "revoke": "Widerrufen",
+      "revokeOthers": "Alle anderen widerrufen",
       "sessionRevoked": "Sitzung widerrufen",
       "sessionsEmpty": "Keine aktiven Sitzungen gefunden.",
       "apiDown": "Profil- und Passwortverwaltung benötigen die Benutzer-API, die auf diesem Backend noch nicht verfügbar ist.",

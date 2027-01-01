@@ -159,6 +159,96 @@ def test_list_sessions_hides_revoked_and_expired(client: TestClient, db_session)
 def test_list_sessions_requires_auth(client_no_auth: TestClient):
     assert client_no_auth.get("/auth/sessions").status_code == 401
     assert client_no_auth.delete("/auth/sessions/whatever").status_code == 401
+    assert client_no_auth.delete("/auth/sessions/others").status_code == 401
+
+
+def test_list_sessions_timestamps_carry_utc_offset(client: TestClient, db_session):
+    """Naive ISO datetimes parse as *local* time in JS — every session
+    timestamp must serialize with an explicit offset (#2730)."""
+    _seed_token(db_session, user_id=1, family_id="fam-tz", jti="jti-tz")
+
+    response = client.get("/auth/sessions")
+    assert response.status_code == 200
+    session = response.json()["sessions"][0]
+    for field in ("first_seen_at", "last_active_at", "expires_at"):
+        # Pydantic emits UTC-aware datetimes with a ``Z`` suffix.
+        assert session[field].endswith("Z"), session[field]
+
+
+# ---------------------------------------------------------------------------
+# DELETE /auth/sessions/others
+# ---------------------------------------------------------------------------
+
+
+def test_revoke_others_keeps_current_family(client: TestClient):
+    """Bulk self-revocation kills every family but the caller's own (#2730)."""
+    orig_password = settings.auth_password
+    orig_key = settings.secret_key
+    try:
+        settings.secret_key = "test-secret-key-for-sessions"
+        settings.auth_password = hash_password("s3cret")
+        mine = _login(client)
+        other = _login(client)
+        third = _login(client)
+
+        response = client.delete(
+            "/auth/sessions/others",
+            headers={"Authorization": f"Bearer {mine['access_token']}"},
+        )
+        assert response.status_code == 200
+        assert response.json()["revoked"] == 2
+
+        remaining = client.get(
+            "/auth/sessions",
+            headers={"Authorization": f"Bearer {mine['access_token']}"},
+        ).json()["sessions"]
+        assert [s["family_id"] for s in remaining] == [_family_of(mine["refresh_token"])]
+        assert remaining[0]["current"] is True
+
+        # The spared session still refreshes; the revoked ones are dead.
+        rotated = client.post("/auth/refresh", json={"refresh_token": mine["refresh_token"]})
+        assert rotated.status_code == 200
+        assert client.post("/auth/refresh", json={"refresh_token": other["refresh_token"]}).status_code == 401
+        assert client.post("/auth/refresh", json={"refresh_token": third["refresh_token"]}).status_code == 401
+    finally:
+        settings.auth_password = orig_password
+        settings.secret_key = orig_key
+
+
+def test_revoke_others_without_other_sessions(client: TestClient, db_session):
+    """Only the caller's family exists → nothing to revoke, still 200."""
+    _seed_token(db_session, user_id=1, family_id="fam-only", jti="jti-only")
+    token = create_access_token(user_id=1, username="user", family_id="fam-only")
+
+    response = client.delete(
+        "/auth/sessions/others",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 200
+    assert response.json()["revoked"] == 0
+
+
+def test_revoke_others_does_not_touch_other_users(client: TestClient, db_session):
+    """Bulk self-revocation is scoped to the caller — foreign families survive,
+    and the family named by the token's ``fam`` claim is the one spared."""
+    foreign = _seed_token(db_session, user_id=2, family_id="fam-foreign", jti="jti-foreign", username="bob")
+    kept = _seed_token(db_session, user_id=1, family_id="fam-mine-a", jti="jti-mine-a")
+    dropped = _seed_token(db_session, user_id=1, family_id="fam-mine-b", jti="jti-mine-b")
+    token = create_access_token(user_id=1, username="user", family_id="fam-mine-a")
+
+    response = client.delete(
+        "/auth/sessions/others",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 200
+    assert response.json()["revoked"] == 1
+
+    db_session.refresh(foreign)
+    db_session.refresh(kept)
+    db_session.refresh(dropped)
+    assert foreign.revoked_at is None
+    assert kept.revoked_at is None
+    assert dropped.revoked_at is not None
 
 
 # ---------------------------------------------------------------------------

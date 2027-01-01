@@ -674,6 +674,7 @@
       "firstSeen": "首次登录",
       "expires": "到期",
       "revoke": "撤销",
+      "revokeOthers": "撤销所有其他会话",
       "sessionRevoked": "会话已撤销",
       "sessionsEmpty": "未找到活跃会话。",
       "apiDown": "个人资料与密码管理需要用户 API,此后端尚未提供。",

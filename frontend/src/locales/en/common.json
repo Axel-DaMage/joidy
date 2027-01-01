@@ -674,6 +674,7 @@
       "firstSeen": "First seen",
       "expires": "Expires",
       "revoke": "Revoke",
+      "revokeOthers": "Revoke all others",
       "sessionRevoked": "Session revoked",
       "sessionsEmpty": "No active sessions found.",
       "apiDown": "Profile and password management need the users API, which is not available on this backend yet.",

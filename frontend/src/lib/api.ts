@@ -1730,6 +1730,8 @@ export const api = {
     /** Revoke one of the caller's own token families (#2588). */
     revokeSession: (familyId: string) =>
       req<void>('DELETE', `/auth/sessions/${encodeURIComponent(familyId)}`),
+    /** Revoke every session except the caller's current one (#2730). */
+    revokeOtherSessions: () => req<{ revoked: number }>('DELETE', '/auth/sessions/others'),
   },
 
   // Self-service profile + admin user CRUD (#2587). Admin routes answer 403
