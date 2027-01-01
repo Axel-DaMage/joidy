@@ -681,6 +681,32 @@ export function updateFolderMeta(path: string, meta: FolderMeta) {
   });
 }
 
+/**
+ * Re-key folder meta after a vault folder rename. Two key domains move
+ * together: tree-relative folder keys (`Old`, `Old/sub`) and file keys,
+ * which are full note source_paths under the vault root (`<vault>/Old/x.md`).
+ */
+export function renameFolderMeta(oldPath: string, newPath: string, vaultRoot: string) {
+  const root = vaultRoot.replace(/\/+$/, '');
+  const filePrefix = `${root}/${oldPath}`;
+  folderMetaStore.update((m) => {
+    const next: FolderMetaMap = {};
+    let changed = false;
+    for (const [key, meta] of Object.entries(m)) {
+      let newKey = key;
+      if (key === oldPath || key.startsWith(`${oldPath}/`)) {
+        newKey = `${newPath}${key.slice(oldPath.length)}`;
+      } else if (key === filePrefix || key.startsWith(`${filePrefix}/`)) {
+        newKey = `${root}/${newPath}${key.slice(filePrefix.length)}`;
+      }
+      if (newKey !== key) changed = true;
+      next[newKey] = meta;
+    }
+    if (changed) persistFolderMeta(next);
+    return next;
+  });
+}
+
 // The `joidy-folder-meta` key is wiped on session reset (logout / 401) since
 // it maps the user's vault folder paths (#1325) — mirror that in memory so a
 // later updateFolderMeta() cannot re-persist the previous user's paths.

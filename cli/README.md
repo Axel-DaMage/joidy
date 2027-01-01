@@ -82,7 +82,7 @@ export JOIDY_TOKEN=<jwt>
 | `calendar` | `ls` (`list`), `queue`, `new` (`create`), `edit`, `done`, `rm` (`delete`), `metrics` |
 | `planning` | `get`, `set` |
 | `mood` | `today`, `log` (`set`), `history`, `stats` |
-| `folders` | `ls` (`list`), `new` (`create`), `rm` (`delete`) |
+| `folders` | `ls` (`list`), `new` (`create`), `mv` (`rename`), `rm` (`delete`) |
 | `upload` | `image <file>`, `file <file>` (`--target uploads\|vault`, default `vault` → vault attachments dir) |
 | `push` | `vapid-key`, `subscribe` (`--endpoint/--p256dh/--auth` or `--file` with PushSubscription JSON), `unsubscribe`, `test --title --body` |
 | `metrics` | Prometheus exposition (`--output plain` for raw text; JSON mode wraps it as a string) |

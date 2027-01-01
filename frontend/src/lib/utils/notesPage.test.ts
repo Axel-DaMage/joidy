@@ -9,7 +9,11 @@ vi.mock('$app/paths', () => import('$lib/testing/kitPaths'));
 const { apiMock } = vi.hoisted(() => ({
 	apiMock: {
 		notes: { get: vi.fn(), list: vi.fn(async () => []) },
-		folders: { list: vi.fn(async () => ({ folders: ['Diario'] })), delete: vi.fn() },
+		folders: {
+			list: vi.fn(async () => ({ folders: ['Diario'] })),
+			delete: vi.fn(),
+			rename: vi.fn()
+		},
 		config: { get: vi.fn() }
 	}
 }));
@@ -52,6 +56,8 @@ import { makeNote } from '$lib/testing/fixtures';
 import { goto } from '$app/navigation';
 import * as ui from '$lib/stores/notesUi';
 import { notes } from '$lib/stores/notes';
+import { folderMetaStore } from '$lib/stores/settings';
+import { notifications } from '$lib/stores/notifications';
 import {
 	normalizeVaultFolder,
 	resolveManagedFolder,
@@ -67,6 +73,7 @@ import {
 	setSortMode,
 	handleContextMenu,
 	handleRename,
+	confirmRename,
 	handleMove,
 	handleDeleteNote,
 	handleDeleteFolder,
@@ -316,6 +323,89 @@ describe('folder deletion', () => {
 		expect(get(ui.deletingFolder)).toBeNull();
 		// Flush the fire-and-forget Promise.all chain.
 		await vi.waitFor(() => expect(apiMock.folders.delete).toHaveBeenCalledWith('f1'));
+	});
+});
+
+describe('folder rename', () => {
+	const folderNode = (path: string, name: string): import('$lib/utils/fileTree').FlatNode => ({
+		type: 'folder',
+		name,
+		path,
+		icon: 'Folder',
+		depth: 0,
+		childCount: 0
+	});
+
+	function armRename(path: string, name: string, value: string) {
+		ui.renamingNode.set(folderNode(path, name));
+		ui.renameValue.set(value);
+	}
+
+	beforeEach(() => {
+		folderMetaStore.set({});
+		notifications.set([]);
+		apiMock.folders.rename.mockResolvedValue({
+			status: 'ok',
+			old_path: 'a',
+			new_path: 'b',
+			paths_rewritten: 0,
+			config_keys_updated: []
+		});
+	});
+
+	it('renames a nested folder keeping its parent', async () => {
+		armRename('a/Old', 'Old', 'New');
+		await confirmRename();
+		expect(apiMock.folders.rename).toHaveBeenCalledWith('a/Old', 'a/New');
+		expect(apiMock.notes.list).toHaveBeenCalled();
+	});
+
+	it('treats a value containing "/" as a full vault-relative path', async () => {
+		armRename('a/Old', 'Old', 'x/y');
+		await confirmRename();
+		expect(apiMock.folders.rename).toHaveBeenCalledWith('a/Old', 'x/y');
+	});
+
+	it('migrates folder meta and collapsed paths to the new name', async () => {
+		ui.vaultPath.set('/vault');
+		folderMetaStore.set({
+			Old: { icon: 'Star', color: '#fff' },
+			'Old/sub': { icon: 'Moon', color: '#000' },
+			'/vault/Old/f.md': { icon: 'File', color: '#123' },
+			Other: { icon: 'Folder', color: '#456' }
+		});
+		ui.collapsed.set(new Set(['Old', 'Old/sub', 'Other']));
+
+		armRename('Old', 'Old', 'New');
+		await confirmRename();
+
+		const meta = get(folderMetaStore);
+		expect(meta.New).toEqual({ icon: 'Star', color: '#fff' });
+		expect(meta['New/sub']).toEqual({ icon: 'Moon', color: '#000' });
+		expect(meta['/vault/New/f.md']).toEqual({ icon: 'File', color: '#123' });
+		expect(meta.Other).toEqual({ icon: 'Folder', color: '#456' });
+		expect(meta.Old).toBeUndefined();
+		expect(JSON.parse(localStorage.getItem('joidy-folder-meta')!).New).toBeTruthy();
+
+		const collapsed = get(ui.collapsed);
+		expect([...collapsed].sort()).toEqual(['New', 'New/sub', 'Other']);
+	});
+
+	it('rejects an invalid folder path without calling the API', async () => {
+		armRename('Old', 'Old', 'a//b');
+		await confirmRename();
+		expect(apiMock.folders.rename).not.toHaveBeenCalled();
+		expect(get(notifications).at(-1)?.type).toBe('error');
+	});
+
+	it('keeps local state untouched when the API rename fails', async () => {
+		apiMock.folders.rename.mockRejectedValue(new Error('conflict'));
+		ui.collapsed.set(new Set(['Old']));
+		armRename('Old', 'Old', 'New');
+		await confirmRename();
+		expect(apiMock.folders.rename).toHaveBeenCalledWith('Old', 'New');
+		expect(get(ui.collapsed).has('Old')).toBe(true);
+		expect(get(notifications).at(-1)?.type).toBe('error');
 	});
 });
 

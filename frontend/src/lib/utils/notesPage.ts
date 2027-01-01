@@ -21,6 +21,7 @@ import {
   type SortMode,
 } from '$lib/utils/fileTree';
 import { showNotification } from '$lib/stores/notifications';
+import { renameFolderMeta } from '$lib/stores/settings';
 import { patchUserSettings } from '$lib/utils/userSettings';
 import { savePref } from '$lib/utils/persistedState';
 import { captureSnapshot } from '$lib/stores/pageSnapshots';
@@ -345,8 +346,49 @@ export async function confirmRename() {
     return;
   }
   ui.renamingNode.set(null);
+  const trimmed = value.trim();
   if (node.type === 'file' && node.note) {
-    await updateNote(node.note.id, { title: value.trim() });
+    await updateNote(node.note.id, { title: trimmed });
+    return;
+  }
+  if (node.type === 'folder') {
+    // A '/' in the input means "full vault-relative path" (nested move);
+    // otherwise the folder keeps its parent and only its name changes.
+    let newPath: string;
+    if (trimmed.includes('/')) {
+      newPath = trimmed;
+    } else {
+      const idx = node.path.lastIndexOf('/');
+      const parent = idx >= 0 ? node.path.slice(0, idx) : '';
+      newPath = parent ? `${parent}/${trimmed}` : trimmed;
+    }
+    if (!isValidFolderPath(newPath) || newPath === node.path) {
+      if (newPath !== node.path) {
+        showNotification(get(t)('settings.vault.folderInvalid'), 'error');
+      }
+      return;
+    }
+    try {
+      await api.folders.rename(node.path, newPath);
+    } catch (e) {
+      logger.error('[notes] Failed to rename folder:', e);
+      showNotification(get(t)('notesPage.renameFolderError'), 'error');
+      return;
+    }
+    // Retarget client-side per-path state: customized icons/colors are keyed
+    // by tree path and by vault-prefixed source_path (file meta), and the
+    // collapsed set holds tree paths.
+    renameFolderMeta(node.path, newPath, get(ui.vaultPath) || '/vault');
+    const collapsed = new Set(get(ui.collapsed));
+    for (const p of [...collapsed]) {
+      if (p === node.path || p.startsWith(`${node.path}/`)) {
+        collapsed.delete(p);
+        collapsed.add(`${newPath}${p.slice(node.path.length)}`);
+      }
+    }
+    ui.collapsed.set(collapsed);
+    if (get(ui.notesPrefsReady)) persist();
+    await refreshTree();
   }
 }
 

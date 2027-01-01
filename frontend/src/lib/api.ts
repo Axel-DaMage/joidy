@@ -3062,6 +3062,15 @@ export const api = {
     delete: async (path: string) => {
       return req('DELETE', `/folders/${encodeURIComponent(path)}`);
     },
+    rename: async (oldPath: string, newPath: string) => {
+      return req<{
+        status: string;
+        old_path: string;
+        new_path: string;
+        paths_rewritten: number;
+        config_keys_updated: string[];
+      }>('POST', '/folders/rename', { old_path: oldPath, new_path: newPath });
+    },
   },
 
   upload: {

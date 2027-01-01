@@ -1604,6 +1604,7 @@
     "recent": "Recentes",
     "calculator": "Calculadora",
     "createFolderError": "Erro ao criar pasta",
+    "renameFolderError": "Não foi possível renomear a pasta",
     "expandAll": "Expandir tudo",
     "collapseAll": "Recolher tudo",
     "deselectAll": "Desmarcar tudo",

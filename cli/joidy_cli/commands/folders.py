@@ -12,7 +12,7 @@ from .. import output
 from ..options import ApiUrlOpt, Flags, JQOpt, JSONOpt, NoColorOpt, OutputOpt, TokenOpt, YesOpt
 
 folders_app = typer.Typer(
-    help="List, create and delete vault folders (aliases: list, create, delete).",
+    help="List, create, rename and delete vault folders (aliases: list, create, rename, delete).",
     no_args_is_help=True,
 )
 
@@ -78,6 +78,36 @@ def rm(
     flags.emit(result if result is not None else {"status": "deleted", "path": path})
 
 
+@folders_app.command("mv")
+def mv(
+    ctx: typer.Context,
+    old_path: Annotated[str, typer.Argument(help="Current vault-relative folder path.")],
+    new_path: Annotated[str, typer.Argument(help="New vault-relative folder path (nested moves allowed).")],
+    json: JSONOpt = False,
+    output_format: OutputOpt = None,
+    jq: JQOpt = None,
+    yes: YesOpt = False,
+    no_color: NoColorOpt = False,
+    api_url: ApiUrlOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """Rename/move a vault folder on disk; managed-folder settings follow."""
+    flags = Flags.make(
+        ctx, json=json, output_format=output_format, jq=jq, yes=yes, no_color=no_color, api_url=api_url, token=token
+    )
+    for path in (old_path, new_path):
+        if path.startswith("/"):
+            output.die("folder paths must be vault-relative (cannot start with '/')", output.EXIT_USAGE)
+    result = client_mod.call(
+        flags.client(),
+        "POST",
+        "/folders/rename",
+        body={"old_path": old_path.rstrip("/"), "new_path": new_path.rstrip("/")},
+    )
+    flags.emit(result if result is not None else {"status": "ok"})
+
+
 folders_app.command("list", hidden=True)(ls)
 folders_app.command("create", hidden=True)(new)
 folders_app.command("delete", hidden=True)(rm)
+folders_app.command("rename", hidden=True)(mv)

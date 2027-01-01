@@ -1604,6 +1604,7 @@
     "recent": "最近",
     "calculator": "计算器",
     "createFolderError": "无法创建文件夹",
+    "renameFolderError": "无法重命名文件夹",
     "expandAll": "全部展开",
     "collapseAll": "全部折叠",
     "deselectAll": "取消全选",

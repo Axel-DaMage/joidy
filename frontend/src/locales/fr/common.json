@@ -1604,6 +1604,7 @@
     "recent": "Récentes",
     "calculator": "Calculatrice",
     "createFolderError": "Impossible de créer le dossier",
+    "renameFolderError": "Impossible de renommer le dossier",
     "expandAll": "Tout développer",
     "collapseAll": "Tout réduire",
     "deselectAll": "Tout désélectionner",

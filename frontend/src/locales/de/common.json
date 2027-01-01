@@ -1604,6 +1604,7 @@
     "recent": "Zuletzt",
     "calculator": "Rechner",
     "createFolderError": "Der Ordner konnte nicht erstellt werden",
+    "renameFolderError": "Der Ordner konnte nicht umbenannt werden",
     "expandAll": "Alle aufklappen",
     "collapseAll": "Alle zuklappen",
     "deselectAll": "Auswahl aufheben",

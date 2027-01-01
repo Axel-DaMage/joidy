@@ -1604,6 +1604,7 @@
     "recent": "Recientes",
     "calculator": "Calculadora",
     "createFolderError": "Error al crear carpeta",
+    "renameFolderError": "No se pudo renombrar la carpeta",
     "expandAll": "Expandir todo",
     "collapseAll": "Comprimir todo",
     "deselectAll": "Deseleccionar todo",
