@@ -414,6 +414,75 @@ export interface SkillTree {
   edges: SkillEdge[];
 }
 
+// ─── Learning Paths (#2718, epic #2713) — mirror of routers/learn.py ────────
+
+export type LearnNodeState = 'locked' | 'available' | 'mastered';
+
+export interface LearnPathSummary {
+  id: number;
+  slug: string;
+  title: string;
+  domain: string | null;
+  icon: string | null;
+  description: string | null;
+  sort_order: number;
+  is_custom: boolean;
+  total_concepts: number;
+  mastered_count: number;
+  available_count: number;
+  progress_pct: number;
+}
+
+/** Compact graph-node payload (GET /learn/paths/{slug}/graph, /learn/next). */
+export interface LearnNode {
+  id: number;
+  slug: string;
+  title: string;
+  summary: string | null;
+  state: LearnNodeState;
+  progress_pct: number;
+  done_items: number[];
+  total_items: number;
+  is_custom: boolean;
+}
+
+/** Full concept payload (detail endpoint + open/items/master/reset mutations). */
+export interface LearnConceptDetail extends LearnNode {
+  path_id: number;
+  sort_order: number;
+  study_items: string[];
+  prerequisite_ids: number[];
+  note_path: string | null;
+  mastered_at: string | null;
+  reset_count: number;
+}
+
+/** Prerequisite edge: `source` (dependent) requires `target` (prerequisite). */
+export interface LearnGraphEdge {
+  source: number;
+  target: number;
+}
+
+export interface LearnPathGraph {
+  path: LearnPathSummary;
+  nodes: LearnNode[];
+  edges: LearnGraphEdge[];
+}
+
+export interface LearnPathDetail extends LearnPathSummary {
+  concepts: LearnConceptDetail[];
+}
+
+export interface LearnGlobalGraph {
+  paths: LearnPathSummary[];
+  totals: { paths: number; concepts: number; mastered: number; available: number };
+}
+
+export interface LearnFrontierItem extends LearnNode {
+  path_slug: string;
+  path_title: string;
+}
+
 export type GoalContext = 'ANY' | 'MORNING' | 'NIGHT';
 export type GoalState = 'INBOX' | 'ACTIVE' | 'COMPLETED' | 'FAILED' | 'PAUSED' | 'CANCELLED';
 
@@ -1869,6 +1938,32 @@ export const api = {
     list: () => req<Skill[]>('GET', '/skills/'),
     tree: () => req<SkillTree>('GET', '/skills/tree'),
     sync: () => req<{ synced: number }>('POST', '/skills/sync'),
+  },
+
+  // Learning Paths (#2718): catalog reads + per-user mastery mutations.
+  learn: {
+    paths: (opts?: RequestOptions) =>
+      req<LearnPathSummary[]>('GET', '/learn/paths', undefined, opts),
+    graph: (opts?: RequestOptions) =>
+      req<LearnGlobalGraph>('GET', '/learn/graph', undefined, opts),
+    next: (limit = 20, opts?: RequestOptions) =>
+      req<LearnFrontierItem[]>('GET', `/learn/next?limit=${limit}`, undefined, opts),
+    path: (slug: string, opts?: RequestOptions) =>
+      req<LearnPathDetail>('GET', `/learn/paths/${encodeURIComponent(slug)}`, undefined, opts),
+    pathGraph: (slug: string, opts?: RequestOptions) =>
+      req<LearnPathGraph>('GET', `/learn/paths/${encodeURIComponent(slug)}/graph`, undefined, opts),
+    /** Idempotent open: materializes the progress row + checklist detail. */
+    openConcept: (conceptId: number) =>
+      req<LearnConceptDetail>('POST', `/learn/concepts/${conceptId}/open`),
+    /** Persist checked study_items indices (rejected while locked → 409). */
+    setItems: (conceptId: number, done: number[]) =>
+      req<LearnConceptDetail>('PUT', `/learn/concepts/${conceptId}/items`, { done }),
+    masterConcept: (conceptId: number) =>
+      req<LearnConceptDetail>('POST', `/learn/concepts/${conceptId}/master`),
+    resetConcept: (conceptId: number) =>
+      req<LearnConceptDetail>('POST', `/learn/concepts/${conceptId}/reset`),
+    deleteProgress: (conceptId: number) =>
+      req<void>('DELETE', `/learn/concepts/${conceptId}/progress`),
   },
 
   goals: {

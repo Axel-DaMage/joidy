@@ -5,6 +5,7 @@
     "notes": "Notas",
     "graph": "Grafo",
     "skills": "Habilidades",
+    "paths": "Rutas",
     "ai": "IA",
     "goals": "Objetivos",
     "streaks": "Rachas",
@@ -2484,6 +2485,48 @@
     "loadingTree": "Cargando árbol...",
     "emptyTree": "Agrega 3+ notas con un tag para desbloquear una habilidad.",
     "empty": "Sin habilidades aún."
+  },
+  "learn": {
+    "pageTitle": "Rutas de aprendizaje",
+    "construction": "En Construcción",
+    "constructionHint": "Activa el Modo Desarrollador en Ajustes para acceder a las Rutas de aprendizaje.",
+    "loading": "Cargando rutas de aprendizaje…",
+    "loadError": "No se pudieron cargar las rutas de aprendizaje.",
+    "loadingGraph": "Cargando grafo…",
+    "empty": "Aún no hay rutas de aprendizaje.",
+    "emptyHint": "Los currículos precargados aparecerán aquí cuando se cargue el catálogo.",
+    "pathNotFound": "Ruta de aprendizaje no encontrada.",
+    "backToPaths": "Todas las rutas",
+    "totals": "{concepts} conceptos · {mastered} dominados · {available} disponibles",
+    "nextUp": "A continuación",
+    "continue": "Continuar",
+    "masteredProgress": "{mastered}/{total} dominados",
+    "availableNow": "{count} disponibles",
+    "searchConcepts": "Buscar conceptos…",
+    "clearSearch": "Limpiar búsqueda",
+    "allStates": "Todos",
+    "noResults": "Ningún concepto coincide.",
+    "legendHint": "Rueda para zoom · arrastra para mover · clic en un nodo para detalles",
+    "states": {
+      "locked": "Bloqueado",
+      "available": "Disponible",
+      "mastered": "Dominado"
+    },
+    "graph": {
+      "summary": "Grafo de aprendizaje: {total} conceptos — {mastered} dominados, {available} disponibles, {locked} bloqueados.",
+      "empty": "Esta ruta aún no tiene conceptos.",
+      "expandHint": "+{count} ocultos — clic en la insignia para expandir"
+    },
+    "detail": {
+      "checklist": "Lista de estudio",
+      "progress": "{done}/{total}",
+      "prereqCount": "{count} prerrequisitos",
+      "note": "Nota del vault: {path}",
+      "markMastered": "Marcar como dominado",
+      "reset": "Reiniciar progreso",
+      "lockedHint": "Domina primero los prerrequisitos para desbloquear este concepto.",
+      "mutationError": "No se pudo guardar el cambio."
+    }
   },
   "layout": {
     "testNotification": "Click para notificación de prueba",

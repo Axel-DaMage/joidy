@@ -5,6 +5,7 @@
     "notes": "Notes",
     "graph": "Graph",
     "skills": "Skills",
+    "paths": "Paths",
     "ai": "AI",
     "goals": "Goals",
     "streaks": "Streaks",
@@ -2484,6 +2485,48 @@
     "loadingTree": "Loading tree...",
     "emptyTree": "Add 3+ notes with a tag to unlock a skill.",
     "empty": "No skills yet."
+  },
+  "learn": {
+    "pageTitle": "Learning Paths",
+    "construction": "Under Construction",
+    "constructionHint": "Enable Dev Mode in Settings to access Learning Paths.",
+    "loading": "Loading learning paths…",
+    "loadError": "Couldn't load learning paths.",
+    "loadingGraph": "Loading graph…",
+    "empty": "No learning paths yet.",
+    "emptyHint": "Seeded curricula will appear here once the catalog loads.",
+    "pathNotFound": "Learning path not found.",
+    "backToPaths": "All paths",
+    "totals": "{concepts} concepts · {mastered} mastered · {available} available",
+    "nextUp": "Next up",
+    "continue": "Continue",
+    "masteredProgress": "{mastered}/{total} mastered",
+    "availableNow": "{count} available",
+    "searchConcepts": "Search concepts…",
+    "clearSearch": "Clear search",
+    "allStates": "All",
+    "noResults": "No concepts match.",
+    "legendHint": "Scroll to zoom · drag to pan · click a node for details",
+    "states": {
+      "locked": "Locked",
+      "available": "Available",
+      "mastered": "Mastered"
+    },
+    "graph": {
+      "summary": "Learning graph: {total} concepts — {mastered} mastered, {available} available, {locked} locked.",
+      "empty": "This path has no concepts yet.",
+      "expandHint": "+{count} hidden — click the badge to expand"
+    },
+    "detail": {
+      "checklist": "Study checklist",
+      "progress": "{done}/{total}",
+      "prereqCount": "{count} prerequisites",
+      "note": "Vault note: {path}",
+      "markMastered": "Mark as mastered",
+      "reset": "Reset progress",
+      "lockedHint": "Master the prerequisites first to unlock this concept.",
+      "mutationError": "The change could not be saved."
+    }
   },
   "layout": {
     "testNotification": "Click for test notification",

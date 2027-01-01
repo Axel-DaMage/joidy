@@ -5,6 +5,7 @@
     "notes": "Notizen",
     "graph": "Graph",
     "skills": "Fähigkeiten",
+    "paths": "Pfade",
     "ai": "KI",
     "goals": "Ziele",
     "streaks": "Serien",
@@ -2484,6 +2485,48 @@
     "loadingTree": "Baum wird geladen…",
     "emptyTree": "Füge 3+ Notizen mit einem Tag hinzu, um eine Fähigkeit freizuschalten.",
     "empty": "Noch keine Fähigkeiten."
+  },
+  "learn": {
+    "pageTitle": "Lernpfade",
+    "construction": "Im Aufbau",
+    "constructionHint": "Aktiviere den Entwicklermodus in den Einstellungen, um auf Lernpfade zuzugreifen.",
+    "loading": "Lernpfade werden geladen…",
+    "loadError": "Lernpfade konnten nicht geladen werden.",
+    "loadingGraph": "Graph wird geladen…",
+    "empty": "Noch keine Lernpfade.",
+    "emptyHint": "Gebündelte Lehrpläne erscheinen hier, sobald der Katalog geladen ist.",
+    "pathNotFound": "Lernpfad nicht gefunden.",
+    "backToPaths": "Alle Pfade",
+    "totals": "{concepts} Konzepte · {mastered} gemeistert · {available} verfügbar",
+    "nextUp": "Als Nächstes",
+    "continue": "Fortsetzen",
+    "masteredProgress": "{mastered}/{total} gemeistert",
+    "availableNow": "{count} verfügbar",
+    "searchConcepts": "Konzepte suchen…",
+    "clearSearch": "Suche löschen",
+    "allStates": "Alle",
+    "noResults": "Keine passenden Konzepte.",
+    "legendHint": "Scrollen zum Zoomen · Ziehen zum Verschieben · Klick für Details",
+    "states": {
+      "locked": "Gesperrt",
+      "available": "Verfügbar",
+      "mastered": "Gemeistert"
+    },
+    "graph": {
+      "summary": "Lerngraph: {total} Konzepte — {mastered} gemeistert, {available} verfügbar, {locked} gesperrt.",
+      "empty": "Dieser Pfad hat noch keine Konzepte.",
+      "expandHint": "+{count} verborgen — Badge anklicken zum Aufklappen"
+    },
+    "detail": {
+      "checklist": "Lern-Checkliste",
+      "progress": "{done}/{total}",
+      "prereqCount": "{count} Voraussetzungen",
+      "note": "Vault-Notiz: {path}",
+      "markMastered": "Als gemeistert markieren",
+      "reset": "Fortschritt zurücksetzen",
+      "lockedHint": "Meistere zuerst die Voraussetzungen, um dieses Konzept freizuschalten.",
+      "mutationError": "Die Änderung konnte nicht gespeichert werden."
+    }
   },
   "layout": {
     "testNotification": "Klicken für Test-Benachrichtigung",

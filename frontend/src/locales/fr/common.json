@@ -5,6 +5,7 @@
     "notes": "Notes",
     "graph": "Graphe",
     "skills": "Compétences",
+    "paths": "Parcours",
     "ai": "IA",
     "goals": "Objectifs",
     "streaks": "Séries",
@@ -2484,6 +2485,48 @@
     "loadingTree": "Chargement de l’arbre…",
     "emptyTree": "Ajoutez 3+ notes avec une étiquette pour débloquer une compétence.",
     "empty": "Aucune compétence pour l’instant."
+  },
+  "learn": {
+    "pageTitle": "Parcours d'apprentissage",
+    "construction": "En construction",
+    "constructionHint": "Activez le mode développeur dans les paramètres pour accéder aux parcours d'apprentissage.",
+    "loading": "Chargement des parcours…",
+    "loadError": "Impossible de charger les parcours.",
+    "loadingGraph": "Chargement du graphe…",
+    "empty": "Aucun parcours pour le moment.",
+    "emptyHint": "Les cursus intégrés apparaîtront ici une fois le catalogue chargé.",
+    "pathNotFound": "Parcours introuvable.",
+    "backToPaths": "Tous les parcours",
+    "totals": "{concepts} concepts · {mastered} maîtrisés · {available} disponibles",
+    "nextUp": "À suivre",
+    "continue": "Continuer",
+    "masteredProgress": "{mastered}/{total} maîtrisés",
+    "availableNow": "{count} disponibles",
+    "searchConcepts": "Rechercher des concepts…",
+    "clearSearch": "Effacer la recherche",
+    "allStates": "Tous",
+    "noResults": "Aucun concept ne correspond.",
+    "legendHint": "Molette pour zoomer · glisser pour déplacer · cliquer pour les détails",
+    "states": {
+      "locked": "Verrouillé",
+      "available": "Disponible",
+      "mastered": "Maîtrisé"
+    },
+    "graph": {
+      "summary": "Graphe d'apprentissage : {total} concepts — {mastered} maîtrisés, {available} disponibles, {locked} verrouillés.",
+      "empty": "Ce parcours n'a pas encore de concepts.",
+      "expandHint": "+{count} masqués — cliquez sur le badge pour développer"
+    },
+    "detail": {
+      "checklist": "Liste d'étude",
+      "progress": "{done}/{total}",
+      "prereqCount": "{count} prérequis",
+      "note": "Note du vault : {path}",
+      "markMastered": "Marquer comme maîtrisé",
+      "reset": "Réinitialiser la progression",
+      "lockedHint": "Maîtrisez d'abord les prérequis pour débloquer ce concept.",
+      "mutationError": "Le changement n'a pas pu être enregistré."
+    }
   },
   "layout": {
     "testNotification": "Cliquer pour une notification de test",

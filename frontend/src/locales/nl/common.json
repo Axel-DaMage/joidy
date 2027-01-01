@@ -5,6 +5,7 @@
     "notes": "Notities",
     "graph": "Grafiek",
     "skills": "Skills",
+    "paths": "Leerpaden",
     "ai": "AI",
     "goals": "Doelen",
     "streaks": "Streaks",
@@ -2484,6 +2485,48 @@
     "loadingTree": "Boom laden…",
     "emptyTree": "Voeg 3+ notities met een tag toe om een skill te ontgrendelen.",
     "empty": "Nog geen skills."
+  },
+  "learn": {
+    "pageTitle": "Leerpaden",
+    "construction": "In aanbouw",
+    "constructionHint": "Schakel de ontwikkelaarsmodus in via Instellingen om toegang te krijgen tot Leerpaden.",
+    "loading": "Leerpaden laden…",
+    "loadError": "Leerpaden konden niet worden geladen.",
+    "loadingGraph": "Graaf laden…",
+    "empty": "Nog geen leerpaden.",
+    "emptyHint": "Meegeleverde curricula verschijnen hier zodra de catalogus is geladen.",
+    "pathNotFound": "Leerpad niet gevonden.",
+    "backToPaths": "Alle paden",
+    "totals": "{concepts} concepten · {mastered} beheerst · {available} beschikbaar",
+    "nextUp": "Hierna",
+    "continue": "Doorgaan",
+    "masteredProgress": "{mastered}/{total} beheerst",
+    "availableNow": "{count} beschikbaar",
+    "searchConcepts": "Concepten zoeken…",
+    "clearSearch": "Zoekopdracht wissen",
+    "allStates": "Alle",
+    "noResults": "Geen concepten gevonden.",
+    "legendHint": "Scrollen om te zoomen · slepen om te pannen · klik op een node voor details",
+    "states": {
+      "locked": "Vergrendeld",
+      "available": "Beschikbaar",
+      "mastered": "Beheerst"
+    },
+    "graph": {
+      "summary": "Leergraaf: {total} concepten — {mastered} beheerst, {available} beschikbaar, {locked} vergrendeld.",
+      "empty": "Dit pad heeft nog geen concepten.",
+      "expandHint": "+{count} verborgen — klik op de badge om uit te vouwen"
+    },
+    "detail": {
+      "checklist": "Studiechecklist",
+      "progress": "{done}/{total}",
+      "prereqCount": "{count} vereisten",
+      "note": "Vault-notitie: {path}",
+      "markMastered": "Markeer als beheerst",
+      "reset": "Voortgang resetten",
+      "lockedHint": "Beheers eerst de vereisten om dit concept te ontgrendelen.",
+      "mutationError": "De wijziging kon niet worden opgeslagen."
+    }
   },
   "layout": {
     "testNotification": "Klik voor testmelding",

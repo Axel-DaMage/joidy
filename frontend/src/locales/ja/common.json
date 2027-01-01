@@ -5,6 +5,7 @@
     "notes": "ノート",
     "graph": "グラフ",
     "skills": "スキル",
+    "paths": "学習パス",
     "ai": "AI",
     "goals": "目標",
     "streaks": "ストリーク",
@@ -2484,6 +2485,48 @@
     "loadingTree": "ツリーを読み込み中…",
     "emptyTree": "タグを付けたノートを3件以上追加するとスキルが解放されます。",
     "empty": "まだスキルがありません。"
+  },
+  "learn": {
+    "pageTitle": "学習パス",
+    "construction": "工事中",
+    "constructionHint": "設定で開発者モードを有効にすると学習パスにアクセスできます。",
+    "loading": "学習パスを読み込み中…",
+    "loadError": "学習パスを読み込めませんでした。",
+    "loadingGraph": "グラフを読み込み中…",
+    "empty": "まだ学習パスがありません。",
+    "emptyHint": "カタログが読み込まれると、同梱カリキュラムがここに表示されます。",
+    "pathNotFound": "学習パスが見つかりません。",
+    "backToPaths": "すべてのパス",
+    "totals": "{concepts} 概念 · {mastered} 習得済み · {available} 利用可能",
+    "nextUp": "次に学ぶ",
+    "continue": "続ける",
+    "masteredProgress": "{mastered}/{total} 習得済み",
+    "availableNow": "{count} 件利用可能",
+    "searchConcepts": "概念を検索…",
+    "clearSearch": "検索をクリア",
+    "allStates": "すべて",
+    "noResults": "一致する概念がありません。",
+    "legendHint": "スクロールでズーム・ドラッグで移動・ノードをクリックで詳細",
+    "states": {
+      "locked": "ロック中",
+      "available": "利用可能",
+      "mastered": "習得済み"
+    },
+    "graph": {
+      "summary": "学習グラフ: {total} 概念 — 習得済み {mastered}、利用可能 {available}、ロック中 {locked}。",
+      "empty": "このパスにはまだ概念がありません。",
+      "expandHint": "+{count} 件非表示 — バッジをクリックで展開"
+    },
+    "detail": {
+      "checklist": "学習チェックリスト",
+      "progress": "{done}/{total}",
+      "prereqCount": "前提 {count} 件",
+      "note": "Vault ノート: {path}",
+      "markMastered": "習得済みにする",
+      "reset": "進捗をリセット",
+      "lockedHint": "この概念を解除するには、まず前提を習得してください。",
+      "mutationError": "変更を保存できませんでした。"
+    }
   },
   "layout": {
     "testNotification": "クリックでテスト通知",

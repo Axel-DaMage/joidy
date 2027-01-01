@@ -5,6 +5,7 @@
     "notes": "Notas",
     "graph": "Grafo",
     "skills": "Habilidades",
+    "paths": "Trilhas",
     "ai": "IA",
     "goals": "Objetivos",
     "streaks": "Sequências",
@@ -2484,6 +2485,48 @@
     "loadingTree": "Carregando árvore...",
     "emptyTree": "Adicione 3+ notas com uma tag para desbloquear uma habilidade.",
     "empty": "Sem habilidades ainda."
+  },
+  "learn": {
+    "pageTitle": "Trilhas de aprendizagem",
+    "construction": "Em Construção",
+    "constructionHint": "Ative o Modo Desenvolvedor nas Configurações para acessar as Trilhas de aprendizagem.",
+    "loading": "Carregando trilhas…",
+    "loadError": "Não foi possível carregar as trilhas.",
+    "loadingGraph": "Carregando grafo…",
+    "empty": "Ainda não há trilhas de aprendizagem.",
+    "emptyHint": "Os currículos incluídos aparecerão aqui quando o catálogo carregar.",
+    "pathNotFound": "Trilha de aprendizagem não encontrada.",
+    "backToPaths": "Todas as trilhas",
+    "totals": "{concepts} conceitos · {mastered} dominados · {available} disponíveis",
+    "nextUp": "A seguir",
+    "continue": "Continuar",
+    "masteredProgress": "{mastered}/{total} dominados",
+    "availableNow": "{count} disponíveis",
+    "searchConcepts": "Buscar conceitos…",
+    "clearSearch": "Limpar busca",
+    "allStates": "Todos",
+    "noResults": "Nenhum conceito encontrado.",
+    "legendHint": "Role para zoom · arraste para mover · clique num nó para detalhes",
+    "states": {
+      "locked": "Bloqueado",
+      "available": "Disponível",
+      "mastered": "Dominado"
+    },
+    "graph": {
+      "summary": "Grafo de aprendizagem: {total} conceitos — {mastered} dominados, {available} disponíveis, {locked} bloqueados.",
+      "empty": "Esta trilha ainda não tem conceitos.",
+      "expandHint": "+{count} ocultos — clique no selo para expandir"
+    },
+    "detail": {
+      "checklist": "Checklist de estudo",
+      "progress": "{done}/{total}",
+      "prereqCount": "{count} pré-requisitos",
+      "note": "Nota do vault: {path}",
+      "markMastered": "Marcar como dominado",
+      "reset": "Redefinir progresso",
+      "lockedHint": "Domine primeiro os pré-requisitos para desbloquear este conceito.",
+      "mutationError": "Não foi possível salvar a alteração."
+    }
   },
   "layout": {
     "testNotification": "Clique para notificação de teste",
