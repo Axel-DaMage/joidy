@@ -456,6 +456,7 @@
       "app": "Aplikacja",
       "desktop": "Desktop",
       "session": "Sesja",
+      "mobile": "Aplikacja mobilna",
       "users": "Użytkownicy",
       "services": "Usługi",
       "developer": "Deweloper"
@@ -472,6 +473,7 @@
       "app": "Zainstaluj Joidy jako aplikację na swoim urządzeniu.",
       "desktop": "Wersja aplikacji desktopowej i aktualizacje.",
       "session": "Bieżący użytkownik i wylogowanie.",
+      "mobile": "Sparuj aplikację Android z tym serwerem Joidy, skanując kod QR.",
       "users": "Zarządzaj kontami użytkowników (tylko administrator).",
       "services": "Status i sterowanie usługami Joidy.",
       "developer": "Repozytorium i tryb deweloperski."
@@ -679,6 +681,19 @@
       "sessionsEmpty": "Nie znaleziono aktywnych sesji.",
       "apiDown": "Zarządzanie profilem i hasłem wymaga API użytkowników, które nie jest jeszcze dostępne w tym backendzie.",
       "sessionsApiDown": "API sesji nie jest jeszcze dostępne w tym backendzie."
+    },
+    "mobile": {
+      "hint": "Zeskanuj kod QR aplikacją Joidy na telefonie, aby go sparować — kod jest jednorazowy i szybko wygasa.",
+      "pair": "Sparuj urządzenie",
+      "pairAnother": "Sparuj kolejne urządzenie",
+      "regenerate": "Wygeneruj nowy kod",
+      "scanHint": "Otwórz aplikację Joidy na telefonie i zeskanuj ten kod.",
+      "code": "Kod:",
+      "expiresIn": "Wygasa za {time}",
+      "expired": "Ten kod wygasł — wygeneruj nowy.",
+      "paired": "Urządzenie zostało sparowane.",
+      "unsupported": "Ten serwer nie obsługuje jeszcze parowania urządzeń — zaktualizuj Joidy, aby korzystać z tej funkcji.",
+      "qrAlt": "Kod QR parowania urządzenia"
     },
     "status": {
       "connected": "Połączono",

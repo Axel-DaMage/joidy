@@ -456,6 +456,7 @@
       "app": "앱",
       "desktop": "데스크톱",
       "session": "세션",
+      "mobile": "모바일 앱",
       "users": "사용자",
       "services": "서비스",
       "developer": "개발자"
@@ -472,6 +473,7 @@
       "app": "Joidy를 기기에 앱으로 설치해요.",
       "desktop": "데스크톱 앱 버전과 업데이트.",
       "session": "현재 사용자와 로그아웃.",
+      "mobile": "QR 코드를 스캔해 Android 앱을 이 Joidy 서버와 페어링하세요.",
       "users": "사용자 계정을 관리해요(관리자 전용).",
       "services": "Joidy 서비스 상태와 제어.",
       "developer": "저장소와 개발자 모드."
@@ -679,6 +681,19 @@
       "sessionsEmpty": "활성 세션이 없어요.",
       "apiDown": "프로필과 비밀번호 관리에는 사용자 API가 필요한데, 이 백엔드에서는 아직 사용할 수 없어요.",
       "sessionsApiDown": "세션 API는 이 백엔드에서 아직 사용할 수 없어요."
+    },
+    "mobile": {
+      "hint": "휴대폰의 Joidy 앱으로 QR 코드를 스캔하여 페어링하세요. 코드는 일회용이며 빠르게 만료됩니다.",
+      "pair": "기기 페어링",
+      "pairAnother": "다른 기기 페어링",
+      "regenerate": "새 코드 생성",
+      "scanHint": "휴대폰에서 Joidy 앱을 열고 이 코드를 스캔하세요.",
+      "code": "코드:",
+      "expiresIn": "{time} 후 만료",
+      "expired": "이 코드는 만료되었습니다 — 새 코드를 생성하세요.",
+      "paired": "기기가 성공적으로 페어링되었습니다.",
+      "unsupported": "이 서버는 아직 기기 페어링을 지원하지 않습니다 — 이 기능을 사용하려면 Joidy를 업데이트하세요.",
+      "qrAlt": "기기 페어링 QR 코드"
     },
     "status": {
       "connected": "연결됨",

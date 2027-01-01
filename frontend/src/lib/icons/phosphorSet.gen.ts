@@ -163,6 +163,7 @@ import P_Play from 'phosphor-svelte/lib/Play';
 import P_Plug from 'phosphor-svelte/lib/Plug';
 import P_Plus from 'phosphor-svelte/lib/Plus';
 import P_Power from 'phosphor-svelte/lib/Power';
+import P_QrCode from 'phosphor-svelte/lib/QrCode';
 import P_Quote from 'phosphor-svelte/lib/Quotes';
 import P_RefreshCw from 'phosphor-svelte/lib/ArrowsClockwise';
 import P_Repeat from 'phosphor-svelte/lib/Repeat';
@@ -381,6 +382,7 @@ export const PHOSPHOR_SET: Record<string, any> = {
   Plug: P_Plug,
   Plus: P_Plus,
   Power: P_Power,
+  QrCode: P_QrCode,
   Quote: P_Quote,
   RefreshCw: P_RefreshCw,
   Repeat: P_Repeat,

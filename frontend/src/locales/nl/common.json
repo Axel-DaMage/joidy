@@ -456,6 +456,7 @@
       "app": "App",
       "desktop": "Desktop",
       "session": "Sessie",
+      "mobile": "Mobiele app",
       "users": "Gebruikers",
       "services": "Diensten",
       "developer": "Ontwikkelaar"
@@ -472,6 +473,7 @@
       "app": "Installeer Joidy als app op je apparaat.",
       "desktop": "Versie en updates van de desktopapp.",
       "session": "Huidige gebruiker en uitloggen.",
+      "mobile": "Koppel de Android-app aan deze Joidy-server door een QR-code te scannen.",
       "users": "Gebruikersaccounts beheren (alleen admin).",
       "services": "Status en beheer van Joidy-diensten.",
       "developer": "Repository en ontwikkelmodus."
@@ -679,6 +681,19 @@
       "sessionsEmpty": "Geen actieve sessies gevonden.",
       "apiDown": "Profiel- en wachtwoordbeheer vereist de gebruikers-API, die op deze backend nog niet beschikbaar is.",
       "sessionsApiDown": "De sessies-API is op deze backend nog niet beschikbaar."
+    },
+    "mobile": {
+      "hint": "Scan de QR-code met de Joidy-app op je telefoon om deze te koppelen — de code is eenmalig en verloopt snel.",
+      "pair": "Apparaat koppelen",
+      "pairAnother": "Nog een apparaat koppelen",
+      "regenerate": "Nieuwe code genereren",
+      "scanHint": "Open de Joidy-app op je telefoon en scan deze code.",
+      "code": "Code:",
+      "expiresIn": "Verloopt over {time}",
+      "expired": "Deze code is verlopen — genereer een nieuwe.",
+      "paired": "Apparaat succesvol gekoppeld.",
+      "unsupported": "Deze server ondersteunt apparaatkoppeling nog niet — werk Joidy bij om deze functie te gebruiken.",
+      "qrAlt": "QR-code voor apparaatkoppeling"
     },
     "status": {
       "connected": "Verbonden",

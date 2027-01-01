@@ -41,6 +41,7 @@ from routers import (
     metrics,
     mood,
     notes,
+    pairing,
     personal_streaks,
     planning,
     push,
@@ -665,6 +666,10 @@ app.include_router(vault_webhook.deprecated_router)
 # at the endpoint level (#1132).
 app.include_router(telegram.router)
 app.include_router(auth.router)
+# Device pairing (#2741): /auth/pair/{start,status} authenticate per-route via
+# get_current_user; /auth/pair/redeem is intentionally public — the one-time
+# code is the credential — and sits under the strict rate limit + lockout.
+app.include_router(pairing.router)
 # Sessions API (#2588): self-service routes are JWT-protected at router level;
 # the admin revocation route enforces its own role check per endpoint
 # (per-route auth, like telegram/google).

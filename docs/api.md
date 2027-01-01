@@ -34,6 +34,7 @@ Endpoints without a user JWT (the `Auth` column shows `No`):
 |-----------|-----------------------|
 | `GET /`, `GET /health`, `GET /health/ready` | Public |
 | `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/status` | Public (credentials / refresh token in the body) |
+| `POST /auth/pair/redeem` | Public — the single-use pairing code in the body is the credential; strict per-IP rate limit + consecutive-failure lockout (#2741) |
 | `GET /config/setup-status`, `POST /config/setup` | Public; setup is only allowed while no password is configured |
 | `GET /integrations/{google,strava,spotify}/callback`, `GET /integrations/gmail/accounts/callback` | OAuth browser redirects, verified by the signed `state` parameter |
 | `POST /integrations/github/webhook` | `X-Hub-Signature-256` HMAC |
@@ -44,6 +45,19 @@ Endpoints without a user JWT (the `Auth` column shows `No`):
 
 Routes under `/notes` and `/vault` also accept the worker's
 `INTERNAL_API_TOKEN` as the Bearer token in place of a user JWT.
+
+The device pairing flow (#2741) for the mobile companion app works over three
+endpoints: `POST /auth/pair/start` (JWT) mints a single-use 8-char code with a
+10-minute TTL, `GET /auth/pair/status` (JWT) reports its pending state, and
+`POST /auth/pair/redeem` exchanges `{code, device_name}` for a normal
+access+refresh token pair identical to `POST /auth/login`'s response. Unknown
+codes answer 404; expired or already-redeemed ones answer 410. The QR shown in
+Settings encodes a versioned deep link consumed by the mobile app:
+`joidy-pair://v1?base=<reachable_api_base_url>&code=<CODE>` — `v1` is the
+payload version in the URI authority segment (clients must ignore unknown
+query params and reject unknown versions), and `base` resolves to the
+`public_url` setting when configured, else the page's `window.location.origin`
+(LAN case).
 
 `GET /vault/files/{path}` shows `Auth: No` in the table below only because it
 self-authenticates inside the handler instead of a router dependency — it
@@ -73,7 +87,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 <!-- BEGIN GENERATED ENDPOINTS (api/scripts/gen_api_reference.py) -->
 <!-- Do not edit by hand: run `make api-docs` to regenerate. -->
 
-367 operations in 47 groups (grouped by OpenAPI tag; integrations by provider).
+370 operations in 47 groups (grouped by OpenAPI tag; integrations by provider).
 
 ### core
 
@@ -164,6 +178,9 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | POST | `/auth/refresh` | No | Exchange a valid refresh token for a new token pair (#1285, #1457). | — | `RefreshRequest` | `TokenResponse` |
 | POST | `/auth/logout` | No | Invalidate the active refresh-token family (#1457). | — | `LogoutRequest` | — |
 | GET | `/auth/status` | No | Check if authentication is configured. | — | — | — |
+| POST | `/auth/pair/start` | JWT | Mint a single-use pairing code for the authenticated user. | — | — | `PairStartResponse` |
+| GET | `/auth/pair/status` | JWT | Report the caller's pending pairing code for the Settings poll. | — | — | `PairStatusResponse` |
+| POST | `/auth/pair/redeem` | No | Exchange a pairing code for a normal JWT session — unauthenticated. | — | `PairRedeemRequest` | `TokenResponse` |
 | GET | `/auth/sessions` | JWT | List the caller's active sessions (live refresh-token families, #2588). | — | — | `SessionListResponse` |
 | DELETE | `/auth/sessions/others` | JWT | Revoke every session of the caller except the current one (#2730). | — | — | — |
 | DELETE | `/auth/sessions/{family_id}` | JWT | Revoke one of the caller's sessions by family id (#2588). | — | — | — |

@@ -47,6 +47,7 @@ def issue_refresh_token(
     username: str,
     family_id: str | None = None,
     role: str = "admin",
+    device_name: str | None = None,
 ) -> str:
     """Mint a refresh token and register its ``jti`` in ``refresh_tokens``.
 
@@ -54,7 +55,9 @@ def issue_refresh_token(
     token's family continues the rotation chain. The same ``jti``/``family``
     go into the JWT claims (``jti``/``fam``) and the row, so the database —
     not the token — is the source of truth at redemption time. ``role`` is
-    the account's users-table role (#2586).
+    the account's users-table role (#2586). ``device_name`` labels the
+    session's origin device for the sessions API — set by the pairing flow
+    (#2741), carried across rotations.
     """
     jti = secrets.token_urlsafe(16)
     family = family_id or secrets.token_urlsafe(16)
@@ -66,6 +69,7 @@ def issue_refresh_token(
             family_id=family,
             user_id=user_id,
             username=username or "",
+            device_name=device_name,
             issued_at=now,
             expires_at=now + timedelta(days=settings.refresh_token_expire_days),
         )
@@ -107,7 +111,14 @@ def rotate_refresh_token(db: Session, jti: str) -> str:
         # single-user default).
         user = db.get(User, consumed_row.user_id)
         role = user.role.value if user is not None else "admin"
-        return issue_refresh_token(db, consumed_row.user_id, consumed_row.username, consumed_row.family_id, role=role)
+        return issue_refresh_token(
+            db,
+            consumed_row.user_id,
+            consumed_row.username,
+            consumed_row.family_id,
+            role=role,
+            device_name=consumed_row.device_name,
+        )
 
     row = db.query(RefreshToken).filter_by(jti=jti).first()
     if row is None or row.revoked_at is not None:
@@ -177,6 +188,10 @@ def list_families(db: Session, user_id: int) -> list[dict]:
             func.min(RefreshToken.issued_at),
             func.max(RefreshToken.issued_at),
             func.max(RefreshToken.expires_at),
+            # Sessions minted via pairing carry the device label on every
+            # family row (rotations inherit it, #2741); browser logins leave
+            # it NULL. max() picks it up without extra grouping keys.
+            func.max(RefreshToken.device_name),
         )
         .where(
             RefreshToken.user_id == user_id,
@@ -192,8 +207,9 @@ def list_families(db: Session, user_id: int) -> list[dict]:
             "first_seen_at": _aware_utc(first_seen_at),
             "last_active_at": _aware_utc(last_active_at),
             "expires_at": _aware_utc(expires_at),
+            "device_name": device_name,
         }
-        for family_id, first_seen_at, last_active_at, expires_at in rows
+        for family_id, first_seen_at, last_active_at, expires_at, device_name in rows
     ]
 
 

@@ -16,6 +16,7 @@
   import SettingsAI from './SettingsAI.svelte';
   import SettingsApp from './SettingsApp.svelte';
   import SettingsSession from './SettingsSession.svelte';
+  import SettingsMobile from './SettingsMobile.svelte';
   import SettingsUsers from './SettingsUsers.svelte';
   import SettingsServices from './SettingsServices.svelte';
   import SettingsDeveloper from './SettingsDeveloper.svelte';
@@ -66,6 +67,8 @@
     { id: 'app', icon: 'CloudDownload', installOnly: true },
     { id: 'desktop', icon: 'Monitor', desktopOnly: true },
     { id: 'session', icon: 'UserRound' },
+    // Device pairing for the Android companion app (#2741).
+    { id: 'mobile', icon: 'Smartphone' },
     // Admin-only Users management (#2589) — session.role comes from the JWT.
     { id: 'users', icon: 'Users', adminOnly: true },
     // Dev/ops cluster last: services → ai (devOnly) → developer dead last.
@@ -419,6 +422,15 @@
           icon="UserRound"
         >
           <SettingsSession />
+        </SettingsSection>
+      {:else if section === 'mobile'}
+        <SettingsSection
+          id="mobile"
+          title={$t('settings.nav.mobile')}
+          description={$t('settings.descriptions.mobile')}
+          icon="Smartphone"
+        >
+          <SettingsMobile />
         </SettingsSection>
       {:else if section === 'users'}
         <SettingsSection

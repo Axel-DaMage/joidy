@@ -456,6 +456,7 @@
       "app": "应用",
       "desktop": "桌面",
       "session": "会话",
+      "mobile": "移动应用",
       "users": "用户",
       "services": "服务",
       "developer": "开发者"
@@ -472,6 +473,7 @@
       "app": "将 Joidy 作为应用安装到你的设备。",
       "desktop": "桌面应用版本与更新。",
       "session": "当前用户与退出登录。",
+      "mobile": "扫描二维码，将 Android 应用与此 Joidy 服务器配对。",
       "users": "管理用户账户(仅管理员)。",
       "services": "Joidy 服务的状态与控制。",
       "developer": "仓库与开发者模式。"
@@ -679,6 +681,19 @@
       "sessionsEmpty": "未找到活跃会话。",
       "apiDown": "个人资料与密码管理需要用户 API,此后端尚未提供。",
       "sessionsApiDown": "会话 API 在此后端尚不可用。"
+    },
+    "mobile": {
+      "hint": "用手机上的 Joidy 应用扫描二维码即可配对。该代码仅限一次使用且很快过期。",
+      "pair": "配对设备",
+      "pairAnother": "配对其他设备",
+      "regenerate": "生成新代码",
+      "scanHint": "打开手机上的 Joidy 应用并扫描此代码。",
+      "code": "代码：",
+      "expiresIn": "{time} 后过期",
+      "expired": "此代码已过期 — 请生成新代码。",
+      "paired": "设备配对成功。",
+      "unsupported": "此服务器尚不支持设备配对 — 请更新 Joidy 以使用此功能。",
+      "qrAlt": "设备配对二维码"
     },
     "status": {
       "connected": "已连接",
