@@ -150,7 +150,7 @@
       "kind": "doc",
       "path": "docs/api.md",
       "source": "docs/api.md",
-      "sha256": "8521f620cbc57af4d43627be1d3d5ecd88a15b9ea6a077b513383c49f4441274",
+      "sha256": "c9add6e4a782e8397838a6c75e88943de093ab7f9d3de7dbcd6532a962f4412b",
       "bytes": 58873
     },
     {
@@ -158,7 +158,7 @@
       "kind": "doc",
       "path": "docs/architecture.md",
       "source": "docs/architecture.md",
-      "sha256": "43848741c03d3a4b6a3f3d8947ba6e7740ce53fc6ef721fd6c516dd0674d8f0b",
+      "sha256": "837bb7d91e27af2148e0d13cff2976897391cb60bb7f9e873b0549549e0c03a8",
       "bytes": 48321
     },
     {
@@ -238,7 +238,7 @@
       "kind": "doc",
       "path": "docs/index.md",
       "source": "docs/index.md",
-      "sha256": "533855d704fd588b754a29fc12830ed3eeb5914fff171663fe9914f6b73697ba",
+      "sha256": "123c7f508b25e6e6cada2dd510b6683932d265c106cb63e3c76d648aa7dd2fe9",
       "bytes": 5122
     },
     {
@@ -294,7 +294,7 @@
       "kind": "doc",
       "path": "docs/troubleshooting.md",
       "source": "docs/troubleshooting.md",
-      "sha256": "31e16560cecaf895dac37506bd3a312fa76e68bc40cfbe6057b7033b149401b4",
+      "sha256": "acb290323ceead2e620972e937ed35281afa4eb7021c07a9d6125354e97d2616",
       "bytes": 14097
     },
     {
