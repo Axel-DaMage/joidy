@@ -82,6 +82,10 @@ data class FocusSession(
     @SerialName("distraction_events") val distractionEvents: List<JsonObject> = emptyList(),
     @SerialName("created_at") val createdAt: String? = null,
     @SerialName("updated_at") val updatedAt: String? = null,
+    // Present only on the POST /focus/sessions/{id}/finish response.
+    @SerialName("xp_awarded") val xpAwarded: Int = 0,
+    @SerialName("xp_events") val xpEvents: List<String> = emptyList(),
+    val message: String = "",
 )
 
 @Serializable

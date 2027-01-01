@@ -50,6 +50,7 @@ import com.joidy.app.AppContainer
 import com.joidy.app.data.ServerProfile
 import com.joidy.app.feature.capture.CaptureScreen
 import com.joidy.app.feature.chat.ChatScreen
+import com.joidy.app.feature.focus.FocusScreen
 import com.joidy.app.feature.timers.TimerOverlay
 import com.joidy.app.feature.timers.TimerScreen
 import com.joidy.app.feature.timers.TimerService
@@ -202,6 +203,7 @@ fun AppShell(
                 TABS.forEach { tab ->
                     composable(tab.route) {
                         when (tab.route) {
+                            "focus" -> FocusScreen()
                             "today" -> TodayScreen(container)
                             "capture" -> CaptureScreen(
                                 apiFactory = container.apiFactory,
