@@ -188,6 +188,9 @@ _BOOL_RE = re.compile(r"(true|false|yes|no|0|1)", re.IGNORECASE)
 _APP_ENV_RE = re.compile(r"[a-z_]+")
 _TZ_RE = re.compile(r"[A-Za-z0-9_+/\-]+")  # IANA names: UTC, America/Santiago, Etc/GMT-3
 _CRON_RE = re.compile(r"[0-9*,/ -]+|@(hourly|daily|weekly|monthly|yearly|annually|reboot)")
+# Keep in sync with services.joidy_vault_writer.DAILY_NOTE_DATE_FORMATS —
+# importing it here would cycle through services.vault_paths (#2482).
+_DAILY_DATE_FORMAT_RE = re.compile(r"YYYY-MM-DD|DD-MM-YYYY|MM-DD-YYYY|DD/MM/YYYY|YYYYMMDD")
 _CORS_ORIGINS_RE = re.compile(r"[A-Za-z0-9_.:/, \-*]+")  # CSV origins, '*' wildcard
 _EMAIL_RE = re.compile(r"(mailto:)?[A-Za-z0-9_.@+\-]+")
 _PATH_START_RE = re.compile(r"[~/.\w]")  # paths must not start with '-' or shell metachars
@@ -220,10 +223,19 @@ def _regex_validator(pattern: re.Pattern, description: str) -> Callable[[str, st
 
 
 def _validate_path_value(key: str, value: str) -> str:
-    """Absolute, ~-relative or ./-relative POSIX path; normalized on return."""
+    """Absolute, ~-relative or ./-relative POSIX path; normalized on return.
+
+    A leading ``./`` is preserved through normalization: the .env file feeds
+    docker-compose bind mounts, where a bare ``data/vault`` parses as a named
+    volume instead of a relative host path — persisting the stripped form
+    breaks the project's ``up``/``down`` (observed in the #2615 e2e teardown).
+    """
     if "\\" in value or not _PATH_START_RE.match(value):
         raise ValueError(f"{key}: expected a filesystem path (got {value!r})")
-    return os.path.normpath(value)
+    normalized = os.path.normpath(value)
+    if value.startswith("./") and not normalized.startswith(("/", "~", ".")):
+        normalized = f"./{normalized}"
+    return normalized
 
 
 def _validate_rel_folder_value(key: str, value: str) -> str:
@@ -263,6 +275,9 @@ def _validate_hour_value(key: str, value: str) -> str:
 _TOKEN_DESC = "letters, digits and _ - . : / @ + = $ only"  # noqa: S105 — validation hint text, not a password
 _KEY_VALIDATORS: dict[str, Callable[[str, str], str]] = {
     # Paths & folders
+    # OBSIDIAN_VAULT_PATH is the deprecated name — kept so on-disk values and
+    # fallback reads still validate during the transition (#2492).
+    "JOIDY_VAULT_PATH": _validate_path_value,
     "OBSIDIAN_VAULT_PATH": _validate_path_value,
     "DOCKER_SOCK_PATH": _validate_path_value,
     "JOIDY_BACKUP_DIR": _validate_path_value,
@@ -271,6 +286,7 @@ _KEY_VALIDATORS: dict[str, Callable[[str, str], str]] = {
     "LOG_DIR": _validate_path_value,
     "UPLOAD_DIR": _validate_path_value,
     "DAILY_NOTES_FOLDER": _validate_rel_folder_value,
+    "DAILY_NOTES_DATE_FORMAT": _regex_validator(_DAILY_DATE_FORMAT_RE, "a daily-note date format preset"),
     # URLs
     "OPENAI_BASE_URL": _validate_url_value,
     "OLLAMA_BASE_URL": _validate_url_value,
@@ -303,6 +319,9 @@ _KEY_VALIDATORS: dict[str, Callable[[str, str], str]] = {
     "AUTH_PASSWORD": _regex_validator(_TOKEN_RE, _TOKEN_DESC),
     "POSTGRES_PASSWORD": _regex_validator(_TOKEN_RE, _TOKEN_DESC),
     "GRAFANA_ADMIN_PASSWORD": _regex_validator(_TOKEN_RE, _TOKEN_DESC),
+    # OBSIDIAN_WEBHOOK_SECRET is the deprecated name — kept on the same
+    # validator during the transition (#2492).
+    "VAULT_WEBHOOK_SECRET": _regex_validator(_TOKEN_RE, _TOKEN_DESC),
     "OBSIDIAN_WEBHOOK_SECRET": _regex_validator(_TOKEN_RE, _TOKEN_DESC),
     "VAPID_PUBLIC_KEY": _regex_validator(_TOKEN_RE, _TOKEN_DESC),
     "VAPID_PRIVATE_KEY": _regex_validator(_TOKEN_RE, _TOKEN_DESC),

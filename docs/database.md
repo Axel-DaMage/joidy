@@ -29,6 +29,7 @@ engine = create_engine(
     settings.database_url,  # postgresql://joidy:joidy@postgres:5432/joidy
 )
 
+
 # pgvector extension is created on init_db()
 def init_db():
     with engine.connect() as conn:
@@ -45,7 +46,7 @@ Las migraciones se gestionan con **Alembic** (`api/alembic/versions/`). Aplicar 
 
 ## 2. Esquema de Tablas
 
-El esquema activo consta de **41 tablas con modelo ORM** en `api/models/` más **1 tabla gestionada por SQLAlchemy Core** (`api_usage`, escrita por `ai-service`). La antigua tabla huérfana `email_messages` fue eliminada por la migración `p8q9r0s1t2u3` (ver [Sección 2.18](#218-esquema-huérfano--en-desuso)).
+El esquema activo consta de **49 tablas con modelo ORM** en `api/models/` más **2 tablas gestionadas por SQLAlchemy Core** (`api_usage`, escrita por `ai-service`, y `concept_prerequisites`, aristas del DAG de learning paths). La antigua tabla huérfana `email_messages` fue eliminada por la migración `p8q9r0s1t2u3` (ver [Sección 2.19](#219-esquema-huerfano--en-desuso)).
 
 ### 2.1 Notas y Etiquetas
 
@@ -74,7 +75,7 @@ CREATE INDEX ix_notes_updated_at ON notes(updated_at);
 | title | VARCHAR(500) | - | Título de la nota |
 | content | TEXT | - | Contenido markdown |
 | source | VARCHAR(50) | `joidy`, `obsidian` | Origen de la nota |
-| source_path | VARCHAR(1000) | - | Ruta en Obsidian (nullable) |
+| source_path | VARCHAR(1000) | - | Ruta en el vault (nullable) |
 | crdt_state | BYTEA | - | Estado binario del documento Yjs para edición colaborativa en tiempo real (#771); persiste el CRDT entre reinicios del servidor |
 | created_at | DATETIME | - | Fecha de creación (UTC) |
 | updated_at | DATETIME | - | Fecha de modificación (UTC) |
@@ -275,6 +276,34 @@ CREATE INDEX ix_goals_completed_at ON goals(completed_at);
 | pending_removal | BOOLEAN | Marcado para retiro diferido |
 | note_id / tag_id / parent_id | INTEGER (nullable) | FKs opcionales con `ON DELETE SET NULL` |
 | source_path | VARCHAR(1000) | Ruta en el vault si se sincronizó con `Objetivos/` |
+
+#### goal_day_checks
+
+Marcador "hecho hoy" por objetivo y por día (#2518) — gemelo diario del
+check-in de rachas (`streak_checkins`). Es una capa de reconocimiento
+diario ortogonal a la medición del objetivo: marcar no muta
+`progress_pct`/`current_value`/`state` ni otorga XP en v1 (#1828).
+
+```sql
+CREATE TABLE goal_day_checks (
+    id INTEGER PRIMARY KEY,
+    goal_id INTEGER NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL DEFAULT 1,
+    check_date DATE NOT NULL,
+    checked_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    source VARCHAR(20) DEFAULT 'manual',
+    CONSTRAINT uq_goal_day_check_date UNIQUE (goal_id, check_date)
+);
+CREATE INDEX ix_goal_day_checks_user_date ON goal_day_checks(user_id, check_date);
+CREATE INDEX ix_goal_day_checks_goal_id ON goal_day_checks(goal_id);
+```
+
+| Campo | Tipo | Valores / Notas |
+|-------|------|-----------------|
+| goal_id | INTEGER | FK a `goals.id` (`ON DELETE CASCADE`) |
+| check_date | DATE | Clave de día local (`localDayKey`, mismo convenio que `streak_checkins`, #1306) — única por objetivo |
+| checked_at | DATETIME | Timestamp del check-off |
+| source | VARCHAR(20) | `manual`, `ritual`, `system` |
 
 ---
 
@@ -719,7 +748,7 @@ CREATE INDEX ix_daily_sessions_day ON daily_sessions(day);
 | startup_started_at / startup_completed_at | DATETIME | Inicio y fin del ritual de inicio |
 | skipped_at / closed_at | DATETIME | Timestamp de omisión o cierre del día |
 | close_mode | VARCHAR(8) | `'manual'` o `'auto'` |
-| plan_json | JSON | Plan del día: `primary_goal_id`, `secondary_goal_ids`, `light_task_ids`, payload `checkin` (`energy` 1–5) y carry-over/dropped al cerrar (#1809, #1813) |
+| plan_json | JSON | Plan del día: `plan_mode` (`'committed'`\|`'open'`, #2510), `primary_goal_id` (nullable en `open`), `secondary_goal_ids`, `light_task_ids`, payload `checkin` (`energy` 1–5) y carry-over/dropped al cerrar (#1809, #1813) |
 | retro_line | TEXT | Línea breve de retrospectiva al cierre del día |
 
 ---
@@ -855,6 +884,76 @@ CREATE INDEX ix_chat_sessions_user_updated ON chat_sessions(user_id, updated_at)
 | created_at / updated_at | DATETIME | Timestamps UTC (`(user_id, updated_at)` indexado para listar la sesión más reciente) |
 
 **Limpieza:** Las sesiones se eliminan a demanda desde el endpoint de borrado de historial en `api/routers/ai.py` (no hay purga automática por tiempo).
+
+#### agent_memories
+
+Memoria de largo plazo del agente IA, tipada y con alcance por usuario (#2551, migración `z0a1b2c3d4e5`). A diferencia de `note_embeddings` — que es un índice de recuperación semántica sobre el contenido bruto de notas — aquí se guardan **hechos destilados sobre el usuario** (fact, preference, commitment, person), extraídos de las conversaciones o destilados de una nota solo de forma opt-in (`POST /ai/memories/distill`). Cada fila es inspeccionable, editable y eliminable por el usuario; el contenido pasa por redacción de secretos y deduplicación antes de persistir. Además, el contenido y `source_label` se limpian de secuencias tipo tag XML (`</...>`) para que una memoria nunca pueda cerrar el fence `<long_term_memory>` del prompt (defensa #1330; el ai-service re-limpia al renderizar como segunda capa). Al superarse el cupo por usuario se expulsan primero las memorias extraídas (conversation/note); las `manual` solo se evictan cuando no queda otra cosa.
+
+```sql
+CREATE TABLE agent_memories (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL DEFAULT 1,
+    kind ENUM('fact','preference','commitment','person') NOT NULL,
+    content TEXT NOT NULL,
+    source ENUM('conversation','note','manual') NOT NULL,
+    source_ref VARCHAR(120),
+    source_label VARCHAR(200),
+    expires_at DATETIME,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX ix_agent_memories_user_id ON agent_memories(user_id);
+CREATE INDEX ix_agent_memories_kind ON agent_memories(kind);
+CREATE INDEX ix_agent_memories_user_kind ON agent_memories(user_id, kind);
+CREATE INDEX ix_agent_memories_user_expires ON agent_memories(user_id, expires_at);
+CREATE INDEX ix_agent_memories_user_updated ON agent_memories(user_id, updated_at);
+
+#### agent_actions
+
+Acciones de escritura del agente IA (#2552, migración `z9a0b1c2d3e4`): cada tool de escritura que invoca el loop del agente hace dry-run y persiste una fila aquí — ticket de confirmación y registro de auditoría a la vez. `arguments` se guarda para que `POST /agent-tools/actions/confirm` pueda re-ejecutar tras la aprobación; `args_digest` (SHA-256 truncado) permite auditar sin volcar args crudos a los logs.
+
+```sql
+CREATE TABLE agent_actions (
+    id INTEGER PRIMARY KEY,
+    tool VARCHAR(64) NOT NULL,
+    arguments JSON,
+    args_digest VARCHAR(32),
+    preview JSON,
+    status VARCHAR(16) NOT NULL,
+    auto_confirmed BOOLEAN NOT NULL DEFAULT FALSE,
+    result_summary TEXT,
+    error TEXT,
+    actor VARCHAR(64) NOT NULL,
+    request_id VARCHAR(64),
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    resolved_at DATETIME
+);
+CREATE INDEX ix_agent_actions_status_created ON agent_actions(status, created_at);
+CREATE INDEX ix_agent_actions_tool_digest_pending ON agent_actions(tool, args_digest, status);
+```
+
+| Campo | Tipo | Descripción |
+|-------|------|-------------|
+| id | INTEGER | Primary key |
+| user_id | INTEGER | Propietario de la memoria (default 1; alcance real multiusuario con #2554) |
+| kind | ENUM | Categoría: `fact`, `preference`, `commitment`, `person` — también la unidad de los toggles por categoría |
+| content | TEXT | Texto de la memoria (máx. 1000 caracteres, redactado de secretos) |
+| source | ENUM | Procedencia: `conversation` (chat), `note` (destilación opt-in), `manual` (UI/CLI) |
+| source_ref | VARCHAR(120) | Referencia estructurada, ej. `chat_session:<id>` / `note:<id>` |
+| source_label | VARCHAR(200) | Etiqueta legible de la procedencia |
+| expires_at | DATETIME | Expiración opcional; filas expiradas no se inyectan al contexto del chat |
+| created_at / updated_at | DATETIME | Timestamps UTC |
+
+**Controles de usuario:** master switch, toggle de extracción y toggles por categoría se persisten en `system_config` bajo la clave por usuario `user_settings:{user_id}:agent_memory` (JSON); la clave global legada `user_settings:agent_memory` solo se lee como semilla cuando el usuario aún no tiene fila propia. Las filas expiradas permanecen visibles pero fuera del recall.
+
+| tool | VARCHAR(64) | Nombre del tool de escritura |
+| arguments / args_digest | JSON / VARCHAR(32) | Args guardados para el replay + digest para auditoría/dedup |
+| preview | JSON | Payload del dry-run que renderiza la tarjeta de confirmación |
+| status | VARCHAR(16) | `pending` → `executed` \| `rejected` \| `failed` \| `expired` |
+| auto_confirmed | BOOLEAN | Escritura directa vía allowlist en settings |
+| actor / request_id | VARCHAR(64) | Quién resolvió (`agent`, `user:<id>`) + correlation id de la llamada interna |
+
+**Expiración:** Las filas `pending` caducan a las 24 h (`PENDING_ACTION_TTL` en `api/services/agent_tools.py`) — una preview obsoleta nunca muta estado.
 
 ---
 
@@ -1155,9 +1254,68 @@ CREATE INDEX ix_telegram_events_command ON telegram_events(command);
 
 **Retención:** Tabla append-only de auditoría; actualmente sin purga automática programada.
 
+#### telegram_user_links
+
+Vinculación de remitentes de Telegram con cuentas joidy (#2594, épica #2554): un único bot sirve a todos los usuarios en despliegues multi-usuario. `POST /telegram/link` (autenticado) crea una fila *pendiente* con solo un `link_code` aleatorio; el remitente la reclama dentro de Telegram con `/link <code>`, lo que rellena `telegram_user_id`/`chat_id` y convierte la fila en la entrada de enrutado autoritativa usada por el webhook.
+
+```sql
+CREATE TABLE telegram_user_links (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER,
+    telegram_user_id BIGINT,
+    chat_id BIGINT,
+    link_code VARCHAR(16),
+    code_expires_at DATETIME,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX uq_telegram_user_links_telegram_user_id ON telegram_user_links(telegram_user_id);
+CREATE UNIQUE INDEX uq_telegram_user_links_link_code ON telegram_user_links(link_code);
+CREATE INDEX ix_telegram_user_links_user_id ON telegram_user_links(user_id);
+```
+
+| Campo | Tipo | Descripción |
+|-------|------|-------------|
+| user_id | INTEGER NULL | Dueño joidy; `NULL` mientras el enlace está pendiente (aún no reclamado) |
+| telegram_user_id / chat_id | BIGINT NULL | Identificadores de remitente y chat de Telegram; `NULL` en filas pendientes |
+| link_code | VARCHAR(16) NULL | Código de reclamación de un solo uso generado por `POST /telegram/link` (UNIQUE) |
+| code_expires_at | DATETIME NULL | Caducidad del código pendiente |
+| created_at / updated_at | DATETIME | Timestamps UTC |
+
+Los índices únicos toleran múltiples `NULL` (PostgreSQL/SQLite): varias filas pendientes sin `telegram_user_id` coexisten, pero a lo sumo existe un enlace *reclamado* por remitente y por `link_code`.
+
 ---
 
 ### 2.13 Autenticación y Push Notifications
+
+#### users
+
+Cuentas de usuario registradas — base de identidad multi-usuario (#2586, épica #2554). La migración `y8z9a0b1c2d3` siembra el admin bootstrap `id=1` ligado a la credencial `AUTH_PASSWORD` del despliegue (username `"user"`, el default que ya envían el formulario de login y el CLI), de modo que las instalaciones single-user existentes siguen autenticando igual.
+
+```sql
+CREATE TABLE users (
+    id SERIAL PRIMARY KEY,
+    username VARCHAR(150) NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    role userrole NOT NULL DEFAULT 'viewer',
+    must_set_password BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMP NOT NULL DEFAULT now(),
+    updated_at TIMESTAMP NOT NULL DEFAULT now(),
+    CONSTRAINT users_username_key UNIQUE (username)
+);
+CREATE UNIQUE INDEX ix_users_username ON users(username);
+```
+
+| Campo | Tipo | Descripción |
+|-------|------|-------------|
+| id | INTEGER | Primary key (serial; la secuencia se avanza tras el seed explícito de `id=1`) |
+| username | VARCHAR(150) | Login único (constraint `users_username_key` + índice) |
+| password_hash | VARCHAR(255) | Hash bcrypt; `""` preserva el modo dev sin contraseña |
+| role | `userrole` (ENUM) | `admin` / `editor` / `commenter` / `viewer` — `commenter` reservado para el sistema de comentarios (#2575, fase 2) |
+| must_set_password | BOOLEAN | Marca cuentas creadas por un admin que deben elegir contraseña en el primer acceso (#2587) |
+| created_at / updated_at | DATETIME | Alta y última modificación (UTC naive, `now()`) |
+
+---
 
 #### refresh_tokens
 
@@ -1224,7 +1382,7 @@ CREATE INDEX ix_push_subscriptions_user_id ON push_subscriptions(user_id);
 
 #### sync_state
 
-Estado de sincronización por nota para sync bidireccional con Obsidian.
+Estado de sincronización por nota para sync bidireccional con el vault.
 
 ```sql
 CREATE TABLE sync_state (
@@ -1252,7 +1410,7 @@ CREATE TABLE sync_state (
 
 #### vault_git_link
 
-Vínculo activo entre el vault de Obsidian y un repositorio de GitHub para Vault Git Sync (#768, migración `n4o5p6q7r8s9`): una fila por `vault_id` (`"default"` en el despliegue mono-vault). El worker resuelve la credencial real vía `auth_ref` en tiempo de lectura; los secretos nunca se almacenan aquí.
+Vínculo activo entre el vault y un repositorio de GitHub para Vault Git Sync (#768, migración `n4o5p6q7r8s9`): una fila por `vault_id` (`"default"` en el despliegue mono-vault). El worker resuelve la credencial real vía `auth_ref` en tiempo de lectura; los secretos nunca se almacenan aquí.
 
 ```sql
 CREATE TABLE vault_git_link (
@@ -1398,7 +1556,87 @@ CREATE INDEX ix_api_usage_operation ON api_usage(operation);
 
 ---
 
-### 2.18 Esquema Huérfano / En Desuso
+### 2.18 Rutas de Aprendizaje (Learning Paths)
+
+Dominio del epic #2713: maestría bottom-up sobre un **DAG de conceptos** (no un árbol — un concepto puede tener varios prerrequisitos). El catálogo (`is_system`, `user_id NULL`) es compartido y de solo lectura; cada usuario porta su propio `concept_progress` con la máquina de estados `locked → available → mastered` (one-shot, reseteable). `concept_prerequisites` es una tabla de aristas SQLAlchemy Core-style (PK compuesta, sin modelo ORM propio): `concept_id` *requiere* `prerequisite_id` dominado.
+
+#### learning_paths
+
+```sql
+CREATE TABLE learning_paths (
+    id INTEGER PRIMARY KEY,
+    slug VARCHAR(100) NOT NULL UNIQUE,
+    title VARCHAR(200) NOT NULL,
+    description TEXT,
+    domain VARCHAR(100),
+    icon VARCHAR(50),
+    sort_order INTEGER DEFAULT 0,
+    is_system BOOLEAN DEFAULT false,
+    user_id INTEGER,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX ix_learning_paths_domain ON learning_paths(domain);
+CREATE INDEX ix_learning_paths_user_id ON learning_paths(user_id);
+```
+
+#### concepts
+
+```sql
+CREATE TABLE concepts (
+    id INTEGER PRIMARY KEY,
+    path_id INTEGER NOT NULL REFERENCES learning_paths(id) ON DELETE CASCADE,
+    slug VARCHAR(150) NOT NULL,
+    title VARCHAR(300) NOT NULL,
+    summary TEXT,
+    study_items JSON,
+    sort_order INTEGER DEFAULT 0,
+    is_system BOOLEAN DEFAULT false,
+    user_id INTEGER,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (path_id, slug)
+);
+CREATE INDEX ix_concepts_path_id ON concepts(path_id);
+CREATE INDEX ix_concepts_user_id ON concepts(user_id);
+```
+
+`study_items` es el checklist ordenado que el estudiante marca; `summary` siembra la nota gestionada del vault.
+
+#### concept_prerequisites
+
+```sql
+CREATE TABLE concept_prerequisites (
+    concept_id INTEGER NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
+    prerequisite_id INTEGER NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
+    PRIMARY KEY (concept_id, prerequisite_id),
+    CHECK (concept_id != prerequisite_id)
+);
+CREATE INDEX ix_concept_prerequisites_prerequisite ON concept_prerequisites(prerequisite_id);
+```
+
+#### concept_progress
+
+```sql
+CREATE TABLE concept_progress (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    concept_id INTEGER NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
+    state VARCHAR(20) DEFAULT 'locked',
+    note_path VARCHAR(500),
+    done_items JSON,
+    mastered_at DATETIME,
+    reset_count INTEGER DEFAULT 0,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (user_id, concept_id)
+);
+CREATE INDEX ix_concept_progress_user_state ON concept_progress(user_id, state);
+```
+
+`state` está desnormalizado para lecturas rápidas del grafo; la propagación de unlocks vive en la capa API (#2716). `done_items` guarda los índices del checklist completados; `note_path` la ruta de la nota gestionada una vez creada.
+
+---
+
+### 2.19 Esquema Huérfano / En Desuso
 
 #### `email_messages` (eliminada — ver [#1990](https://github.com/Axel-DaMage/joidy/issues/1990))
 
@@ -1503,6 +1741,29 @@ Estos tipos `enum.Enum` (subclase de `str`) respaldan columnas `Enum` de SQLAlch
 | `issue_comment` | Evento de comentario de issue |
 | `push` | Evento de push |
 
+### `UserRole` (`api/models/user.py`)
+| Valor | Descripción |
+|-------|-------------|
+| `admin` | Acceso total al workspace |
+| `editor` | Puede crear y editar contenido |
+| `commenter` | Solo comentar (reservado para el sistema de comentarios, #2575 fase 2) |
+| `viewer` | Solo lectura |
+
+### `AgentMemoryKind` (`api/models/agent_memory.py`)
+| Valor | Descripción |
+|-------|-------------|
+| `fact` | Hecho durable sobre el usuario ("vive en Madrid") |
+| `preference` | Gustos/estilo de trabajo del usuario |
+| `commitment` | Compromiso o deadline declarado por el usuario |
+| `person` | Persona en la vida del usuario (nombre, rol, relación) |
+
+### `AgentMemorySource` (`api/models/agent_memory.py`)
+| Valor | Descripción |
+|-------|-------------|
+| `conversation` | Extraída de un turno de chat |
+| `note` | Destilación opt-in del contenido de una nota |
+| `manual` | Creada/editada por el usuario desde UI o CLI |
+
 ---
 
 ## 4. Diagrama Entidad-Relación
@@ -1525,6 +1786,10 @@ erDiagram
     tags ||--o{ tag_cooccurrences : "tag_b"
 
     tags   ||--o| skills : "tracks"
+
+    learning_paths ||--o{ concepts : "contains"
+    concepts ||--o{ concept_prerequisites : "requires"
+    concepts ||--o{ concept_progress : "tracks"
     goals  }o--o| notes : "note_id"
     goals  }o--o| tags  : "tag_id"
     goals  }o--o| goals : "parent_id"
@@ -1756,6 +2021,18 @@ erDiagram
         datetime created_at
         datetime updated_at
     }
+    agent_memories {
+        integer id PK
+        integer user_id
+        string kind
+        text content
+        string source
+        string source_ref
+        string source_label
+        datetime expires_at
+        datetime created_at
+        datetime updated_at
+    }
     skills {
         integer id PK
         integer tag_id FK
@@ -1763,6 +2040,46 @@ erDiagram
         string level
         integer xp
         datetime first_unlocked_at
+        datetime updated_at
+    }
+    learning_paths {
+        integer id PK
+        string slug
+        string title
+        string description
+        string domain
+        string icon
+        integer sort_order
+        boolean is_system
+        integer user_id
+        datetime created_at
+    }
+    concepts {
+        integer id PK
+        integer path_id FK
+        string slug
+        string title
+        text summary
+        json study_items
+        integer sort_order
+        boolean is_system
+        integer user_id
+        datetime created_at
+    }
+    concept_prerequisites {
+        integer concept_id PK,FK
+        integer prerequisite_id PK,FK
+    }
+    concept_progress {
+        integer id PK
+        integer user_id
+        integer concept_id FK
+        string state
+        string note_path
+        json done_items
+        datetime mastered_at
+        integer reset_count
+        datetime created_at
         datetime updated_at
     }
     personal_streaks {
@@ -1990,6 +2307,9 @@ erDiagram
 | Archivo | Modelos | Tablas |
 |---------|---------|--------|
 | `achievement.py` | `Achievement` | `achievements` |
+| `agent_memory.py` | `AgentMemory` | `agent_memories` |
+
+| `agent_action.py` | `AgentAction` | `agent_actions` |
 | `calendar_task.py` | `CalendarTask` | `calendar_tasks` |
 | `chat_session.py` | `ChatSession` | `chat_sessions` |
 | `config.py` | `SystemConfig` | `system_config` |
@@ -2004,6 +2324,7 @@ erDiagram
 | `google_event_deletion.py` | `GoogleEventDeletion` | `google_event_deletions` |
 | `google_token.py` | `GoogleToken` | `google_tokens` |
 | `integration_token.py` | `IntegrationToken` | `integration_tokens` |
+| `learn.py` | `LearningPath`, `Concept`, `ConceptProgress` (+ tabla Core `concept_prerequisites`) | `learning_paths`, `concepts`, `concept_progress` |
 | `mood_entry.py` | `MoodEntry` | `mood_entries` |
 | `note.py` | `Note`, `Tag`, `NoteTag`, `NoteLink`, `TagCooccurrence`, `EmbeddingFailure`, `NoteEmbedding`, `NoteShare` | `notes`, `tags`, `note_tags`, `note_links`, `tag_cooccurrences`, `embedding_failures`, `note_embeddings`, `note_shares` |
 | `personal_streaks.py` | `PersonalStreak`, `StreakCheckIn` | `personal_streaks`, `streak_checkins` |
@@ -2013,7 +2334,9 @@ erDiagram
 | `skill.py` | `Skill` | `skills` |
 | `sync_state.py` | `SyncState` | `sync_state` |
 | `telegram_event.py` | `TelegramEvent` | `telegram_events` |
+| `telegram_user_link.py` | `TelegramUserLink` | `telegram_user_links` |
 | `usage_event.py` | `UsageEvent` | `usage_events` |
+| `user.py` | `User` | `users` |
 | `vault_git.py` | `VaultGitLink`, `VaultGitSyncState` | `vault_git_link`, `vault_git_sync_state` |
 
 > - `api_usage` no tiene modelo ORM; se crea vía migración (`d4e5f6a7b8c9_add_api_usage.py`) y se escribe directamente con SQLAlchemy Core en `ai-service`.
@@ -2026,6 +2349,7 @@ erDiagram
 from sqlalchemy import Integer, String, Text, DateTime, ForeignKey, Index, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from database import Base
+
 
 class Note(Base):
     __tablename__ = "notes"
@@ -2051,6 +2375,7 @@ class Note(Base):
 # api/database.py
 from alembic import command
 from alembic.config import Config
+
 
 def _run_migrations():
     alembic_ini = Path(__file__).resolve().parent / "alembic.ini"
@@ -2079,12 +2404,12 @@ docker compose exec api alembic revision -m "description"
 
 La carpeta `api/alembic/versions/` contiene las migraciones incrementales desde el esquema inicial consolidado (`2f638d55375d_schema.py`); el historial mantiene múltiples heads de Alembic que se fusionan periódicamente (p. ej. `h2i3j4k5l6m7_merge_parallel_heads.py`, `v4w5x6y7z8a9_merge_git_conditions_head.py`). Principales grupos de migraciones:
 
-- **Base e índices:** `2f638d55375d_schema.py`, `256cd4e9a94a_db_perf_opts.py` (HNSW y parciales), `e5f6a7b8c9d0_add_missing_indexes.py`, `c6d7e8f9a0b1_add_fk_timestamp_indexes.py`, `e7f8a9b0c1d2_drop_writeonly_columns.py`, `i3j4k5l6m7n8_repair_dropped_columns.py`, `r0s1t2u3v4w5_add_query_pattern_indexes.py`.
+- **Base e índices:** `2f638d55375d_schema.py`, `256cd4e9a94a_db_perf_opts.py` (HNSW y parciales), `e5f6a7b8c9d0_add_missing_indexes.py`, `c6d7e8f9a0b1_add_fk_timestamp_indexes.py`, `e7f8a9b0c1d2_drop_writeonly_columns.py`, `i3j4k5l6m7n8_repair_dropped_columns.py`, `r0s1t2u3v4w5_add_query_pattern_indexes.py`, `x7y8z9a0b1c2_fk_cascade_retention_indexes.py` (#2279: índices FK faltantes + retención de eventos).
 - **Objetivos, planificación y calendario:** `9f3e2d1c4b5a_add_goal_priority.py`, `c1d2e3f4a5b6_add_goal_context_and_inbox.py`, `d9a0fdaa6f90_add_oneoff_to_temporality.py`, `e4f5a6b7c8d9_planning_assignment_source_event.py`, `b7c8d9e0f1a2_add_calendar_tasks.py`, `c8d9e0f1a2b3_add_google_calendar_sync.py`, `d2e3f4a5b6c7_calendar_task_date_nullable.py`, `d3e4f5a6b7c8_gcal_event_colors.py`, `f4a5b6c7d8e9_calendar_task_recurrence_reminders.py`, `g1h2i3j4k5l6_calendar_task_event_fields.py`, `u3v4w5x6y7z8_add_google_sync_queue.py` (#2091: `calendar_tasks.google_sync_pending` + `google_event_deletions`).
 - **Gamificación, rachas, ritual y foco:** `3a4b5c6d7e8f_add_snowball_mode_to_personal_streaks.py`, `a9b8c7d6e5f4_add_achievements.py`, `f7a8b9c0d1e2_add_xp_event_dedup_key.py`, `d418080a1b2c_add_daily_sessions.py`, `j1k2l3m4n5o6_add_system_streaks.py`, `k2l3m4n5o6p7_add_failed_to_streak_checkins.py`, `l3m4n5o6p7q8_add_focus_mode_v2.py`, `m3n4o5p6q7r8_add_xp_levels_and_streak_freezes.py`, `q9r0s1t2u3v4_add_xp_events_note_id.py` (#2016), `t2u3v4w5x6y7_xp_events_metadata_json_text.py` (#2141).
 - **Integraciones, chat, ánimo y analítica:** `bce8f3a471d1_add_push_subscriptions_table.py`, `c3d4e5f6a7b8_add_google_tokens.py`, `d4e5f6a7b8c9_add_api_usage.py`, `8261da3f5e9d_add_sync_state.py`, `a7b8c9d0e1f2_add_usage_events.py`, `b8e9f0a1b2c3_add_chat_sessions.py`, `f5a6b7c8d9e0_add_telegram_events.py`, `s1t2u3v4w5x6_telegram_update_id_unique.py` (#2139), `f6a7b8c9d0e1_add_mood_entries.py`, `a2b3c4d5e6f7_add_integration_tokens.py`, `f0e1d2c3b4a5_add_email_accounts.py`, `e6f7a8b9c0d1_add_email_messages.py` y `p8q9r0s1t2u3_drop_email_messages.py` (#1990), `o7p8q9r0s1t2_add_github_orgs.py` (#766).
 - **Vault Git y colaboración en notas:** `n4o5p6q7r8s9_add_vault_git.py` (#768: `vault_git_link`, `vault_git_sync_state`), `p5q6r7s8t9u0_add_vault_git_conditions.py` (#772), `c011ab771a01_add_note_collab_crdt_and_shares.py` (#771: `notes.crdt_state` + `note_shares`).
-- **Seguridad y mantenimiento:** `b4c5d6e7f8a9_add_refresh_tokens.py`, `f8a9b0c1d2e3_encrypt_secrets_at_rest.py`, `a1b2c3d4e5f6_cleanup_hex_named_tags.py`, `h2i3j4k5l6m7_merge_parallel_heads.py`, `v4w5x6y7z8a9_merge_git_conditions_head.py`.
+- **Seguridad y mantenimiento:** `b4c5d6e7f8a9_add_refresh_tokens.py`, `f8a9b0c1d2e3_encrypt_secrets_at_rest.py`, `a1b2c3d4e5f6_cleanup_hex_named_tags.py`, `h2i3j4k5l6m7_merge_parallel_heads.py`, `v4w5x6y7z8a9_merge_git_conditions_head.py`, `y8z9a0b1c2d3_add_users_table.py` (#2586: `users` + enum `userrole` + seed del admin bootstrap).
 
 ---
 
@@ -2108,6 +2433,7 @@ Además de las primary keys y los índices implícitos en columnas con `index=Tr
 | `focus_sessions` | `ix_focus_sessions_user_started` | `(user_id, started_at)` |
 | `chat_sessions` | `ix_chat_sessions_user_updated` | `(user_id, updated_at)` |
 | `telegram_events` | `uq_telegram_events_update_id`, `ix_telegram_events_status_created`, `ix_telegram_events_command` | `update_id` UNIQUE parcial `WHERE status <> 'ignored'` (#2139), `(status, created_at)`, `command` |
+| `telegram_user_links` | `uq_telegram_user_links_telegram_user_id`, `uq_telegram_user_links_link_code`, `ix_telegram_user_links_user_id` | `telegram_user_id` UNIQUE, `link_code` UNIQUE, `user_id` |
 | `usage_events` | `ix_usage_events_user_created`, `ix_usage_events_type` | `(user_id, created_at)`, `event_type` |
 | `api_usage` | `ix_api_usage_created_at`, `ix_api_usage_operation` | `created_at`, `operation` |
 

@@ -330,6 +330,18 @@ Variables de entorno `GIT_SYNC_*` (ver §10.1 y `docs/configuration.md`):
 `GIT_SYNC_ALLOWED_HOSTS`, `GIT_SYNC_AUTHOR_NAME`, `GIT_SYNC_AUTHOR_EMAIL` —
 más `IGNORE_OBSIDIAN_GIT_CONFIG` para ignorar los overrides de obsidian-git.
 
+**Adjuntos del vault (#2495):** las imágenes y archivos pegados o arrastrados
+al editor se guardan dentro del vault en `VAULT_ATTACHMENTS_FOLDER` (default
+`attachments/`), así que el auto-commit/push los sincroniza como cualquier
+otro archivo del repo — una nota que embebe `attachments/x.png` se ve completa
+tras un pull en otra máquina. Consideraciones de tamaño: los adjuntos son
+binarios y git los versiona íntegros en cada push (límite de subida del API:
+`UPLOAD_MAX_IMAGE_BYTES`/`UPLOAD_MAX_FILE_BYTES`). Para vaults con muchos
+adjuntos grandes conviene Git LFS en el repo enlazado (git-sync respeta el
+`.gitattributes`/`filter.lfs` ya configurado — no lo instala ni lo gestiona),
+o mantenerlos fuera del sync añadiendo la carpeta al `.gitignore` del vault
+(editable desde Settings → Git Sync).
+
 ---
 
 ## 8. Autenticación worker → API (#1275, #1302)
@@ -421,7 +433,7 @@ worker:
     - ${JOIDY_DATA_DIR:-./data}/db:/data/db            # event log SQLite
     - ${JOIDY_DATA_DIR:-./data}/logs:/data/logs        # worker.log
     - ${JOIDY_ENV_FILE:-./.env}:/app/.env:ro
-    - ${OBSIDIAN_VAULT_PATH:-./data/vault}:/vault:rw   # rw desde #768 (git sync)
+    - ${JOIDY_VAULT_PATH:-${OBSIDIAN_VAULT_PATH:-./data/vault}}:/vault:rw   # rw desde #768 (git sync)
   environment:
     - API_URL=http://api:8000
     - VAULT_PATH=/vault
@@ -466,7 +478,7 @@ worker:
 
 | Error | Causa | Solución |
 |-------|-------|----------|
-| `Vault path … does not exist` | `OBSIDIAN_VAULT_PATH` inválido | Corregir la ruta en `.env` y reiniciar |
+| `Vault path … does not exist` | `JOIDY_VAULT_PATH` inválido | Corregir la ruta en `.env` y reiniciar |
 | `Persistent event log unavailable` | `/data/db` no escribible (volumen root-owned) | `make fix-permissions`; el recovery queda off pero el watcher funciona |
 | `/health` → 503 `degraded` | Un task superó `MAX_RESTARTS` | `make logs-worker` — el campo `error` indica el tipo de excepción |
 | `Skipping oversized file` | `.md` > `MAX_NOTE_FILE_SIZE` | Reducir el archivo o subir el cap |

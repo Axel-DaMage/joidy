@@ -313,7 +313,7 @@ def test_dispatch_login_stores_token(feed, monkeypatch, capsys):
 
     def fake_login(api_client, username, password):
         seen.update(username=username, password=password)
-        return "jwt-1", "rt-1"
+        return {"access_token": "jwt-1", "refresh_token": "rt-1"}
 
     monkeypatch.setattr(interactive, "do_login", fake_login)
     monkeypatch.setattr(typer, "prompt", lambda *a, **k: "pw")
@@ -332,7 +332,7 @@ def test_dispatch_login_default_username(feed, monkeypatch):
 
     def fake_login(api_client, username, password):
         seen.update(username=username, password=password)
-        return "jwt-2", None
+        return {"access_token": "jwt-2"}
 
     monkeypatch.setattr(interactive, "do_login", fake_login)
     monkeypatch.setattr(typer, "prompt", lambda *a, **k: "pw")

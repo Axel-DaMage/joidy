@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fromAction } from 'svelte/attachments';
-  import { Search, X, List, FolderTree, FolderPlus, ChevronsUpDown, ArrowUpDown, SquareCheckBig, FilePen } from '$lib/icons';
+  import { Search, X, FolderPlus, ChevronsUpDown, ArrowUpDown, SquareCheckBig, FilePen } from '$lib/icons';
   import {
     notes,
     selectedNoteIds,
@@ -12,21 +12,18 @@
   } from '$lib/stores/notes';
   import {
     search,
-    viewMode,
     sortMode,
     allCollapsed,
     filtered,
     totalNotes,
     deleteModalOpen,
     deleteMode,
-    notesPrefsReady,
   } from '$lib/stores/notesUi';
   import {
     openNew,
     setSortMode,
     toggleCollapseAll,
     handleCreateFolder,
-    persist,
   } from '$lib/utils/notesPage';
   import type { SortMode } from '$lib/utils/fileTree';
   import PromptDialog from './PromptDialog.svelte';
@@ -169,33 +166,6 @@
       <ChevronsUpDown size={13} />
     </button>
   </div>
-
-  <div class="actions-right">
-    <button
-      class={['icon-btn', { active: $viewMode === 'tree' }]}
-      title={$t('notesPage.folderView')}
-      aria-label={$t('notesPage.folderView')}
-      aria-pressed={$viewMode === 'tree'}
-      onclick={() => {
-        $viewMode = 'tree';
-        if ($notesPrefsReady) persist();
-      }}
-    >
-      <FolderTree size={13} />
-    </button>
-    <button
-      class={['icon-btn', { active: $viewMode === 'list' }]}
-      title={$t('notesPage.listView')}
-      aria-label={$t('notesPage.listView')}
-      aria-pressed={$viewMode === 'list'}
-      onclick={() => {
-        $viewMode = 'list';
-        if ($notesPrefsReady) persist();
-      }}
-    >
-      <List size={13} />
-    </button>
-  </div>
 </div>
 
 <div class="list-toolbar">
@@ -322,17 +292,16 @@
     align-items: center;
     justify-content: space-between;
     padding: 6px 10px;
+    /* Explicit top separator: the global frame (.app-shell::before border-top)
+       occupies the exact same pixel row on desktop, so this line coincides
+       with it there — and on ≤768px layouts, where the frame is display:none,
+       it supplies the missing separation under the app header. */
+    border-top: 1px solid var(--border);
     border-bottom: 1px solid var(--border);
     flex-shrink: 0;
   }
 
   .actions-left {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-  }
-
-  .actions-right {
     display: flex;
     align-items: center;
     gap: 2px;
@@ -444,11 +413,6 @@
     background: var(--elevated);
     color: var(--text-secondary);
     border-color: var(--border);
-  }
-  .icon-btn.active {
-    color: var(--text-primary);
-    border-color: var(--border);
-    background: var(--elevated);
   }
 
   .toolbar-btn {

@@ -27,3 +27,5 @@ services:
     image: d4mag3/joidy-frontend:2.6.1
   yjs:
     image: d4mag3/joidy-yjs:2.6.1
+  share-tunnel:
+    image: d4mag3/joidy-share-tunnel:2.6.1

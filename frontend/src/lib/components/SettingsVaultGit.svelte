@@ -4,13 +4,17 @@
   import { SlidersHorizontal } from '$lib/icons';
   import RepoPicker from './RepoPicker.svelte';
   import VaultSyncStatus from './VaultSyncStatus.svelte';
+  import CreateRepoModal from './CreateRepoModal.svelte';
   import { api } from '$lib/api';
+  import { refreshVaultGitStatus } from '$lib/stores/vaultGit';
   import { showNotification } from '$lib/stores/notifications';
   import { logger } from '$lib/utils/logger';
 
   const TRUTHY_BOOLS = ['1', 'true', 'yes', 'on', 't', 'y'];
 
   let repoPickerOpen = $state(false);
+  let createRepoOpen = $state(false);
+  let githubUsername = $state('');
   let showAdvanced = $state(false);
 
   let enabled = $state(false);
@@ -91,6 +95,29 @@
       savingAdvanced = false;
     }
   }
+
+  // #2505 — create-from-zero entry point on the Vault Git card. The backend
+  // init-repo endpoint creates + inits + links atomically, so a success only
+  // needs a status refresh and a toast.
+  async function openCreateRepo() {
+    // Username only labels the personal-account option in the modal's owner
+    // select — a failed status probe must not block repo creation.
+    try {
+      const status = await api.github.status({ silent: true });
+      githubUsername = status.username || '';
+    } catch {
+      githubUsername = '';
+    }
+    createRepoOpen = true;
+  }
+
+  async function handleCreateRepoSuccess(res: { pushed: boolean }) {
+    showNotification(
+      res.pushed ? $t('createRepo.successPushed') : $t('createRepo.successCommitted'),
+      'success'
+    );
+    await refreshVaultGitStatus(true);
+  }
 </script>
 
 <div class="vsg-card" data-testid="vault-git-panel">
@@ -119,7 +146,10 @@
   {#if loadError}
     <p class="feedback-err">{$t('vaultGit.settings.loadError')}</p>
   {:else}
-    <VaultSyncStatus onOpenPicker={() => (repoPickerOpen = true)} />
+    <VaultSyncStatus
+      onOpenPicker={() => (repoPickerOpen = true)}
+      onOpenCreate={openCreateRepo}
+    />
 
     <div>
       <button
@@ -190,6 +220,13 @@
   open={repoPickerOpen}
   onClose={() => (repoPickerOpen = false)}
   onLinked={() => (repoPickerOpen = false)}
+/>
+
+<CreateRepoModal
+  open={createRepoOpen}
+  username={githubUsername}
+  onClose={() => (createRepoOpen = false)}
+  onSuccess={handleCreateRepoSuccess}
 />
 
 <style>

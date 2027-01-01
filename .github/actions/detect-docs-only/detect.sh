@@ -5,7 +5,10 @@
 set -uo pipefail
 
 # Paths that cannot affect the app. Anything unlisted keeps full CI.
-DOCS_RE='^(docs/|\.reuse/|aur/|LICENSE|NOTICE|CHANGELOG|(\.github/|docs/)?CODEOWNERS$|\.gitignore$|\.gitattributes$|\.mailmap$|\.editorconfig$|\.trivyignore$|\.pre-commit-config\.yaml$|REUSE\.toml$)|\.(md|markdown)$'
+# aur/ is deliberately NOT listed (#2327): the PKGBUILD is a distribution
+# artifact gated by dist-smoke.yml, not documentation — a docs_only PR
+# touching it must not skip the sbom/security legs.
+DOCS_RE='^(docs/|\.reuse/|LICENSE|NOTICE|CHANGELOG|(\.github/|docs/)?CODEOWNERS$|\.gitignore$|\.gitattributes$|\.mailmap$|\.editorconfig$|\.trivyignore$|\.pre-commit-config\.yaml$|REUSE\.toml$)|\.(md|markdown)$'
 # CI definitions are never docs, whatever their extension.
 CI_RE='^\.github/(workflows|actions)/'
 
@@ -48,9 +51,15 @@ if ! CHANGED="$(gh api "repos/${GITHUB_REPOSITORY}/compare/${BASE}...${HEAD}" \
   --jq "if (.status | IN(${STATUSES}[])) and ((.files | length) < 300)
         then .files[] | .filename, (.previous_filename // empty)
         else empty end")"; then
+  # Unknown diff => no trustworthy base: emit base empty so consumers fall
+  # back to full coverage instead of scoping against a guessed range.
+  BASE=""
   finish false "compare API failed"
 fi
-[ -n "$CHANGED" ] || finish false "diff is empty, truncated or not a fast-forward"
+if [ -z "$CHANGED" ]; then
+  BASE=""
+  finish false "diff is empty, truncated or not a fast-forward"
+fi
 
 printf 'Changed files:\n%s\n' "$CHANGED"
 if grep -qE "$CI_RE" <<< "$CHANGED"; then

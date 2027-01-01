@@ -3,7 +3,7 @@
 #
 # Literal i18n attribute allowlist (#2459).
 #
-# aria-label/title/placeholder values in .svelte templates that the prose
+# aria-label/title/placeholder/alt values in .svelte templates that the prose
 # heuristic in check_i18n.py flags but that are INTENTIONAL technical
 # literals: format examples, env-var names, or defaults mirroring real
 # backend config (localizing them would misrepresent the actual values).

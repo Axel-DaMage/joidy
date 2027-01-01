@@ -113,6 +113,11 @@ impl DesktopRuntime {
         let worker_port = free_port()?;
         let frontend_port = free_port()?;
         let pglite_control_token = random_token();
+        // PGlite runs initdb --auth=trust and accepts any credentials, so
+        // server.mjs gates the published loopback port behind this random
+        // per-boot password instead of a fixed postgres:postgres pair
+        // (#2316). It lives only in this process env — never persisted.
+        let pglite_password = random_token();
 
         let mut runtime = Self {
             pglite: None,
@@ -133,6 +138,7 @@ impl DesktopRuntime {
             .env("JOIDY_PGLITE_PORT", pglite_port.to_string())
             .env("JOIDY_PGLITE_CONTROL_PORT", pglite_control_port.to_string())
             .env("JOIDY_PGLITE_CONTROL_TOKEN", &pglite_control_token)
+            .env("JOIDY_PGLITE_PASSWORD", &pglite_password)
             .stdout(Stdio::from(pglite_log.try_clone().map_err(io_error)?))
             .stderr(Stdio::from(pglite_log))
             .spawn()
@@ -149,17 +155,21 @@ impl DesktopRuntime {
         )?;
         ready += 1;
 
+        // APP_ENV=desktop (#2315): production-hardened posture for the bundled
+        // sidecars — no wildcard CORS, no /docs+/openapi.json, no /debug, and
+        // internal-auth fails closed — while the single-user loopback auth
+        // bypass stays (the bundle has no AUTH_PASSWORD by design).
         let service_env = [
-            ("APP_ENV", "development".to_string()),
+            ("APP_ENV", "desktop".to_string()),
             ("JOIDY_ENV_FILE", env_file.display().to_string()),
             (
                 "DATABASE_URL",
-                format!("postgresql+psycopg2://postgres:postgres@127.0.0.1:{pglite_port}/postgres"),
+                format!("postgresql+psycopg2://postgres:{pglite_password}@127.0.0.1:{pglite_port}/postgres"),
             ),
             ("INTERNAL_SECRET", internal_secret.clone()),
             ("INTERNAL_API_TOKEN", internal_api_token.clone()),
             ("OLLAMA_BASE_URL", ollama_base_url),
-            ("OBSIDIAN_VAULT_PATH", vault_dir.display().to_string()),
+            ("JOIDY_VAULT_PATH", vault_dir.display().to_string()),
             ("VAULT_PATH", vault_dir.display().to_string()),
             ("UPLOAD_DIR", uploads_dir.display().to_string()),
             ("LOG_DIR", logs_dir.display().to_string()),
@@ -408,16 +418,25 @@ fn ensure_environment_file(path: &Path, vault_dir: &Path) -> Result<(), String> 
     let original_len = contents.len();
 
     let entries = [
-        ("APP_ENV", "development".to_string()),
+        // Keep in sync with the APP_ENV injected into the spawned sidecars in
+        // DesktopRuntime::start — "desktop" is a constrained api app_env
+        // member (#2270/#2315), not free-form text.
+        ("APP_ENV", "desktop".to_string()),
         ("SECRET_KEY", random_token()),
         ("INTERNAL_SECRET", random_token()),
         ("INTERNAL_API_TOKEN", random_token()),
-        ("OBSIDIAN_VAULT_PATH", vault_dir.display().to_string()),
+        ("JOIDY_VAULT_PATH", vault_dir.display().to_string()),
     ];
     for (key, value) in entries {
         if !contents.lines().any(|line| {
-            line.split_once('=')
-                .is_some_and(|(name, value)| name == key && !value.trim().is_empty())
+            line.split_once('=').is_some_and(|(name, existing)| {
+                !existing.trim().is_empty()
+                    && (name == key
+                        // The deprecated pre-#2492 name still satisfies the
+                        // vault path — do not overwrite a user's existing
+                        // OBSIDIAN_VAULT_PATH setting with the managed dir.
+                        || (key == "JOIDY_VAULT_PATH" && name == "OBSIDIAN_VAULT_PATH"))
+            })
         }) {
             if !contents.is_empty() && !contents.ends_with('\n') {
                 contents.push('\n');

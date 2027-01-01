@@ -105,7 +105,7 @@
         <span class="grow-title">{goal.title}</span>
         {#if showStateChip}
           <span
-            class={['grow-state', { completed: resolvedState === 'COMPLETED', failed: resolvedState === 'FAILED', paused: resolvedState === 'PAUSED', archived: resolvedState === 'CANCELLED' }]}
+            class={['grow-state', 'grow-state-title', { completed: resolvedState === 'COMPLETED', failed: resolvedState === 'FAILED', paused: resolvedState === 'PAUSED', archived: resolvedState === 'CANCELLED' }]}
             >{ctx.STATE_LABELS[resolvedState] || resolvedState}</span
           >
         {/if}
@@ -139,7 +139,15 @@
 
   <div class="grow-side">
     <span class="grow-progress">
-      <span class="grow-pct mono">{progressText}</span>
+      <span class="grow-progress-top">
+        {#if showStateChip}
+          <span
+            class={['grow-state', 'grow-state-side', { completed: resolvedState === 'COMPLETED', failed: resolvedState === 'FAILED', paused: resolvedState === 'PAUSED', archived: resolvedState === 'CANCELLED' }]}
+            >{ctx.STATE_LABELS[resolvedState] || resolvedState}</span
+          >
+        {/if}
+        <span class="grow-pct mono">{progressText}</span>
+      </span>
       <ProgressBar value={progressPct} color="var(--goal-color)" height={4} />
     </span>
     <span class="grow-chevron" aria-hidden="true"><ChevronRight size={14} /></span>
@@ -381,6 +389,11 @@
     background: color-mix(in srgb, var(--text-muted) 14%, transparent);
     color: var(--text-muted);
   }
+  /* On wide layouts the chip lives above the progress bar (#2487); the
+     title-row copy is the narrow fallback restored by the media query. */
+  .grow-state-title {
+    display: none;
+  }
 
   .grow-meta {
     display: flex;
@@ -444,11 +457,19 @@
     gap: 4px;
     width: 120px;
   }
+  /* Chip (left) + pct (right) share the row above the bar; margin-left:auto
+     keeps the pct flush right whether or not the chip is present (#2487). */
+  .grow-progress-top {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    min-width: 0;
+  }
   .grow-pct {
+    margin-left: auto;
     font-size: 11px;
     font-weight: 600;
     color: var(--goal-color);
-    text-align: right;
     line-height: 1;
   }
   .grow-progress :global(.progress-track) {
@@ -555,6 +576,14 @@
   @media (max-width: 640px) {
     .grow-progress {
       width: 84px;
+    }
+    /* The shrunken side column can't host the chip — move it back into the
+       title row (#2487). */
+    .grow-state-side {
+      display: none;
+    }
+    .grow-state-title {
+      display: revert;
     }
     .gm-fail,
     .gm-link {

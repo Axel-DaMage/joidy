@@ -83,7 +83,7 @@
   }
 </script>
 
-<Panel icon={Hourglass} title={$t('timers.sections.stopwatch')} order={3}>
+<Panel icon={Hourglass} title={$t('timers.sections.stopwatch')} order={3} fixed>
   {#snippet actions()}
     {#if laps.length > 0}
       <button type="button" class="btn btn-ghost" onclick={copyLaps}>
@@ -93,92 +93,102 @@
     {/if}
   {/snippet}
 
-  <div class="display">
-    <span class={['sw-time mono', { running: $stopwatch.running }]}>{formatStopwatch(displayMs)}</span>
-    <!-- Same three buttons in every state, so nothing shifts under the pointer. -->
-    <div class="controls">
-      <button type="button" class="btn" disabled={!$stopwatch.running} onclick={lapStopwatch}>
-        <Flag size={14} />
-        {$t('timers.stopwatch.lap')}
-      </button>
-      {#if $stopwatch.running}
-        <button type="button" class="btn" onclick={pauseStopwatch}>
-          <Pause size={14} />
-          {$t('timers.stopwatch.pause')}
+  <div class={['sw-body', { idle }]}>
+    <div class="display">
+      <span class={['sw-time mono', { running: $stopwatch.running }]}>{formatStopwatch(displayMs)}</span>
+      <!-- Same three buttons in every state, so nothing shifts under the pointer. -->
+      <div class="controls">
+        <button type="button" class="btn" disabled={!$stopwatch.running} onclick={lapStopwatch}>
+          <Flag size={14} />
+          {$t('timers.stopwatch.lap')}
         </button>
-      {:else}
-        <button type="button" class="btn" onclick={startStopwatch}>
-          <Play size={14} />
-          {idle ? $t('timers.stopwatch.start') : $t('timers.timer.resume')}
+        {#if $stopwatch.running}
+          <button type="button" class="btn" onclick={pauseStopwatch}>
+            <Pause size={14} />
+            {$t('timers.stopwatch.pause')}
+          </button>
+        {:else}
+          <button type="button" class="btn" onclick={startStopwatch}>
+            <Play size={14} />
+            {idle ? $t('timers.stopwatch.start') : $t('timers.timer.resume')}
+          </button>
+        {/if}
+        <button
+          type="button"
+          class="btn btn-ghost btn-icon"
+          title={$t('timers.stopwatch.reset')}
+          aria-label={$t('timers.stopwatch.reset')}
+          disabled={idle}
+          onclick={resetStopwatch}
+        >
+          <RotateCcw size={15} />
         </button>
-      {/if}
-      <button
-        type="button"
-        class="btn btn-ghost btn-icon"
-        title={$t('timers.stopwatch.reset')}
-        aria-label={$t('timers.stopwatch.reset')}
-        disabled={idle}
-        onclick={resetStopwatch}
-      >
-        <RotateCcw size={15} />
-      </button>
+      </div>
     </div>
-  </div>
 
-  <div class="laps">
-    {#if idle}
-      <p class="muted">{$t('timers.stopwatch.hint')}</p>
-    {:else}
-      <table>
-        <thead>
-          <tr class="label">
-            <th>{$t('timers.stopwatch.lapCol')}</th>
-            <th>{$t('timers.stopwatch.lapTime')}</th>
-            <th>{$t('timers.stopwatch.delta')}</th>
-            <th>{$t('timers.stopwatch.total')}</th>
-          </tr>
-        </thead>
-        <tbody class="mono">
-          <tr class="current" title={$t('timers.stopwatch.currentLap')}>
-            <td>{laps.length + 1}</td>
-            <td>{formatStopwatch(currentLapMs)}</td>
-            <td>—</td>
-            <td>{formatStopwatch(displayMs)}</td>
-          </tr>
-          {#each [...laps].reverse() as lap (lap.n)}
-            {const d = $derived(delta(lap.n))}
-            {const mark = $derived(
-              lap.n === bestWorst.fastest ? 'fastest' : lap.n === bestWorst.slowest ? 'slowest' : null
-            )}
-            <tr class={mark} title={mark && $t(`timers.stopwatch.${mark}`)}>
-              <td>
-                {lap.n}
-                {#if mark}
-                  <span aria-hidden="true">{mark === 'fastest' ? '▲' : '▼'}</span>
-                  <span class="visually-hidden">{$t(`timers.stopwatch.${mark}`)}</span>
-                {/if}
-              </td>
-              <td>{formatStopwatch(lap.lapMs)}</td>
-              <td>{d === null ? '—' : formatSignedDelta(d)}</td>
-              <td>{formatStopwatch(lap.totalMs)}</td>
+    {#if !idle}
+      <div class="laps">
+        <table>
+          <thead>
+            <tr class="label">
+              <th>{$t('timers.stopwatch.lapCol')}</th>
+              <th>{$t('timers.stopwatch.lapTime')}</th>
+              <th>{$t('timers.stopwatch.delta')}</th>
+              <th>{$t('timers.stopwatch.total')}</th>
             </tr>
-          {/each}
-        </tbody>
-      </table>
+          </thead>
+          <tbody class="mono">
+            <tr class="current" title={$t('timers.stopwatch.currentLap')}>
+              <td>{laps.length + 1}</td>
+              <td>{formatStopwatch(currentLapMs)}</td>
+              <td>—</td>
+              <td>{formatStopwatch(displayMs)}</td>
+            </tr>
+            {#each [...laps].reverse() as lap (lap.n)}
+              {const d = $derived(delta(lap.n))}
+              {const mark = $derived(
+                lap.n === bestWorst.fastest ? 'fastest' : lap.n === bestWorst.slowest ? 'slowest' : null
+              )}
+              <tr class={mark} title={mark && $t(`timers.stopwatch.${mark}`)}>
+                <td>
+                  {lap.n}
+                  {#if mark}
+                    <span aria-hidden="true">{mark === 'fastest' ? '▲' : '▼'}</span>
+                    <span class="visually-hidden">{$t(`timers.stopwatch.${mark}`)}</span>
+                  {/if}
+                </td>
+                <td>{formatStopwatch(lap.lapMs)}</td>
+                <td>{d === null ? '—' : formatSignedDelta(d)}</td>
+                <td>{formatStopwatch(lap.totalMs)}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
     {/if}
   </div>
 </Panel>
 
 <style>
+  /* The panel is pinned to --hub-bottom-h: the body is a fixed-height column
+     so laps always take exactly the leftover space and scroll internally. */
+  .sw-body {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+  .sw-body.idle {
+    justify-content: center;
+  }
   .display {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: var(--s3);
-    padding: var(--s2) 0;
+    gap: var(--s2);
+    padding: var(--s1) 0;
   }
   .sw-time {
-    font-size: 40px;
+    font-size: 32px;
     font-weight: 600;
     line-height: 1;
     font-variant-numeric: tabular-nums;
@@ -193,32 +203,31 @@
     justify-content: center;
     gap: var(--s2);
   }
+  /* Chip-sized controls (~28px) matching the slimmed .segctl-btn scale; the
+     40px tap target survives as a transparent overlay (#2288). */
   .controls .btn {
+    position: relative;
     justify-content: center;
-    min-width: 116px;
-    min-height: 40px;
+    min-width: 96px;
+    min-height: 28px;
+    padding: 0 var(--s3);
+  }
+  .controls .btn::before {
+    content: '';
+    position: absolute;
+    inset: -6px;
   }
   .controls .btn-icon {
-    min-width: 40px;
+    min-width: 28px;
+    width: 28px;
+    height: 28px;
   }
-  /* Full size from the start: laps fill it and then scroll, so the panel
-     never grows into the alarms above. */
   .laps {
-    height: 210px;
+    flex: 1;
+    min-height: 0;
     margin-top: var(--s2);
     overflow-y: auto;
     scrollbar-gutter: stable;
-  }
-  .laps p {
-    height: 100%;
-    margin: 0;
-    display: grid;
-    place-content: center;
-    font-size: 12px;
-    text-align: center;
-    border: 1px dashed var(--border);
-    border-radius: var(--r);
-    box-sizing: border-box;
   }
   table {
     width: 100%;

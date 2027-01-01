@@ -19,6 +19,14 @@ existing ``google_tokens.refresh_token_encrypted``). This migration:
 Already-ciphertext values are detected and skipped, making the data pass
 idempotent and safe to re-run. ``EncryptedText`` also tolerates residual
 plaintext on read as a safety net (lazy migration).
+
+#2279 hardening: the crypt pass is keyset-paginated in batches of
+``_BATCH_SIZE`` rows and each batch commits via ``autocommit_block()``, so
+large installs no longer materialize whole tables nor hold one giant
+transaction/WAL window. A failed batch simply resumes on re-run (skipped
+ciphertext). The ``email_messages.body_text`` entry was dropped — that
+table is removed by ``p8q9r0s1t2u3`` later in the chain, so rewriting it
+was dead work.
 """
 
 import base64
@@ -36,12 +44,14 @@ down_revision: str | None = "b8e9f0a1b2c3"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
+# Rows processed per committed batch in the crypt pass (#2279).
+_BATCH_SIZE = 500
+
 # table -> columns backed by the EncryptedText type. Mirrors the model
 # definitions; kept as a literal constant so the migration stays
 # self-contained and immune to future model changes.
 _ENCRYPTED_COLUMNS: dict[str, tuple[str, ...]] = {
     "google_tokens": ("access_token",),
-    "email_messages": ("body_text",),
     "github_repos": ("webhook_secret",),
     "push_subscriptions": ("endpoint", "p256dh", "auth"),
     "google_calendar_events": ("summary", "description", "location"),
@@ -78,42 +88,55 @@ def _crypt_existing_rows(*, encrypt: bool) -> None:
     upgrade: encrypt legacy plaintext (skipping anything already ciphertext,
     so re-runs are no-ops). downgrade: decrypt back to plaintext (skipping
     values that are not valid Fernet tokens).
+
+    Batched (#2279): keyset pagination bounds memory, and each batch commits
+    through ``autocommit_block()`` so the lock/WAL window stays small.
     """
     fernet = _fernet()
     conn = op.get_bind()
+    ctx = op.get_context()
     for table, columns in _ENCRYPTED_COLUMNS.items():
         for col in columns:
             # table/col are hardcoded in _ENCRYPTED_COLUMNS (not user input).
-            rows = (
-                conn.execute(
-                    sa.text(
-                        f"SELECT id, {col} AS v FROM {table} WHERE {col} IS NOT NULL"  # noqa: S608
+            cursor = 0
+            while True:
+                with ctx.autocommit_block():
+                    rows = (
+                        conn.execute(
+                            sa.text(
+                                f"SELECT id, {col} AS v FROM {table} "  # noqa: S608
+                                f"WHERE {col} IS NOT NULL AND id > :cursor "
+                                "ORDER BY id LIMIT :batch"
+                            ),
+                            {"cursor": cursor, "batch": _BATCH_SIZE},
+                        )
+                        .mappings()
+                        .all()
                     )
-                )
-                .mappings()
-                .all()
-            )
-            for row in rows:
-                value = row["v"]
-                try:
-                    fernet.decrypt(value.encode())
-                    is_ciphertext = True
-                except InvalidToken:
-                    is_ciphertext = False
-                if encrypt:
-                    if is_ciphertext:
-                        continue
-                    new_value = fernet.encrypt(value.encode()).decode()
-                else:
-                    if not is_ciphertext:
-                        continue
-                    new_value = fernet.decrypt(value.encode()).decode()
-                conn.execute(
-                    sa.text(
-                        f"UPDATE {table} SET {col} = :v WHERE id = :row_id"  # noqa: S608
-                    ),
-                    {"v": new_value, "row_id": row["id"]},
-                )
+                    if not rows:
+                        break
+                    for row in rows:
+                        value = row["v"]
+                        try:
+                            fernet.decrypt(value.encode())
+                            is_ciphertext = True
+                        except InvalidToken:
+                            is_ciphertext = False
+                        if encrypt:
+                            if is_ciphertext:
+                                continue
+                            new_value = fernet.encrypt(value.encode()).decode()
+                        else:
+                            if not is_ciphertext:
+                                continue
+                            new_value = fernet.decrypt(value.encode()).decode()
+                        conn.execute(
+                            sa.text(
+                                f"UPDATE {table} SET {col} = :v WHERE id = :row_id"  # noqa: S608
+                            ),
+                            {"v": new_value, "row_id": row["id"]},
+                        )
+                    cursor = rows[-1]["id"]
 
 
 def upgrade() -> None:

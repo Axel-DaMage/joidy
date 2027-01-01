@@ -4,7 +4,7 @@
   import { get } from 'svelte/store';
   import { api } from '$lib/api';
   import { showNotification } from '$lib/stores/notifications';
-  import { session, getToken } from '$lib/stores/session';
+  import { session, getToken, decodeJwtClaims } from '$lib/stores/session';
   import { getLocale } from '$lib/stores/locale';
   import { themeMode, type ThemeMode } from '$lib/stores/settings';
   import { workMins, breakMins } from '$lib/stores/pomodoro';
@@ -77,6 +77,11 @@ import { refreshRitual } from '$lib/stores/ritual';
   let password = $state('');
   let confirmPassword = $state('');
   let vaultPath = $state('');
+  // Zero-config vault (#2491): "use default location" is pre-selected — the
+  // advanced <details> holds the manual path picker. Opening the collapse
+  // unchecks the default (and vice versa) via the handlers on the elements.
+  let useDefaultVault = $state(true);
+  let vaultAdvanced = $state(false);
   let loading = $state(false);
   let restartNotice = $state('');
   let passwordError = $state('');
@@ -287,7 +292,10 @@ import { refreshRitual } from '$lib/stores/ritual';
 
     loading = true;
     try {
-      const res = await api.config.setup(password, vaultPath || undefined);
+      // Default-location mode sends no path — the backend keeps (and
+      // provisions, #2491) the built-in internal vault.
+      const chosenVaultPath = useDefaultVault ? undefined : vaultPath.trim() || undefined;
+      const res = await api.config.setup(password, chosenVaultPath);
       showNotification($t('setupWizard.setupSuccess'), 'success');
       restartNotice = res.requires_restart ? res.restart_reason || '' : '';
       // Flag the personalization pass as pending *before* moving on — an
@@ -326,9 +334,12 @@ import { refreshRitual } from '$lib/stores/ritual';
     try {
       const res = await api.auth.login(password, 'user');
       session.setTokens(res.access_token, res.refresh_token);
+      // Bind to the verified identity in the JWT claims (#2589).
+      const claims = decodeJwtClaims(res.access_token);
       session.login({
-        id: '1',
-        username: 'user',
+        id: String(claims?.sub ?? '1'),
+        username: String(claims?.username ?? 'user'),
+        role: String(claims?.role ?? 'admin'),
         token: res.access_token,
         refreshToken: res.refresh_token,
         preferences: { theme: 'dark', timezone: 'UTC', language: getLocale() },
@@ -673,16 +684,42 @@ import { refreshRitual } from '$lib/stores/ritual';
             }}
           >
             <div class="field">
-              <label for="vault">{$t('setupWizard.vaultPath')}</label>
-              <input
-                id="vault"
-                type="text"
-                bind:value={vaultPath}
-                class="input mono"
-                placeholder={$t('setupWizard.vaultPathPlaceholder')}
-              />
-              <span class="field-hint mono">{$t('setupWizard.vaultPathHint')}</span>
+              <label class="vault-default">
+                <input
+                  type="checkbox"
+                  checked={useDefaultVault}
+                  onchange={(e) => {
+                    useDefaultVault = e.currentTarget.checked;
+                    if (useDefaultVault) vaultAdvanced = false;
+                  }}
+                />
+                <span class="vault-default-text">
+                  <span class="field-label">{$t('setupWizard.vaultUseDefault')}</span>
+                  <span class="field-hint">{$t('setupWizard.vaultUseDefaultHint')}</span>
+                </span>
+              </label>
             </div>
+
+            <details
+              class="vault-advanced"
+              bind:open={vaultAdvanced}
+              ontoggle={(e) => {
+                useDefaultVault = !e.currentTarget.open;
+              }}
+            >
+              <summary>{$t('setupWizard.vaultAdvanced')}</summary>
+              <div class="field">
+                <label for="vault">{$t('setupWizard.vaultPath')}</label>
+                <input
+                  id="vault"
+                  type="text"
+                  bind:value={vaultPath}
+                  class="input mono"
+                  placeholder={$t('setupWizard.vaultPathPlaceholder')}
+                />
+                <span class="field-hint mono">{$t('setupWizard.vaultPathHint')}</span>
+              </div>
+            </details>
 
             <div class="actions">
               <button
@@ -847,10 +884,10 @@ import { refreshRitual } from '$lib/stores/ritual';
               <span class="field-label" id="ob-secondary-label"
                 >{$t('setupWizard.secondaryLimit')}</span
               >
-              <div class="segmented" role="group" aria-labelledby="ob-secondary-label">
+              <div class="segctl ob-seg" role="group" aria-labelledby="ob-secondary-label">
                 <button
                   type="button"
-                  class={['seg', { active: secondaryMode === 'auto' }]}
+                  class={['segctl-btn', { active: secondaryMode === 'auto' }]}
                   onclick={() => {
                     secondaryMode = 'auto';
                     ritualEdited = true;
@@ -859,7 +896,7 @@ import { refreshRitual } from '$lib/stores/ritual';
                 >
                 <button
                   type="button"
-                  class={['seg', { active: secondaryMode === 'manual' }]}
+                  class={['segctl-btn', { active: secondaryMode === 'manual' }]}
                   onclick={() => {
                     secondaryMode = 'manual';
                     ritualEdited = true;
@@ -1182,6 +1219,45 @@ import { refreshRitual } from '$lib/stores/ritual';
     color: var(--success, #3fb950);
   }
 
+  .vault-default {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    cursor: pointer;
+  }
+
+  .vault-default input[type='checkbox'] {
+    margin-top: 2px;
+    accent-color: var(--xp);
+  }
+
+  .vault-default-text {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .vault-advanced {
+    margin-bottom: 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: var(--surface);
+    padding: 10px 12px;
+  }
+
+  .vault-advanced summary {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .vault-advanced .field {
+    margin-top: 10px;
+    margin-bottom: 0;
+  }
+
   .field-error {
     font-size: 11px;
     color: var(--error, #e5534b);
@@ -1262,30 +1338,11 @@ import { refreshRitual } from '$lib/stores/ritual';
     flex: 1;
   }
 
-  .segmented {
+  /* Secondary-limit pair — shared .segctl chip chrome; the row also hosts
+     the manual-limit input so it keeps block-flex + centering. */
+  .ob-seg {
     display: flex;
     align-items: center;
-    gap: 8px;
-  }
-
-  .seg {
-    flex: 0 0 auto;
-    padding: 8px 14px;
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    color: var(--text-secondary);
-    font-size: 12px;
-    font-family: var(--font-sans);
-    cursor: pointer;
-    transition:
-      border-color var(--t-fast),
-      color var(--t-fast);
-  }
-
-  .seg.active {
-    border-color: var(--xp);
-    color: var(--text-primary);
   }
 
   .seg-input {

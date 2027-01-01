@@ -87,9 +87,61 @@ _READ_ONLY_VERBS = {
     "source-paths",
     "dead-letters",
     "setup-status",
+    # #2308 — push/metrics/power and the integrations data plane.
+    "vapid-key",
+    "accounts",
+    "labels",
+    "attachment",
+    "user",
+    "repo",
+    "repos",
+    "orgs",
+    "org",
+    "org-repos",
+    "branches",
+    "issues",
+    "issue",
+    "pulls",
+    "repo-issues",
+    "repo-pulls",
+    "comments",
+    "commits",
+    "tracked",
+    "items",
+    "events",
+    "scopes",
+    "groups",
+    "activities",
+    "streams",
+    "athlete",
+    "routes",
+    "now",
+    "recent",
+    "top-artists",
+    "top-tracks",
+    "playlists",
+    "playlist",
+    # #2552 — agent tools read surface.
+    "tools",
+    "actions",
+    "me",
+    # #2721 — learning paths read surface.
+    "show",
+    "next",
 }
 
-_CONFIRM_VERBS = {"rm", "delete", "unlink", "disconnect", "clear-history", "bulk-delete", "purge"}
+_CONFIRM_VERBS = {
+    "rm",
+    "delete",
+    "unlink",
+    "disconnect",
+    "clear-history",
+    "bulk-delete",
+    "purge",
+    "revoke",
+    "revoke-sessions",
+    "forget",
+}
 
 
 def _arg_placeholder(name: str) -> str:

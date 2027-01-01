@@ -149,11 +149,17 @@ def start_session(
     client_session_id: str,
     note_id: int | None,
     planned_minutes: int,
+    concept_id: int | None = None,
 ) -> tuple[FocusSession, bool]:
     """Get-or-create a session by (user_id, client_session_id).
 
     Returns ``(session, created)``. The unique constraint is the backstop:
     a racing insert loses to IntegrityError and re-reads the winner's row.
+
+    ``concept_id`` (Learning Paths, #2720) binds the session to a study
+    concept. The link is server-verified — the concept must be visible to
+    the user and not ``locked`` — so linked sessions can never be minted for
+    unreachable concepts.
     """
     existing = (
         db.query(FocusSession)
@@ -166,9 +172,17 @@ def start_session(
     if existing is not None:
         return existing, False
 
+    if concept_id is not None:
+        # Lazy import: learn_service consults this module's study-evidence
+        # predicate; resolving both at call time keeps the modules acyclic.
+        from services import learn_service
+
+        learn_service.ensure_concept_study_linkable(db, user_id, concept_id)
+
     session = FocusSession(
         user_id=user_id,
         note_id=note_id,
+        concept_id=concept_id,
         client_session_id=client_session_id,
         planned_minutes=planned_minutes,
         status=FOCUS_ACTIVE,
@@ -301,7 +315,9 @@ async def send_distraction_nag(db: Session, user_id: int, session: FocusSession)
     try:
         from services import telegram_service
 
-        chat_id = telegram_service._allowed_user_id()
+        # Per-user Telegram routing (#2594): the nag goes to the user's
+        # claimed link chat; the env allowlist stays the fallback.
+        chat_id = telegram_service.chat_id_for_user(db, user_id)
         if telegram_service.is_configured() and chat_id is not None:
             try:
                 sent = await telegram_service.send_message(chat_id, f"⚠️ {body}") or sent
@@ -325,6 +341,23 @@ def _clean_session_min_elapsed(session: FocusSession) -> int:
     )
 
 
+def _study_session_dedup_key(session_id: int) -> str:
+    return f"learn:concept_study_session:{session_id}"
+
+
+def session_is_study_evidence(session: FocusSession) -> bool:
+    """True when a session is substantial enough to count as study evidence.
+
+    Shared predicate for Learning Paths gamification (#2720): the same
+    elapsed floor governs the ``concept_study_session`` award at finish time
+    and the mastery-evidence count in ``learn_service`` — a session that ran
+    for less than ~90% of its planned duration (30s floor) is not real study
+    evidence either way. Distraction count is NOT part of the predicate:
+    study happened even when the clean-session bonus did not apply.
+    """
+    return session.status == FOCUS_COMPLETED and (session.elapsed_seconds or 0) >= _clean_session_min_elapsed(session)
+
+
 def finish_session(
     db: Session,
     user_id: int,
@@ -332,18 +365,24 @@ def finish_session(
     status: str,
     elapsed_seconds: int,
     pomodoros_done: int | None = None,
-) -> tuple[FocusSession, Any]:
+) -> tuple[FocusSession, list[tuple[str, Any]]]:
     """Close a session; clean completions award ``focus_clean_session`` XP.
+
+    A concept-linked completion (``concept_id`` set at start, #2720) also
+    pays ``concept_study_session`` — the awards stack: cleanliness is the
+    bonus, the concept link is evidence of studied material. Both are
+    dedup-keyed per session id so replays never double-award.
 
     Idempotent: finishing an already-finished session returns it unchanged
     with no second XP award (the xp_events dedup index is the backstop for
-    replays of a different status). Returns ``(session, GamificationResult|None)``.
+    replays of a different status). Returns ``(session, [(event_type,
+    GamificationResult), ...])`` — an empty list when nothing was awarded.
     """
     if status not in (FOCUS_COMPLETED, FOCUS_ABANDONED):
         raise FocusError(f"Invalid finish status: {status!r} (expected completed|abandoned)", 422)
     session = _require_session(db, user_id, session_id)
     if session.status != FOCUS_ACTIVE:
-        return session, None
+        return session, []
 
     ended_at = _utcnow()
     if session.started_at is not None:
@@ -358,19 +397,43 @@ def finish_session(
         session.pomodoros_done = max(0, pomodoros_done)
     db.commit()
 
-    gami = None
+    awards: list[tuple[str, Any]] = []
     clean_enough = (session.elapsed_seconds or 0) >= _clean_session_min_elapsed(session)
-    if status == FOCUS_COMPLETED and (session.distraction_count or 0) == 0 and clean_enough:
+    if status == FOCUS_COMPLETED and clean_enough:
         from services.gamification_engine import process_event
 
-        gami = process_event(
-            db,
-            "focus_clean_session",
-            {"session_id": session.id, "elapsed_seconds": session.elapsed_seconds},
-            dedup_key=_focus_dedup_key(session.id),
-        )
+        if (session.distraction_count or 0) == 0:
+            awards.append(
+                (
+                    "focus_clean_session",
+                    process_event(
+                        db,
+                        "focus_clean_session",
+                        {"session_id": session.id, "elapsed_seconds": session.elapsed_seconds},
+                        dedup_key=_focus_dedup_key(session.id),
+                        user_id=session.user_id,
+                    ),
+                )
+            )
+        if session.concept_id is not None:
+            awards.append(
+                (
+                    "concept_study_session",
+                    process_event(
+                        db,
+                        "concept_study_session",
+                        {
+                            "session_id": session.id,
+                            "concept_id": session.concept_id,
+                            "elapsed_seconds": session.elapsed_seconds,
+                        },
+                        dedup_key=_study_session_dedup_key(session.id),
+                        user_id=session.user_id,
+                    ),
+                )
+            )
     db.refresh(session)
-    return session, gami
+    return session, awards
 
 
 def list_sessions(db: Session, user_id: int, limit: int, offset: int) -> tuple[list[FocusSession], int]:

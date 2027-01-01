@@ -77,6 +77,7 @@ vi.mock('./SettingsVaultGitConditions.svelte', () => ({ default: () => null }));
 vi.mock('./SettingsGithub.svelte', () => ({ default: () => null }));
 vi.mock('./SettingsApp.svelte', () => ({ default: () => null }));
 vi.mock('./SettingsSession.svelte', () => ({ default: () => null }));
+vi.mock('./SettingsUsers.svelte', () => ({ default: () => null }));
 vi.mock('./SettingsServices.svelte', () => ({ default: () => null }));
 vi.mock('./SettingsDeveloper.svelte', () => ({ default: () => null }));
 vi.mock('./SettingsDesktop.svelte', () => ({ default: () => null }));
@@ -104,7 +105,7 @@ describe('SettingsPanel — reactividad de configuredKeys', () => {
       configured_keys: ['google_client_id', 'google_client_secret', 'google_redirect_uri'],
       google_redirect_uri: 'http://localhost:8000/integrations/google/callback',
       github_username: 'axel-damage',
-      obsidian_vault_path: '/vault',
+      vault_path: '/vault',
       llm_model: '',
       embedding_model: '',
       openai_base_url: '',
@@ -121,8 +122,8 @@ describe('SettingsPanel — reactividad de configuredKeys', () => {
 
   it('muestra «Configurar» cuando Google no está configurado', async () => {
     apiMock.config.get.mockResolvedValue({
-      configured_keys: ['obsidian_vault_path'],
-      obsidian_vault_path: '/vault',
+      configured_keys: ['vault_path'],
+      vault_path: '/vault',
       llm_model: '',
       embedding_model: '',
       openai_base_url: '',
@@ -156,7 +157,7 @@ describe('SettingsPanel — reactividad de configuredKeys', () => {
 // #1304 — el listener global de Ctrl+S no comprobaba `open`: el panel vivía
 // montado en +layout, así que Ctrl+S en cualquier página disparaba saveConfig()
 // y posteaba systemConfig con los secretos en '' (GET /config no los devuelve),
-// borrando GEMINI_API_KEY, OBSIDIAN_VAULT_PATH y la config de Telegram en .env.
+// borrando GEMINI_API_KEY, JOIDY_VAULT_PATH y la config de Telegram en .env.
 // Con la ruta /settings (#1671) el componente solo existe montado en esa página,
 // pero el guard sobre configLoaded sigue siendo necesario: un Ctrl+S antes de
 // que resuelva GET /config no debe postear nada.
@@ -181,8 +182,8 @@ describe('SettingsPanel — guard de Ctrl+S (#1304)', () => {
 
   it('Ctrl+S sí guarda con la config cargada', async () => {
     apiMock.config.get.mockResolvedValue({
-      configured_keys: ['obsidian_vault_path'],
-      obsidian_vault_path: '/vault',
+      configured_keys: ['vault_path'],
+      vault_path: '/vault',
       daily_notes_folder: 'daily',
       llm_model: '',
       embedding_model: '',

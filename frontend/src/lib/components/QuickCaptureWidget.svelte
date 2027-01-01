@@ -6,6 +6,10 @@
   import { logger } from '$lib/utils/logger';
   import { Send, Inbox } from '$lib/icons';
 
+  // `compact` renders the single-row bar used by /today's demoted capture
+  // (#2519): textarea + inline icon-only actions.
+  const { compact = false }: { compact?: boolean } = $props();
+
   let text = $state('');
   let submitting = $state(false);
   let submittingInbox = $state(false);
@@ -74,7 +78,7 @@
   }
 </script>
 
-<div class="quick-capture">
+<div class={['quick-capture', { compact }]}>
   <textarea
     bind:value={text}
     bind:this={textareaEl}
@@ -85,7 +89,7 @@
   ></textarea>
   <div class="qc-actions">
     <button
-      class="qc-btn qc-inbox-btn"
+      class="segctl-btn qc-btn"
       onclick={handleInboxCapture}
       disabled={submitting || submittingInbox || !text.trim()}
       aria-label={$_('quickCapture.toInbox')}
@@ -99,7 +103,7 @@
       <span>{$_('quickCapture.toInbox')}</span>
     </button>
     <button
-      class="qc-btn"
+      class="segctl-btn qc-btn qc-save"
       onclick={(e) => handleCapture({ x: e.clientX, y: e.clientY })}
       disabled={submitting || submittingInbox || !text.trim()}
       aria-label={$_('common.save')}
@@ -150,47 +154,23 @@
     color: var(--text-muted, rgba(255, 255, 255, 0.4));
   }
 
-  .qc-btn {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    padding: 6px 14px;
-    border: none;
-    border-radius: var(--r);
-    background: var(--accent, #e0e0e0);
-    color: var(--xp-contrast-text, var(--bg));
-    font-size: 12px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: opacity var(--t-fast);
-    align-self: flex-end;
-  }
-
+  /* Action pair — shared .segctl-btn chips of identical metrics; the
+     primary save keeps an accent treatment via .qc-save. */
   .qc-actions {
     display: flex;
     gap: 6px;
     justify-content: flex-end;
   }
 
-  .qc-inbox-btn {
-    background: var(--surface, rgba(255, 255, 255, 0.05));
-    border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
-    color: var(--text-muted, rgba(255, 255, 255, 0.6));
+  .qc-save {
+    border-color: var(--xp);
+    color: var(--xp);
   }
 
-  .qc-inbox-btn:not(:disabled):hover {
-    color: var(--text-primary, inherit);
-    border-color: var(--accent, #e0e0e0);
-  }
-
-  .qc-btn:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-
-  .qc-btn:not(:disabled):hover {
-    opacity: 0.85;
+  .qc-save:not(:disabled):hover {
+    border-color: var(--xp);
+    color: var(--xp);
+    background: color-mix(in srgb, var(--xp) 10%, transparent);
   }
 
   .qc-spinner {
@@ -206,5 +186,30 @@
     to {
       transform: rotate(360deg);
     }
+  }
+
+  /* Compact single-row bar (#2519): textarea + inline icon-only actions for
+     /today's demoted capture state. */
+  .quick-capture.compact {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    padding: 0;
+  }
+  .quick-capture.compact textarea {
+    flex: 1;
+    min-width: 0;
+    min-height: 40px;
+    max-height: 40px;
+    resize: none;
+  }
+  .quick-capture.compact .qc-actions {
+    flex-shrink: 0;
+  }
+  .quick-capture.compact .qc-btn {
+    padding: 0 10px;
+  }
+  .quick-capture.compact .qc-btn > span {
+    display: none;
   }
 </style>

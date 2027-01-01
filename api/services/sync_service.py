@@ -2,7 +2,7 @@
 Sync conflict detection and resolution service.
 
 Detects simultaneous changes to the same note from Joidy (local) and
-Obsidian (remote), and provides resolution strategies.
+the vault (remote), and provides resolution strategies.
 
 Conflict detection is timestamp-based: if ``local_mtime`` and
 ``remote_mtime`` differ beyond a tolerance window, the note is flagged
@@ -70,12 +70,17 @@ def detect_conflict(
     return diff > CONFLICT_TOLERANCE_SECONDS
 
 
-def list_conflicts(db: Session) -> list[dict]:
-    """Return up to ``MAX_LISTED_CONFLICTS`` notes with unresolved sync conflicts."""
+def list_conflicts(db: Session, user_id: int = 1) -> list[dict]:
+    """Return up to ``MAX_LISTED_CONFLICTS`` notes with unresolved sync conflicts.
+
+    Scoping rides the denormalized ``SyncState.user_id`` (#2594) so the
+    listing never depends on whichever tenancy column the notes domain
+    carries.
+    """
     rows = (
         db.query(SyncState, Note)
         .join(Note, SyncState.note_id == Note.id)
-        .filter(SyncState.conflict.is_(True))
+        .filter(SyncState.conflict.is_(True), SyncState.user_id == user_id)
         .order_by(Note.id)
         .limit(MAX_LISTED_CONFLICTS)
         .all()
@@ -98,6 +103,7 @@ def resolve_conflict(
     note_id: int,
     resolution: ConflictResolution,
     merged_content: str | None = None,
+    user_id: int = 1,
 ) -> dict:
     """Resolve a sync conflict for a note.
 
@@ -110,8 +116,11 @@ def resolve_conflict(
     Returns:
         Dict with resolution status.
     """
-    sync = db.query(SyncState).filter(SyncState.note_id == note_id).first()
-    note = db.query(Note).filter(Note.id == note_id).first()
+    # Scope on the denormalized owner (#2594): a conflict row from another
+    # tenant resolves as "not found", never as writable. The note lookup
+    # stays owner-scoped too — either miss is a "not found".
+    sync = db.query(SyncState).filter(SyncState.note_id == note_id, SyncState.user_id == user_id).first()
+    note = db.query(Note).filter(Note.id == note_id, Note.user_id == user_id).first()
 
     if sync is None or note is None:
         return {"status": "error", "message": "Note or sync state not found"}
@@ -134,15 +143,15 @@ def resolve_conflict(
         # the vault (e.g. through a planted symlink). Every failure below
         # returns the same generic message: distinguishing "outside vault"
         # from "does not exist" would leak a file-existence oracle (#1314).
-        if not settings.obsidian_vault_path or not note.source_path:
+        if not settings.vault_path or not note.source_path:
             return {"status": "error", "message": "Cannot read remote vault file"}
 
-        full_path = resolve_confined_source_path(note.source_path)
+        full_path = resolve_confined_source_path(note.source_path, user_id=user_id)
         if full_path is None:
             return {"status": "error", "message": "Cannot read remote vault file"}
 
         try:
-            with open_confined_vault_file(full_path, "r") as f:
+            with open_confined_vault_file(full_path, "r", user_id=user_id) as f:
                 remote_content = f.read()
         except Exception:
             logger.warning("[sync] keep_remote: cannot read %s", full_path, exc_info=True)
@@ -154,6 +163,7 @@ def resolve_conflict(
             content=remote_content,
             from_vault=True,
             rebuild_derived_data=False,
+            user_id=user_id,
         )
         sync.conflict = False
         sync.local_mtime = to_utc_naive(sync.remote_mtime)
@@ -171,6 +181,7 @@ def resolve_conflict(
             content=merged_content,
             from_vault=False,
             rebuild_derived_data=False,
+            user_id=user_id,
         )
         sync.conflict = False
         now = to_utc_naive(datetime.now(UTC))
@@ -186,14 +197,23 @@ def resolve_conflict(
     return {"status": "ok", "note_id": note_id, "resolution": resolution}
 
 
-def update_local_mtime(db: Session, note_id: int) -> None:
+def _note_owner(db: Session, note_id: int) -> int:
+    """Owner of ``note_id`` — falls back to 1 (the bootstrap tenant) when the
+    note is gone or the column is unset."""
+    return db.query(Note.user_id).filter(Note.id == note_id).scalar() or 1
+
+
+def update_local_mtime(db: Session, note_id: int, user_id: int | None = None) -> None:
     """Record the current time as local_mtime for a note.
 
     Called when a note is created or updated from Joidy (not from vault).
+    ``user_id`` stamps the denormalized owner on newly created rows (#2594);
+    when omitted it is read back from the note.
     """
     sync = db.query(SyncState).filter(SyncState.note_id == note_id).first()
     if not sync:
-        sync = SyncState(note_id=note_id)
+        owner = user_id if user_id is not None else _note_owner(db, note_id)
+        sync = SyncState(note_id=note_id, user_id=owner)
         db.add(sync)
     sync.local_mtime = to_utc_naive(datetime.now(UTC))
     db.flush()

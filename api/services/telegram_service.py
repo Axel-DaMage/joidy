@@ -3,12 +3,23 @@
 Translates Telegram bot commands received on ``POST /telegram/webhook``
 into Joidy operations:
 
-- ``/note <text>``    → creates a note persisted to the Obsidian vault
+- ``/note <text>``    → creates a note persisted to the vault
 - ``/goal <text>``    → creates a goal
 - ``/checkin <1-5> [note]`` → records today's mood entry
 - ``/ask <question>`` → answers via the ai-service ``/rag`` endpoint
 - ``/status``         → XP, streaks and today's goals
+- ``/link <code>``    → claims a link code minted via ``POST /telegram/link``
 - ``/start``, ``/help`` → usage help
+
+Per-user routing (#2594): a shared bot serves every joidy account. The
+``telegram_user_links`` table maps a Telegram sender id to a joidy user;
+``POST /telegram/link`` (authenticated) mints a short-lived code the sender
+claims in-chat with ``/link <code>``. While *no* link exists at all the
+legacy single-user behavior holds (an allowed sender acts as user 1); once
+any link is claimed, unmapped senders are refused except ``/link``.
+Senders holding a claimed link and the ``/link`` claim path itself also
+bypass a configured ``TELEGRAM_ALLOWED_USER_ID`` — a restricted allowlist
+must not deadlock onboarding or lock linked senders out (#2661).
 
 Every incoming update is persisted to the ``telegram_events`` table for
 auditing and webhook retry de-duplication. Replies are sent back through
@@ -16,7 +27,8 @@ the Telegram ``sendMessage`` API when ``TELEGRAM_BOT_TOKEN`` is set.
 
 Configuration (all via Pydantic ``Settings`` / ``.env``):
 - ``TELEGRAM_BOT_TOKEN`` — required; without it the webhook answers 503.
-- ``TELEGRAM_ALLOWED_USER_ID`` — restricts the bot to one user.
+- ``TELEGRAM_ALLOWED_USER_ID`` — restricts the bot to one user (claimed-link
+  senders and ``/link`` still get through so the allowlist cannot deadlock).
 - ``TELEGRAM_WEBHOOK_SECRET`` — verified against Telegram's
   ``X-Telegram-Bot-Api-Secret-Token`` header when set.
 
@@ -31,6 +43,8 @@ import hmac
 import logging
 import os
 import re
+import secrets
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -38,10 +52,12 @@ from config import settings
 from models.gamification import UserStats
 from models.goal import Goal, GoalMeasurement, GoalState, GoalTemporality
 from models.telegram_event import TelegramEvent
+from models.telegram_user_link import TelegramUserLink
 from services.ai_status import ai_module_available
 from services.gamification_engine import get_plant_stages
 from services.goal_service import get_bulk_goal_progress
 from services.http_client import http_client, internal_headers
+from services.locale_service import get_user_locale, tr
 from services.mood_service import create_or_update_mood, get_today_mood
 from services.sanitizer import sanitize_title
 from services.timezone_utils import get_local_now
@@ -52,13 +68,20 @@ logger = logging.getLogger(__name__)
 
 TELEGRAM_API = "https://api.telegram.org"
 
-# Single-user deployment: gamification stats and mood entries live under
-# the synthetic user id 1 everywhere else in the codebase.
+# Fallback joidy owner while no telegram_user_links row exists (#2594) —
+# the legacy single-user mapping: the bootstrap tenant the linked Telegram
+# bot is pinned to (#2592).
 TELEGRAM_USER_ID = 1
 
 # Telegram sendMessage hard limit is 4096 chars; stay below it.
 MAX_REPLY_CHARS = 4000
 MAX_STORED_TEXT_CHARS = 4000
+
+# /link codes: short, human-typable, no ambiguous characters; one pending
+# code per joidy user at a time.
+LINK_CODE_TTL_MINUTES = 10
+_LINK_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+_LINK_CODE_LEN = 8
 
 HELP_TEXT = (
     "Joidy quick capture bot. Commands:\n"
@@ -67,8 +90,123 @@ HELP_TEXT = (
     "/checkin <1-5> [note] — record today's mood\n"
     "/ask <question> — ask your notes (RAG)\n"
     "/status — XP, streaks and today's goals\n"
+    "/link <code> — link this Telegram account to Joidy\n"
     "/help — this message"
 )
+
+# Localized bot replies (#2571) — the resolved user locale comes from the
+# synced ``appearance.locale`` pref (``services.locale_service``). ``es`` is
+# the product default; ``en`` keeps the historical hardcoded text.
+_HELP_TEXT = {
+    "en": HELP_TEXT,
+    "es": (
+        "Bot de captura rápida de Joidy. Comandos:\n"
+        "/note <texto> — guarda una nota en tu vault\n"
+        "/goal <texto> — crea un objetivo\n"
+        "/checkin <1-5> [nota] — registra tu ánimo de hoy\n"
+        "/ask <pregunta> — pregunta a tus notas (RAG)\n"
+        "/status — XP, rachas y objetivos de hoy\n"
+        "/link <código> — vincula esta cuenta de Telegram a Joidy\n"
+        "/help — este mensaje"
+    ),
+}
+
+_STRINGS: dict[str, dict[str, str]] = {
+    "usage_prefix": {
+        "en": "Usage:",
+        "es": "Uso:",
+    },
+    "note_saved": {
+        "en": "Note saved: {title}",
+        "es": "Nota guardada: {title}",
+    },
+    "xp_suffix": {
+        "en": " (+{xp} XP)",
+        "es": " (+{xp} XP)",
+    },
+    "goal_created": {
+        "en": "Goal created: {title}",
+        "es": "Objetivo creado: {title}",
+    },
+    "checkin_range": {
+        "en": "Mood score must be between 1 and 5.",
+        "es": "El ánimo debe estar entre 1 y 5.",
+    },
+    "checkin_saved": {
+        "en": "Check-in saved: mood {score}/5 for today.",
+        "es": "Check-in guardado: ánimo {score}/5 para hoy.",
+    },
+    "ai_disabled": {
+        "en": "AI features are disabled (no AI provider configured or reachable).",
+        "es": "Las funciones de IA están deshabilitadas (sin proveedor de IA configurado o accesible).",
+    },
+    "ai_unavailable": {
+        "en": "The AI service is unavailable right now. Try again later.",
+        "es": "El servicio de IA no está disponible ahora. Inténtalo más tarde.",
+    },
+    "no_ai_provider": {
+        "en": "No AI provider is configured.",
+        "es": "No hay proveedor de IA configurado.",
+    },
+    "circuit_open": {
+        "en": "The AI provider is temporarily unavailable. Try again later.",
+        "es": "El proveedor de IA no está disponible temporalmente. Inténtalo más tarde.",
+    },
+    "no_answer": {
+        "en": "I could not generate an answer for that question.",
+        "es": "No pude generar una respuesta para esa pregunta.",
+    },
+    "status_header": {
+        "en": "Status",
+        "es": "Estado",
+    },
+    "status_xp": {
+        "en": "XP: {xp} (plant: {plant})",
+        "es": "XP: {xp} (planta: {plant})",
+    },
+    "status_streak": {
+        "en": "Streak: {current} day(s) — best: {longest}",
+        "es": "Racha: {current} día(s) — mejor: {longest}",
+    },
+    "mood_today": {
+        "en": "Mood today: {score}/5",
+        "es": "Ánimo hoy: {score}/5",
+    },
+    "mood_not_recorded": {
+        "en": "Mood today: not recorded — /checkin <1-5>",
+        "es": "Ánimo hoy: sin registrar — /checkin <1-5>",
+    },
+    "todays_goals": {
+        "en": "Today's goals:",
+        "es": "Objetivos de hoy:",
+    },
+    "no_daily_goals": {
+        "en": "No active daily goals.",
+        "es": "Sin objetivos diarios activos.",
+    },
+    "already_linked": {
+        "en": "This Telegram account is already linked. Send /help for commands.",
+        "es": "Esta cuenta de Telegram ya está vinculada. Envía /help para ver los comandos.",
+    },
+    "unknown_command": {
+        "en": "Unknown command /{command}. Try /help.",
+        "es": "Comando desconocido /{command}. Prueba /help.",
+    },
+    "commands_only": {
+        "en": "I only understand commands. Try /help.",
+        "es": "Solo entiendo comandos. Prueba /help.",
+    },
+    "command_error": {
+        "en": "Something went wrong processing that command.",
+        "es": "Algo salió mal procesando ese comando.",
+    },
+}
+
+
+def _t(locale: str | None, key: str, **kwargs: Any) -> str:
+    """Localized bot reply fragment — ``str.format`` interpolation."""
+    template = tr(locale, _STRINGS[key])
+    return template.format(**kwargs) if kwargs else template
 
 
 def is_configured() -> bool:
@@ -131,6 +269,106 @@ def webhook_guards_configured() -> bool:
     return bool(settings.telegram_webhook_secret) or _allowed_user_id() is not None
 
 
+# ── Telegram ↔ joidy user links (#2594) ───────────────────────────────
+
+
+def _utc_now_naive() -> datetime:
+    """Naive UTC — the ``DateTime`` columns in this codebase are naive."""
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
+def get_link_by_telegram_id(db: Session, telegram_user_id: int | None) -> TelegramUserLink | None:
+    """Claimed link for a Telegram sender, if one exists."""
+    if telegram_user_id is None:
+        return None
+    return db.query(TelegramUserLink).filter(TelegramUserLink.telegram_user_id == telegram_user_id).first()
+
+
+def get_link(db: Session, user_id: int) -> TelegramUserLink | None:
+    """The joidy user's claimed Telegram link, if any."""
+    return (
+        db.query(TelegramUserLink)
+        .filter(TelegramUserLink.user_id == user_id, TelegramUserLink.telegram_user_id.is_not(None))
+        .first()
+    )
+
+
+def _any_links(db: Session) -> bool:
+    """True once at least one sender claimed a link — the point where
+    per-user routing starts enforcing itself on unmapped senders."""
+    return db.query(TelegramUserLink.id).filter(TelegramUserLink.telegram_user_id.is_not(None)).first() is not None
+
+
+def create_link_code(db: Session, user_id: int) -> TelegramUserLink:
+    """Mint a pending ``/link`` code for ``user_id`` (``POST /telegram/link``).
+
+    Replaces any previous unclaimed pending row for the user so at most one
+    code is live at a time; a claimed link is never touched.
+    """
+    db.query(TelegramUserLink).filter(
+        TelegramUserLink.user_id == user_id,
+        TelegramUserLink.telegram_user_id.is_(None),
+    ).delete(synchronize_session=False)
+    link = TelegramUserLink(
+        user_id=user_id,
+        link_code="".join(secrets.choice(_LINK_CODE_ALPHABET) for _ in range(_LINK_CODE_LEN)),
+        code_expires_at=_utc_now_naive() + timedelta(minutes=LINK_CODE_TTL_MINUTES),
+    )
+    db.add(link)
+    db.commit()
+    db.refresh(link)
+    return link
+
+
+def claim_link_code(db: Session, code: str, telegram_user_id: int, chat_id: int | None) -> TelegramUserLink | None:
+    """Redeem a pending ``/link`` code for a Telegram sender.
+
+    Returns the activated link, or ``None`` when the code is unknown,
+    expired, or the sender is already linked to a joidy account.
+    """
+    code = (code or "").strip().upper()
+    if not code:
+        return None
+    link = db.query(TelegramUserLink).filter(TelegramUserLink.link_code == code).first()
+    if link is None or link.telegram_user_id is not None:
+        return None
+    if link.code_expires_at is not None and link.code_expires_at < _utc_now_naive():
+        db.delete(link)
+        db.commit()
+        return None
+    if get_link_by_telegram_id(db, telegram_user_id) is not None:
+        return None
+    link.telegram_user_id = telegram_user_id
+    link.chat_id = chat_id
+    link.link_code = None
+    link.code_expires_at = None
+    db.commit()
+    db.refresh(link)
+    return link
+
+
+def delete_link(db: Session, user_id: int) -> bool:
+    """Remove the joidy user's claimed link (``DELETE /telegram/link``)."""
+    link = get_link(db, user_id)
+    if link is None:
+        return False
+    db.delete(link)
+    db.commit()
+    return True
+
+
+def chat_id_for_user(db: Session, user_id: int) -> int | None:
+    """Telegram chat to reach ``user_id`` on, for proactive sends (#2594).
+
+    The claimed link's last-seen chat wins; without a link the env
+    ``TELEGRAM_ALLOWED_USER_ID`` id remains the single-user fallback.
+    """
+    link = get_link(db, user_id)
+    if link is not None and link.chat_id is not None:
+        return link.chat_id
+    return _allowed_user_id()
+
+
 def warn_if_webhook_unguarded() -> None:
     """Loud startup warning for the Telegram webhook guard posture (#2143).
 
@@ -182,11 +420,13 @@ def log_event(
     status: str = "received",
     response: str = "",
     error: str | None = None,
+    user_id: int | None = None,
 ) -> TelegramEvent:
     """Persist an interaction row in ``telegram_events``."""
     event = TelegramEvent(
         update_id=update_id,
         telegram_user_id=telegram_user_id,
+        user_id=user_id,
         chat_id=chat_id,
         command=command[:32],
         message_text=(message_text or "")[:MAX_STORED_TEXT_CHARS],
@@ -298,8 +538,8 @@ async def delete_webhook() -> dict[str, Any]:
 # ── Command handlers ──────────────────────────────
 
 
-def _usage(usage: str) -> str:
-    return f"Usage: {usage}\n\n{HELP_TEXT}"
+def _usage(usage: str, locale: str | None) -> str:
+    return f"{_t(locale, 'usage_prefix')} {usage}\n\n{tr(locale, _HELP_TEXT)}"
 
 
 def _note_source_path(title: str) -> str | None:
@@ -308,7 +548,7 @@ def _note_source_path(title: str) -> str | None:
     Returns ``None`` when no vault is configured — the note is still created
     in the database, just without a backing ``.md`` file.
     """
-    vault = (settings.obsidian_vault_path or "").rstrip("/")
+    vault = (settings.vault_path or "").rstrip("/")
     if not vault:
         return None
     now = get_local_now()
@@ -321,9 +561,9 @@ def _note_source_path(title: str) -> str | None:
     return f"{folder}/{now:%Y%m%d}-{now:%H%M%S}-{slug}.md"
 
 
-def _cmd_note(db: Session, args: str) -> str:
+def _cmd_note(db: Session, args: str, user_id: int = TELEGRAM_USER_ID, locale: str | None = None) -> str:
     if not args:
-        return _usage("/note <text>")
+        return _usage("/note <text>", locale)
     from services.note_service import create_note  # local import: avoid cycles
 
     title = args.splitlines()[0].strip()[:80] or "Telegram note"
@@ -334,17 +574,23 @@ def _cmd_note(db: Session, args: str) -> str:
         tags=["telegram"],
         source="telegram",
         source_path=_note_source_path(title),
+        user_id=user_id,
     )
-    reply = f"Note saved: {note.title}"
+    # The Telegram folder is never the managed objectives folder — guard the
+    # skip sentinel anyway so a future skip path degrades to an error reply.
+    if note is None:
+        return _t(locale, "command_error")
+    reply = _t(locale, "note_saved", title=note.title)
     if gami and gami.xp_awarded:
-        reply += f" (+{gami.xp_awarded} XP)"
+        reply += _t(locale, "xp_suffix", xp=gami.xp_awarded)
     return reply
 
 
-def _cmd_goal(db: Session, args: str) -> str:
+def _cmd_goal(db: Session, args: str, user_id: int = TELEGRAM_USER_ID, locale: str | None = None) -> str:
     if not args:
-        return _usage("/goal <text>")
+        return _usage("/goal <text>", locale)
     goal = Goal(
+        user_id=user_id,
         title=sanitize_title(args[:500]),
         temporality=GoalTemporality.ONEOFF,
         measurement_type=GoalMeasurement.BOOLEAN,
@@ -354,54 +600,58 @@ def _cmd_goal(db: Session, args: str) -> str:
     db.add(goal)
     db.commit()
     db.refresh(goal)
-    return f"Goal created: {goal.title}"
+    return _t(locale, "goal_created", title=goal.title)
 
 
-def _cmd_checkin(db: Session, args: str) -> str:
+def _cmd_checkin(db: Session, args: str, user_id: int = TELEGRAM_USER_ID, locale: str | None = None) -> str:
     if not args:
-        return _usage("/checkin <1-5> [note]")
+        return _usage("/checkin <1-5> [note]", locale)
     parts = args.split(None, 1)
     try:
         score = int(parts[0])
     except ValueError:
-        return _usage("/checkin <1-5> [note]")
+        return _usage("/checkin <1-5> [note]", locale)
     if score < 1 or score > 5:
-        return "Mood score must be between 1 and 5."
+        return _t(locale, "checkin_range")
     note = parts[1] if len(parts) > 1 else None
-    create_or_update_mood(db, TELEGRAM_USER_ID, score, note)
-    return f"Check-in saved: mood {score}/5 for today."
+    create_or_update_mood(db, user_id, score, note)
+    return _t(locale, "checkin_saved", score=score)
 
 
-async def _cmd_ask(db: Session, args: str) -> str:
+async def _cmd_ask(db: Session, args: str, user_id: int = TELEGRAM_USER_ID, locale: str | None = None) -> str:
     if not args:
-        return _usage("/ask <question>")
+        return _usage("/ask <question>", locale)
     if not await ai_module_available():
-        return "AI features are disabled (no AI provider configured or reachable)."
+        return _t(locale, "ai_disabled")
     try:
         async with http_client(timeout=60.0) as client:
             r = await client.post(
                 f"{settings.ai_service_url}/rag",
-                json={"question": args[:1000], "top_k": 5},
+                # ``user_id`` scopes retrieval to the sender's notes (#2594
+                # security review) — the ai-service /rag request model
+                # accepts it since the notes tenancy wave (#2591). ``locale``
+                # steers the prompt language (#2571).
+                json={"question": args[:1000], "top_k": 5, "user_id": user_id, "locale": locale},
                 headers=internal_headers(),
             )
             r.raise_for_status()
             data = r.json()
     except httpx.HTTPError as exc:
         logger.warning("ai-service /rag call failed: %s", exc)
-        return "The AI service is unavailable right now. Try again later."
+        return _t(locale, "ai_unavailable")
 
     status = data.get("status")
     if status == "success" and data.get("answer"):
         return str(data["answer"])
     if status == "disabled":
-        return "No AI provider is configured."
+        return _t(locale, "no_ai_provider")
     if status == "circuit_open":
-        return "The AI provider is temporarily unavailable. Try again later."
-    return "I could not generate an answer for that question."
+        return _t(locale, "circuit_open")
+    return _t(locale, "no_answer")
 
 
-def _cmd_status(db: Session) -> str:
-    stats = db.query(UserStats).filter(UserStats.id == 1).first()
+def _cmd_status(db: Session, user_id: int = TELEGRAM_USER_ID, locale: str | None = None) -> str:
+    stats = db.query(UserStats).filter(UserStats.user_id == user_id).first()
     xp = stats.total_xp if stats else 0
     current_streak = stats.current_streak if stats else 0
     longest_streak = stats.longest_streak if stats else 0
@@ -412,47 +662,73 @@ def _cmd_status(db: Session) -> str:
     plant_name = stages[stage_idx][1] if stages else "semilla"
 
     lines = [
-        "Status",
-        f"XP: {xp} (plant: {plant_name})",
-        f"Streak: {current_streak} day(s) — best: {longest_streak}",
+        _t(locale, "status_header"),
+        _t(locale, "status_xp", xp=xp, plant=plant_name),
+        _t(locale, "status_streak", current=current_streak, longest=longest_streak),
     ]
 
-    mood = get_today_mood(db, TELEGRAM_USER_ID)
-    lines.append(f"Mood today: {mood.score}/5" if mood else "Mood today: not recorded — /checkin <1-5>")
+    mood = get_today_mood(db, user_id)
+    if mood:
+        lines.append(_t(locale, "mood_today", score=mood.score))
+    else:
+        lines.append(_t(locale, "mood_not_recorded"))
 
+    # Tenant-scoped (#2592): without the user filter the bot reported every
+    # tenant's ACTIVE DAILY goals. The id is the sender-resolved tenant
+    # (#2594), not the bootstrap fallback.
     daily_goals = (
         db.query(Goal)
-        .filter(Goal.temporality == GoalTemporality.DAILY, Goal.state == GoalState.ACTIVE)
+        .filter(
+            Goal.user_id == user_id,
+            Goal.temporality == GoalTemporality.DAILY,
+            Goal.state == GoalState.ACTIVE,
+        )
         .order_by(Goal.created_at.asc())
         .limit(20)
         .all()
     )
     if daily_goals:
         progress = get_bulk_goal_progress(daily_goals, db)
-        lines.append("Today's goals:")
+        lines.append(_t(locale, "todays_goals"))
         for goal in daily_goals:
             done = goal.is_completed or progress.get(goal.id, 0.0) >= goal.target_value
             mark = "[x]" if done else "[ ]"
             lines.append(f"  {mark} {goal.title} ({goal.current_value:g}/{goal.target_value:g})")
     else:
-        lines.append("No active daily goals.")
+        lines.append(_t(locale, "no_daily_goals"))
     return "\n".join(lines)
 
 
-async def _dispatch(db: Session, command: str, args: str) -> str:
+async def _cmd_link(db: Session, args: str, base: dict[str, Any]) -> str:
+    """Redeem a ``/link <code>`` minted via ``POST /telegram/link`` (#2594)."""
+    if base["telegram_user_id"] is None:
+        return "Cannot link: this update carries no sender id."
+    link = await asyncio.to_thread(claim_link_code, db, args, base["telegram_user_id"], base["chat_id"])
+    if link is None:
+        return "Invalid, expired or already-claimed link code. Mint a fresh one with POST /telegram/link."
+    base["user_id"] = link.user_id
+    return "Linked — commands now write to your Joidy account. Try /status."
+
+
+async def _dispatch(
+    db: Session, command: str, args: str, user_id: int = TELEGRAM_USER_ID, locale: str | None = None
+) -> str:
     if command in ("start", "help"):
-        return HELP_TEXT
+        return tr(locale, _HELP_TEXT)
+    if command == "link":
+        # Reaching dispatch means the sender already resolved to a link.
+        return _t(locale, "already_linked")
     if command == "note":
-        return await asyncio.to_thread(_cmd_note, db, args)
+        return await asyncio.to_thread(_cmd_note, db, args, user_id, locale)
     if command == "goal":
-        return await asyncio.to_thread(_cmd_goal, db, args)
+        return await asyncio.to_thread(_cmd_goal, db, args, user_id, locale)
     if command == "checkin":
-        return await asyncio.to_thread(_cmd_checkin, db, args)
+        return await asyncio.to_thread(_cmd_checkin, db, args, user_id, locale)
     if command == "ask":
-        return await _cmd_ask(db, args)
+        return await _cmd_ask(db, args, user_id, locale)
     if command == "status":
-        return await asyncio.to_thread(_cmd_status, db)
-    return f"Unknown command /{command}. Try /help."
+        return await asyncio.to_thread(_cmd_status, db, user_id, locale)
+    return _t(locale, "unknown_command", command=command)
 
 
 def _try_claim_update(db: Session, base: dict[str, Any]) -> TelegramEvent | None:
@@ -469,6 +745,7 @@ def _try_claim_update(db: Session, base: dict[str, Any]) -> TelegramEvent | None
     event = TelegramEvent(
         update_id=base["update_id"],
         telegram_user_id=base["telegram_user_id"],
+        user_id=base.get("user_id"),
         chat_id=base["chat_id"],
         message_text=(base["message_text"] or "")[:MAX_STORED_TEXT_CHARS],
         status="received",
@@ -503,6 +780,7 @@ def _finish_event(
             response=response,
             error=error,
         )
+    claimed.user_id = base.get("user_id")
     claimed.command = command[:32]
     claimed.status = status
     claimed.response = (response or "")[:MAX_STORED_TEXT_CHARS]
@@ -549,7 +827,24 @@ async def handle_update(db: Session, update: dict[str, Any]) -> dict[str, Any]:
             await asyncio.to_thread(log_event, db, **base, status="ignored", response="duplicate update")
             return {"handled": False, "reason": "duplicate"}
 
-    if not is_authorized(base["telegram_user_id"]):
+    parsed = parse_command(text)
+
+    # ── Sender → joidy user resolution (#2594) ──────────────────────────
+    # A claimed telegram_user_links row decides the tenant. Without one the
+    # legacy single-user mapping holds *only* while no link exists at all;
+    # once any account is linked, unmapped senders are refused (except
+    # ``/link``, which is the claiming path itself). The lookup runs ahead of
+    # the allowlist gate so the gate can exempt the link paths below.
+    link = await asyncio.to_thread(get_link_by_telegram_id, db, base["telegram_user_id"])
+
+    # Allowlist gate (#2143) with a conservative link-path bypass (PR #2661
+    # review): a restricted TELEGRAM_ALLOWED_USER_ID would otherwise deadlock
+    # the bot — no unmapped sender could ever reach /link to onboard, and a
+    # sender holding a claimed link would be locked out of their own
+    # account. A claimed link row or the /link command itself therefore
+    # bypasses the allowlist; every other sender/command still requires it.
+    link_path = link is not None or (parsed is not None and parsed[0] == "link")
+    if not is_authorized(base["telegram_user_id"]) and not link_path:
         await asyncio.to_thread(
             _finish_event,
             db,
@@ -561,14 +856,41 @@ async def handle_update(db: Session, update: dict[str, Any]) -> dict[str, Any]:
         logger.info("Ignoring Telegram update from unauthorized user %s", base["telegram_user_id"])
         return {"handled": False, "reason": "unauthorized"}
 
-    parsed = parse_command(text)
+    joidy_user_id: int = TELEGRAM_USER_ID
+    if link is not None and link.user_id is not None:
+        joidy_user_id = link.user_id
+        if base["chat_id"] and link.chat_id != base["chat_id"]:
+            link.chat_id = base["chat_id"]
+            await asyncio.to_thread(db.commit)
+    elif parsed is not None and parsed[0] == "link":
+        reply = await _cmd_link(db, parsed[1], base)
+        await asyncio.to_thread(_finish_event, db, claimed, base, command="link", status="processed", response=reply)
+        if base["chat_id"]:
+            await send_message(base["chat_id"], reply)
+        return {"handled": True, "command": "link", "reply": reply}
+    elif await asyncio.to_thread(_any_links, db):
+        reply = (
+            "This Telegram account is not linked to a Joidy user. "
+            "Mint a code with POST /telegram/link and send /link <code>."
+        )
+        await asyncio.to_thread(_finish_event, db, claimed, base, status="unlinked", response=reply)
+        if base["chat_id"]:
+            await send_message(base["chat_id"], reply)
+        return {"handled": False, "reason": "unlinked", "reply": reply}
+
+    base["user_id"] = joidy_user_id
+
+    # Replies follow the resolved tenant's synced UI locale (#2571) — resolved
+    # once per delivery; defaults to the product default (es) when unset.
+    locale = await asyncio.to_thread(get_user_locale, db, joidy_user_id)
+
     if parsed is None:
-        reply = "I only understand commands. Try /help."
+        reply = _t(locale, "commands_only")
         await asyncio.to_thread(_finish_event, db, claimed, base, command="message", status="processed", response=reply)
     else:
         command, args = parsed
         try:
-            reply = await _dispatch(db, command, args)
+            reply = await _dispatch(db, command, args, joidy_user_id, locale)
             await asyncio.to_thread(
                 _finish_event, db, claimed, base, command=command, status="processed", response=reply
             )
@@ -581,7 +903,7 @@ async def handle_update(db: Session, update: dict[str, Any]) -> dict[str, Any]:
                 logger.error("Telegram command /%s failed: %s", command, _describe_http_error(exc))
             else:
                 logger.exception("Telegram command /%s failed", command)
-            reply = "Something went wrong processing that command."
+            reply = _t(locale, "command_error")
             await asyncio.to_thread(
                 _finish_event,
                 db,

@@ -51,6 +51,9 @@ class CalendarTask(Base):
     __tablename__ = "calendar_tasks"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    # Tenant owner (epic #2554, phase 3 — #2592). Backfilled to the bootstrap
+    # admin (id=1); every query filters on the authenticated user.
+    user_id: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     title: Mapped[str] = mapped_column(String(500), nullable=False)
     date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
     start_time: Mapped[time | None] = mapped_column(Time, nullable=True)
@@ -97,6 +100,9 @@ class CalendarTask(Base):
 
     __table_args__ = (
         Index("ix_calendar_tasks_goal_id", "goal_id"),
+        # FK on the SET NULL path (created by g1h2i3j4k5l6, declared here for
+        # parity so create_all/test schemas match the migrated schema, #2279).
+        Index("ix_calendar_tasks_note_id", "note_id"),
         Index("ix_calendar_tasks_date_priority", "date", "priority"),
         # execution_queue filters on done and orders by start_time/created_at
         # (#1524).
@@ -104,6 +110,8 @@ class CalendarTask(Base):
         Index("ix_calendar_tasks_start_time", "start_time"),
         Index("ix_calendar_tasks_created_at", "created_at"),
         Index("ix_calendar_tasks_google_sync_pending", "google_sync_pending"),
+        # Per-user scoping (#2592).
+        Index("ix_calendar_tasks_user_id", "user_id"),
     )
 
     def __repr__(self) -> str:  # pragma: no cover

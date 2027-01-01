@@ -4,12 +4,33 @@
   import NoteEditorPreview from './NoteEditorPreview.svelte';
   import { showFrontmatter, hideTagsLine } from '$lib/stores/settings';
   import { vimModeEnabled, vimEditorMode, isTouchDevice } from '$lib/stores/vim';
+  import { editorPrefs, FONT_STACKS } from '$lib/stores/editorPrefs';
   import { VimEngine } from '$lib/utils/vimEngine';
   import { extractTagsFromContent, recomposeHiddenSlices } from '$lib/utils/noteContent';
   import { highlightMarkdown } from '$lib/utils/markdownHighlight';
+  import { insertTextAt } from '$lib/utils/markdownFormat';
+  import { attachmentMarkdown, uploadAttachment } from '$lib/utils/attachments';
+  import { showNotification } from '$lib/stores/gamification';
   import { t } from 'svelte-i18n';
   import type { Note } from '$lib/api';
   import type { CollabStatus, CollabUser } from '$lib/utils/collab';
+  import EditorSuggestMenu, { nextSuggestMenuId } from './EditorSuggestMenu.svelte';
+  import {
+    detectEditorTrigger,
+    filterNoteSuggestions,
+    buildWikilink,
+    type SuggestTrigger,
+    type SuggestMenuItem,
+  } from '$lib/utils/editorSuggest';
+  import {
+    getSlashCommands,
+    filterSlashCommands,
+    resolveSlashMarkdown,
+    type SlashCommand,
+  } from '$lib/utils/slashCommands';
+  import { textareaCaretCoords } from '$lib/utils/textareaCaret';
+  import { notes as notesStore, loadNotes, createNote } from '$lib/stores/notes';
+  import { FileText } from '$lib/icons';
 
   interface Props {
     noteId?: number | null;
@@ -118,6 +139,12 @@
     Array.from({ length: lineCount }, (_, i) => i + 1).join('\n')
   );
 
+  // ── Editor preferences (#2555) ──────────────────────────────────────────
+  // Font/typography travel as CSS custom properties on `.content-area` so the
+  // raw stack (textarea + syntax backdrop + vim-caret mirror + gutter) and the
+  // WYSIWYG pane all pick changes up without a reload. FONT_STACKS lives in
+  // $lib/stores/editorPrefs (shared with the Settings live preview).
+
   // Tag extraction runs two regex sweeps over the entire document — debounce
   // it instead of scanning 100KB+ per keystroke (#1311). A trailing call
   // keeps tags in sync; flushTagSync() forces it before save/destroy.
@@ -182,6 +209,8 @@
     const el = e.currentTarget as HTMLTextAreaElement;
     applyVisibleValue(el.value);
     vimCaret = el.selectionStart;
+    // New input always re-arms the [[ / / trigger detection (#2557).
+    refreshSuggest(true);
   }
 
   // ── Vim mode (#1666) ──────────────────────────────────────────────────────
@@ -206,6 +235,57 @@
 
   function syncVimCaret() {
     if (textareaEl) vimCaret = textareaEl.selectionStart;
+  }
+
+  // ── Paste / drag-drop attachments (#2495) ────────────────────────────────
+  // Files pasted or dropped onto the raw editor upload into the vault
+  // attachments dir (legacy /uploads fallback) and the portable markdown
+  // reference is inserted at the caret.
+  let uploadingAttachment = $state(false);
+
+  async function insertAttachmentFiles(files: File[]) {
+    if (uploadingAttachment) return;
+    uploadingAttachment = true;
+    try {
+      for (const file of files) {
+        const result = await uploadAttachment(file);
+        const snippet = attachmentMarkdown(result);
+        const start = textareaEl?.selectionStart ?? visibleEditorContent.length;
+        const end = textareaEl?.selectionEnd ?? start;
+        // Keep the snippet on its own segment so it can't glue onto prose.
+        const needsNl = start > 0 && visibleEditorContent[start - 1] !== '\n';
+        const text = `${needsNl ? '\n' : ''}${snippet}`;
+        const res = insertTextAt(visibleEditorContent, start, end, text);
+        applyVisibleValue(res.content);
+        await tick();
+        textareaEl?.setSelectionRange(res.caret, res.caret);
+      }
+      const allImages = files.every((f) => f.type.startsWith('image/'));
+      showNotification($t(allImages ? 'noteEditor.imageUploaded' : 'noteEditor.fileUploaded'), 'success');
+    } catch (e) {
+      showNotification(e instanceof Error ? e.message : $t('noteEditor.uploadError'), 'error');
+    } finally {
+      uploadingAttachment = false;
+    }
+  }
+
+  function handlePaste(e: ClipboardEvent) {
+    const files = Array.from(e.clipboardData?.files ?? []);
+    if (!files.length) return;
+    e.preventDefault();
+    void insertAttachmentFiles(files);
+  }
+
+  // dragover must be prevented for drop to fire on the textarea at all.
+  function handleDragOver(e: DragEvent) {
+    if (e.dataTransfer?.types?.includes('Files')) e.preventDefault();
+  }
+
+  function handleDrop(e: DragEvent) {
+    const files = Array.from(e.dataTransfer?.files ?? []);
+    if (!files.length) return;
+    e.preventDefault();
+    void insertAttachmentFiles(files);
   }
 
   function handleVimKeydown(e: KeyboardEvent) {
@@ -275,6 +355,199 @@
     })()
   );
 
+  // ── `[[` wikilink + `/` slash-command suggestions (#2557) ──────────────────
+  // `refreshSuggest` re-detects the trigger under the caret on every input /
+  // caret move; the popup follows the caret via a textarea-coords mirror.
+  // `suggestSuppressed` keeps Escape-closed menus from reopening on the next
+  // keyup — any new input clears it.
+  interface RawSuggest extends SuggestTrigger {
+    x: number;
+    y: number;
+    flip: boolean;
+  }
+  let suggest = $state<RawSuggest | null>(null);
+  let suggestIndex = $state(0);
+  // Reserved id prefix passed to the menu — lets the textarea point
+  // aria-controls / aria-activedescendant at the rendered ids.
+  const suggestUid = nextSuggestMenuId();
+  let suggestSuppressed = false;
+  let notesRequested = false;
+  // Bounded scan window for refreshSuggest — comfortably larger than the
+  // longest possible trigger (`[[` + MAX_WIKILINK_QUERY = 122 chars).
+  const TRIGGER_SCAN_WINDOW = 256;
+
+  const suggestItems = $derived<SuggestMenuItem[]>(buildSuggestItems(suggest));
+
+  $effect(() => {
+    // Keep the highlight inside the (recomputed) list bounds.
+    if (suggestIndex > suggestItems.length - 1) {
+      suggestIndex = Math.max(0, suggestItems.length - 1);
+    }
+  });
+
+  function buildSuggestItems(s: RawSuggest | null): SuggestMenuItem[] {
+    if (!s) return [];
+    if (s.kind === 'wikilink') {
+      const target = s.target ?? '';
+      const rows: SuggestMenuItem[] = filterNoteSuggestions($notesStore, target, 8).map(
+        (n) => ({
+          id: `note-${n.noteId}`,
+          label: n.title,
+          hint: n.hint,
+          icon: FileText,
+          payload: { type: 'note' as const, title: n.title },
+        })
+      );
+      const clean = target.trim();
+      if (clean) {
+        rows.push({
+          id: 'create-note',
+          label: $t('noteEditor.suggestCreate', { values: { title: clean } }),
+          action: true,
+          payload: { type: 'create' as const, title: clean },
+        });
+      }
+      return rows;
+    }
+    return filterSlashCommands(getSlashCommands(), s.query, (c) => $t(c.labelKey)).map(
+      (c) => ({
+        id: `cmd-${c.id}`,
+        label: $t(c.labelKey),
+        icon: c.icon,
+        payload: { type: 'command' as const, cmd: c },
+      })
+    );
+  }
+
+  function refreshSuggest(resetSuppression = false) {
+    if (resetSuppression) suggestSuppressed = false;
+    if (!textareaEl || document.activeElement !== textareaEl || suggestSuppressed) {
+      suggest = null;
+      return;
+    }
+    const pos = textareaEl.selectionStart;
+    if (textareaEl.selectionEnd !== pos) {
+      suggest = null;
+      return;
+    }
+    // Trigger detection only needs the text just before the caret: the
+    // wikilink/slash regexes are end-anchored and bounded by
+    // MAX_WIKILINK_QUERY / MAX_SLASH_QUERY (editorSuggest.ts), so the last
+    // ~256 chars always contain a live trigger. Copying the whole buffer
+    // prefix was O(note size) on every input/keyup/click (#2685). `from`
+    // comes back window-relative and is rebased onto the buffer below.
+    const start = Math.max(0, pos - TRIGGER_SCAN_WINDOW);
+    const before = textareaEl.value.slice(start, pos);
+    const t = detectEditorTrigger(before);
+    if (!t) {
+      suggest = null;
+      return;
+    }
+    // A '/' at the window's left edge is a real line start only when the
+    // char just outside the window is a newline — otherwise the truncated
+    // prefix would fake a mid-line slash trigger.
+    if (
+      start > 0 &&
+      t.kind === 'slash' &&
+      t.from === 0 &&
+      textareaEl.value[start - 1] !== '\n'
+    ) {
+      suggest = null;
+      return;
+    }
+    const from = start + t.from;
+    if (t.kind === 'wikilink' && !notesRequested) {
+      notesRequested = true;
+      if ($notesStore.length === 0) void loadNotes();
+    }
+    const c = textareaCaretCoords(textareaEl, from);
+    const y = c.top + c.lineHeight + 4;
+    suggest = {
+      ...t,
+      from,
+      // Same 8px left floor as the WYSIWYG twin — without it the fixed menu
+      // slides off-screen left on viewports narrower than ~330px (#2685).
+      x: Math.max(8, Math.min(c.left, window.innerWidth - 330)),
+      y,
+      flip: y + 260 > window.innerHeight,
+    };
+  }
+
+  /**
+   * Popup keyboard nav — runs before the vim engine so arrows/Enter steer the
+   * menu, and before window-level handlers (stopPropagation keeps Escape from
+   * toggling zen mode while the menu is open).
+   */
+  function handleSuggestNav(e: KeyboardEvent): boolean {
+    if (!suggest) return false;
+    const n = suggestItems.length;
+    switch (e.key) {
+      case 'ArrowDown':
+        if (n) suggestIndex = (suggestIndex + 1) % n;
+        break;
+      case 'ArrowUp':
+        if (n) suggestIndex = (suggestIndex - 1 + n) % n;
+        break;
+      case 'Enter':
+      case 'Tab':
+        // No rows (all-filtered-out menu): let Enter/Tab behave normally
+        // instead of swallowing a key the user didn't mean for the popup.
+        if (!n) return false;
+        void acceptSuggest(suggestItems[suggestIndex]);
+        break;
+      case 'Escape':
+        suggest = null;
+        suggestSuppressed = true;
+        break;
+      default:
+        return false;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    return true;
+  }
+
+  function handleRawKeydown(e: KeyboardEvent) {
+    if (handleSuggestNav(e)) return;
+    handleVimKeydown(e);
+  }
+
+  async function acceptSuggest(item: SuggestMenuItem) {
+    if (!textareaEl || !suggest) return;
+    const s = suggest;
+    const caret = textareaEl.selectionStart;
+    suggest = null;
+    suggestIndex = 0;
+
+    if (s.kind === 'wikilink') {
+      const payload = item.payload as { type: 'note' | 'create'; title: string };
+      const link = buildWikilink(payload.title, s.alias);
+      const res = insertTextAt(visibleEditorContent, s.from, caret, link);
+      applyVisibleValue(res.content);
+      await tick();
+      textareaEl?.focus();
+      textareaEl?.setSelectionRange(res.caret, res.caret);
+      if (payload.type === 'create') {
+        // Create-on-missing-target (Obsidian parity): the link is already in
+        // the buffer; the note lands in the store — and autosave of THIS
+        // note is already scheduled by applyVisibleValue.
+        const created = await createNote(payload.title, '', []);
+        if (!created) {
+          showNotification($t('noteEditor.suggestCreateFailed'), 'error');
+        }
+      }
+      return;
+    }
+
+    const { cmd } = item.payload as { type: 'command'; cmd: SlashCommand };
+    const md = await resolveSlashMarkdown(cmd);
+    const res = insertTextAt(visibleEditorContent, s.from, caret, md);
+    applyVisibleValue(res.content);
+    await tick();
+    textareaEl?.focus();
+    textareaEl?.setSelectionRange(res.caret, res.caret);
+  }
+
   // The WYSIWYG editor never receives the frontmatter block: marked parses
   // `---` as setext/`<hr>` and turndown can't emit YAML back, so a round-trip
   // would corrupt it. It's re-attached on every change instead — regardless
@@ -293,6 +566,22 @@
     // persistence (and buffers offline edits for CRDT merge on reconnect);
     // firing REST content autosave would clear note.crdt_state and duplicate
     // or clobber concurrent edits (#771).
+    if (!isCollabLive && !hasCollabSynced) {
+      onContentChange();
+    }
+  }
+
+  // Preview task-checkbox toggles (#2619): the preview hands back the full
+  // updated visible buffer, so this reuses the exact write-back path of
+  // typing — same hidden-slice recompose as applyVisibleValue — with the
+  // collab guard from handleWysiwygChange (a live Y.Doc owns content).
+  function handleTaskToggle(newVisible: string) {
+    scheduleSnapshot();
+    content = recomposeHiddenSlices(newVisible, {
+      tagsLine: $hideTagsLine && tags.length > 0 ? currentTagsLine : '',
+      frontmatter: !$showFrontmatter ? rawFrontmatter : '',
+    });
+    scheduleTagSync();
     if (!isCollabLive && !hasCollabSynced) {
       onContentChange();
     }
@@ -340,13 +629,25 @@
   });
 </script>
 
-<!-- Content area -->
-<div class="content-area">
+<!-- Content area — typography prefs travel as CSS vars so the raw stack
+     (textarea, syntax backdrop, vim-caret mirror, gutter) and the WYSIWYG
+     pane all pick changes up without a reload (#2555). -->
+<div
+  class={['content-area', { typewriter: $editorPrefs.typewriterMode }]}
+  style="--editor-font-family: {FONT_STACKS[$editorPrefs.fontFamily]}; --editor-font-size: {$editorPrefs.fontSize}px; --editor-tab-size: {$editorPrefs.tabSize};"
+>
   {#if previewMode}
-    <NoteEditorPreview {visibleEditorContent} {tags} {backlinks} {similarNotes} bind:previewMode />
+    <NoteEditorPreview
+      {visibleEditorContent}
+      {tags}
+      {backlinks}
+      {similarNotes}
+      bind:previewMode
+      onTaskToggle={readOnly ? undefined : handleTaskToggle}
+    />
   {/if}
   {#if wysiwygMode}
-    <div class={['wysiwyg-host', { hidden: previewMode }]}>
+    <div class={['wysiwyg-host', { hidden: previewMode, typewriter: $editorPrefs.typewriterMode }]}>
       <WysiwygEditor
         bind:this={wysiwygRef}
         {noteId}
@@ -362,10 +663,22 @@
       />
     </div>
   {:else if !previewMode}
-    <div class="editor-container">
-      <div class="line-gutter" bind:this={lineGutterEl} aria-hidden="true">
-        <pre class="line-numbers">{lineNumbersText}</pre>
-      </div>
+    <div
+      class={[
+        'editor-container',
+        { 'no-gutter': !$editorPrefs.lineNumbers, 'no-wrap': !$editorPrefs.wordWrap },
+      ]}
+    >
+      {#if $editorPrefs.typewriterMode}
+        <!-- Readable column backdrop — margins stay on the dimmed container
+             background; edges get the standard panel hairline (#2555). -->
+        <div class="type-column" aria-hidden="true"></div>
+      {/if}
+      {#if $editorPrefs.lineNumbers}
+        <div class="line-gutter" bind:this={lineGutterEl} aria-hidden="true">
+          <pre class="line-numbers">{lineNumbersText}</pre>
+        </div>
+      {/if}
       <div class="backdrop" bind:this={backdropEl} aria-hidden="true">
         <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized upstream (DOMPurify/escapeHtml) -->
         <div class="highlights">{@html editorHighlightedHtml}</div>
@@ -381,13 +694,51 @@
         bind:this={textareaEl}
         value={visibleEditorContent}
         oninput={updateVisibleContent}
-        onkeydown={handleVimKeydown}
-        onclick={syncVimCaret}
-        onkeyup={syncVimCaret}
-        onscroll={syncScroll}
+        onpaste={handlePaste}
+        ondragover={handleDragOver}
+        ondrop={handleDrop}
+        onkeydown={handleRawKeydown}
+        onclick={() => {
+          syncVimCaret();
+          refreshSuggest(true);
+        }}
+        onkeyup={() => {
+          syncVimCaret();
+          refreshSuggest();
+        }}
+        onscroll={() => {
+          syncScroll();
+          // Recomputing the caret mirror per scroll tick is wasteful — close.
+          suggest = null;
+        }}
+        onblur={() => (suggest = null)}
         placeholder={$t('noteEditor.markdownPlaceholder')}
         aria-label={$t('noteEditor.contentLabel')}
-        spellcheck="false"></textarea>
+        role="combobox"
+        aria-autocomplete="list"
+        aria-haspopup="listbox"
+        aria-expanded={suggest ? 'true' : 'false'}
+        aria-controls={suggest ? `${suggestUid}-list` : undefined}
+        aria-activedescendant={suggest && suggestItems.length > 0 ? `${suggestUid}-opt-${suggestIndex}` : undefined}
+        spellcheck={$editorPrefs.spellcheck}></textarea>
+      {#if suggest}
+        <EditorSuggestMenu
+          uid={suggestUid}
+          items={suggestItems}
+          activeIndex={suggestIndex}
+          x={suggest.x}
+          y={suggest.y}
+          flip={suggest.flip}
+          ariaLabel={suggest.kind === 'wikilink'
+            ? $t('noteEditor.suggestNotesLabel')
+            : $t('noteEditor.suggestCommandsLabel')}
+          emptyLabel={suggest.kind === 'wikilink'
+            ? $t('noteEditor.suggestNoNotes')
+            : $t('noteEditor.suggestNoCommands')}
+          onSelect={(item) => void acceptSuggest(item)}
+          onHoverIndex={(i) => (suggestIndex = i)}
+        />
+      {/if}
     </div>
   {/if}
 </div>
@@ -411,7 +762,17 @@
     display: none;
   }
 
+  /* Typography + layout prefs (#2555) travel as custom properties —
+     `--epad-l/--epad-r` hold the text padding (gutter-aware, typewriter-
+     aware), `--egutter-l` the gutter's left edge. The class modifiers
+     `.no-gutter` / `.no-wrap` / `.typewriter` (the last lives on
+     `.content-area` so the WYSIWYG pane gets the column too) recompute them;
+     font/tab vars are set inline on `.content-area`. */
   .editor-container {
+    --epad-l: 60px;
+    --epad-r: 24px;
+    --egutter-l: 0px;
+    --ecol-w: 68ch;
     position: relative;
     flex: 1;
     width: 100%;
@@ -419,17 +780,34 @@
     overflow: hidden;
   }
 
+  .editor-container.no-gutter {
+    --epad-l: 24px;
+  }
+
+  /* Word wrap off — hard lines with horizontal scrolling instead of soft
+     wrapping. The syntax backdrop and vim-caret mirror must keep the exact
+     same layout so the highlight stays aligned under the transparent text. */
+  .editor-container.no-wrap .highlights,
+  .editor-container.no-wrap .vim-caret-text,
+  .editor-container.no-wrap .content-textarea {
+    white-space: pre;
+    word-wrap: normal;
+    overflow-x: auto;
+  }
+
   .line-gutter {
     position: absolute;
     top: 0;
-    left: 0;
+    left: var(--egutter-l);
     width: 44px;
     height: 100%;
     padding: 24px 0;
     background: var(--surface);
     border-right: 1px solid var(--border-light, var(--border));
-    font-family: var(--font-mono);
-    font-size: 12px;
+    font-family: var(--editor-font-family, var(--font-mono));
+    /* Same font-size as the text so number rows can never drift out of
+       alignment with content lines on long notes. */
+    font-size: var(--editor-font-size, 14px);
     color: var(--text-muted);
     text-align: right;
     overflow: hidden;
@@ -457,14 +835,14 @@
   }
 
   .highlights {
-    padding: 24px 24px 24px 60px;
-    font-family: var(--font-mono);
-    font-size: 14px;
+    padding: 24px var(--epad-r) 24px var(--epad-l);
+    font-family: var(--editor-font-family, var(--font-mono));
+    font-size: var(--editor-font-size, 14px);
     line-height: 1.7;
     white-space: pre-wrap;
     word-wrap: break-word;
     color: var(--text-primary);
-    tab-size: 2;
+    tab-size: var(--editor-tab-size, 2);
   }
 
   .content-textarea {
@@ -477,15 +855,15 @@
     border: none;
     outline: none;
     resize: none;
-    padding: 24px 24px 24px 60px;
-    font-size: 14px;
-    font-family: var(--font-mono);
+    padding: 24px var(--epad-r) 24px var(--epad-l);
+    font-size: var(--editor-font-size, 14px);
+    font-family: var(--editor-font-family, var(--font-mono));
     line-height: 1.7;
     color: transparent;
     caret-color: var(--text-primary);
     white-space: pre-wrap;
     word-wrap: break-word;
-    tab-size: 2;
+    tab-size: var(--editor-tab-size, 2);
     overflow-y: auto;
   }
   .content-textarea::placeholder {
@@ -511,14 +889,14 @@
   }
 
   .vim-caret-text {
-    padding: 24px 24px 24px 60px;
-    font-family: var(--font-mono);
-    font-size: 14px;
+    padding: 24px var(--epad-r) 24px var(--epad-l);
+    font-family: var(--editor-font-family, var(--font-mono));
+    font-size: var(--editor-font-size, 14px);
     line-height: 1.7;
     white-space: pre-wrap;
     word-wrap: break-word;
     color: transparent;
-    tab-size: 2;
+    tab-size: var(--editor-tab-size, 2);
   }
 
   .vim-caret-layer :global(.vim-block) {
@@ -548,6 +926,68 @@
   .content-textarea::selection {
     background: color-mix(in srgb, var(--xp) 30%, transparent);
     color: transparent;
+  }
+
+  /* ── Typewriter / readable line length (#2555) ──────────────────────────
+     `.typewriter` lives on `.content-area` so both surfaces get it. The text
+     column centers inside a `--ecol-w`-wide readable band: once the natural
+     half-margin beats the classic padding, `--epad-*` follow it; the gutter
+     slides along at the column's left edge. Margins keep the dimmed
+     container background — `.type-column` paints the column's surface. The
+     max() clamps collapse the whole layout back to the classic metrics on
+     narrow panes. */
+  .content-area.typewriter .editor-container {
+    --epad-l: max(60px, calc(50% - var(--ecol-w) / 2));
+    --epad-r: max(24px, calc(50% - var(--ecol-w) / 2));
+    --egutter-l: calc(var(--epad-l) - 60px);
+    background: color-mix(in srgb, var(--bg) 60%, var(--surface));
+  }
+  .content-area.typewriter .editor-container.no-gutter {
+    --epad-l: max(24px, calc(50% - var(--ecol-w) / 2));
+  }
+  .editor-container .type-column {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    /* Column covers the gutter band too (60px = gutter + text gap). */
+    left: calc(var(--epad-l) - 60px);
+    right: var(--epad-r);
+    background: var(--surface);
+    border-left: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+    pointer-events: none;
+  }
+  .content-area.typewriter .editor-container.no-gutter .type-column {
+    left: var(--epad-l);
+  }
+  .content-area.typewriter .line-gutter {
+    border-right: none;
+  }
+
+  /* WYSIWYG side — same centered column + dimmed margins on the prose host.
+     The constraint wraps the whole `.wysiwyg-editor` root so the column's
+     surface box spans the full height, not just the prose's min-height. */
+  .wysiwyg-host.typewriter {
+    background: color-mix(in srgb, var(--bg) 60%, var(--surface));
+  }
+  .wysiwyg-host.typewriter :global(.wysiwyg-editor) {
+    width: 100%;
+    max-width: var(--ecol-w, 68ch);
+    margin: 0 auto;
+    background: var(--surface);
+    border-left: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+  }
+
+  /* Padding swap on the typewriter toggle animates only when the user has
+     not asked for reduced motion (matches the vim-caret blink gating). */
+  @media (prefers-reduced-motion: no-preference) {
+    .content-textarea,
+    .highlights,
+    .vim-caret-text,
+    .line-gutter {
+      transition: padding var(--t-normal);
+    }
   }
 
   /* The editor is borderless by design — keep a subtle keyboard-focus cue. */

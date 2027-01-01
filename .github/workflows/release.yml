@@ -16,6 +16,13 @@ on:
         required: false
         default: true
 
+concurrency:
+  # Release-scoped group shared with publish.yml / aur-publish.yml (#2327):
+  # concurrent dispatches raced `git push` and the loser died non-fast-forward.
+  # Serialize — NEVER cancel a release mid-push (tag pushed, commit lost).
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 # Fail closed: every job must declare its own permissions explicitly.
 permissions: {}
 
@@ -408,9 +415,12 @@ jobs:
           )
 
           # Keep generated changelog notes below the user-facing download links.
+          # $() strips trailing newlines from DOWNLOADS, so the blank line
+          # before ${BODY} must be added explicitly or the changelog header
+          # collides with the last downloads paragraph.
           BODY=$(gh release view "$VERSION" --json body -q .body)
           PREPEND=""
           if [ "$PRERELEASE" = "true" ]; then
             PREPEND=$(printf '## ⚠️ Pre-Release — Non-Production Ready\n\nThis is a **pre-release**. Expect breaking changes, bugs, and incomplete features. Do **not** use in production.\n\n')
           fi
-          gh release edit "$VERSION" --notes "${PREPEND}${DOWNLOADS}${BODY}"
+          gh release edit "$VERSION" --notes "$(printf '%s\n\n%s' "${PREPEND}${DOWNLOADS}" "${BODY}")"

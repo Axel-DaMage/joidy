@@ -19,6 +19,119 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - _Nothing yet_
 
+## [2.7.0] - 2027-01-01
+
+Minor release: Learning Paths, multi-user tenancy, the Joidy agent
+(memory + tool-calling + skill packs), 12-locale i18n, share-tunnel public
+ingress, and a major editor upgrade.
+
+### Added
+
+- **Learning Paths** — structured curricula modeled as concept DAGs with
+  per-user progress: deterministic seed curricula with CI DAG validation,
+  API endpoints and a mastery-unlock engine, managed vault notes per concept,
+  evidence-scaled mastery XP and achievements, a global view plus per-path
+  DAG canvas, a study session panel (managed note, focus timer, checklist),
+  and `joidy learn` CLI parity (#2715–#2721, #2723, #2726, #2727, #2732,
+  #2740, #2744, #2746, #2749)
+- **Multi-user tenancy** — users table with roles and login migration,
+  per-user scoping across the notes domain, goals/planning/calendar tasks,
+  gamification/streaks/skills, integrations and KV settings; sessions API
+  (list/revoke per user), admin user management, self-service profile page,
+  and CLI `users`/`sessions` parity commands (#2586–#2595, #2607, #2621,
+  #2623, #2624, #2629)
+- **Joidy agent** — structured long-term memory store with recall (#2551),
+  a tool-calling layer in ai-service (tool registry, provider adapters,
+  agent loop) (#2549, #2611), agent actions with per-user isolation (#2552),
+  versioned knowledge-pack skills served at `/agent/docs` (#2550, #2608),
+  and CLI agent-tools parity (#2552)
+- **Internationalization** — locale infrastructure (dynamic catalogs,
+  registry, region variants, synced UI locale pref) (#2613), wave-1 catalogs
+  (pt, fr, de, it, nl) (#2569, #2628) and wave-2 catalogs (ja, zh, ko, pl, ru)
+  (#2570, #2625) for 12 locales total, backend and generated-content
+  localization via synced UI locale (#2571), `ai.memory.*` catalog blocks
+  (#2551, #2665), and a translation-progress reporter script (#2656)
+- **Share tunnel: share-only public ingress** — opt-in ephemeral Cloudflare
+  quick tunnel that publishes ONLY the anonymous shared-note surface
+  (`/shared/<token>` pages, static assets and the `/yjs` collab WebSocket) on
+  an `https://*.trycloudflare.com` URL; everything else is a bare 404 behind
+  the `share-proxy` nginx whitelist. The assigned URL auto-configures
+  `public_url` so new share links work immediately; it changes on every
+  restart and links from previous sessions stop working. Status in
+  Settings → Servicios or `joidy share-tunnel status` (#2572)
+- **Share tunnel runtime toggle** — the tunnel no longer needs
+  `.env` + `joidy up`: both sidecars always run and a DB-backed flag
+  (Settings → Servicios, `POST /share-tunnel/enable|disable`, or
+  `joidy share-tunnel enable|disable`) gates cloudflared at runtime.
+  `SHARE_TUNNEL_ENABLED` is deprecated and only seeds installs that never
+  touched the toggle (#2641). The share modal offers a one-click "make
+  links publicly reachable" action when the tunnel is off (#2643, partial)
+- **Editor upgrades** — wikilink autocomplete, slash commands and vim mode in
+  the WYSIWYG editor (#2633), command palette entries plus customizable
+  keybindings (#2627), Obsidian-style task lists and `==highlight==` (#2619),
+  `> [!type]` callouts (#2542), frontmatter properties panel (#2560), and a
+  synced editor preferences pack (#2610)
+- **Vault** — zero-config vault provisioning on first run (#2491, #2564),
+  Notion import (exporter core + UI + zip upload) (#2527, #2574, #2583),
+  vault-native note attachments (#2495, #2561), note templates with
+  folder config and palette insert (#2481, #2482, #2517, #2530, #2559),
+  real vault folder rename with managed-folder config sync (#2702), the
+  Joidy Vault format spec plus `vault doctor` validation (#2496, #2541), and
+  a managed-folder picker for vault settings (#2517)
+- **Ritual & Today** — day-state machine with draining panels and a ritual
+  card (#2519, #2577), startup `plan_mode` "decide later" escape valve
+  (#2510, #2546), ritual steps for goals review, daily note and emails
+  (#2512, #2513, #2581, #2582), a dynamic Today tab that hides once the day
+  is resolved (#2520, #2580), and a sticky-note preview chip when minimized
+  (#2498, #2537)
+- **Desktop & PWA** — system tray with opt-in close-to-tray (#2507, #2544)
+  and installed-state indicator in Settings → App (#2533, #2539)
+- **Integrations** — proactive connection-health notifications (#2515, #2545),
+  GitHub device-auth connect dialog with instant connected badge (#2504,
+  #2540), and a guided Gmail Pub/Sub setup stepper (#2534)
+- **CLI** — command domains for push, upload, metrics, system power and the
+  integrations data plane (#2616), users & sessions parity (#2590, #2629),
+  and agent-tools parity (#2552)
+
+### Changed
+
+- **Per-user tenancy is now the data boundary** — notes, goals, planning,
+  gamification, streaks, skills, integrations and KV settings are all scoped
+  per user. Existing single-user installs are unaffected (everything
+  resolves to the bootstrap user); multi-user deployments get full isolation
+  (#2591–#2595)
+- Share-link collaborators can now pick their own display identity (#2575)
+- Vault git linking gaps closed — repo linking covers the remaining flows
+  (#2505, #2538)
+
+### Fixed
+
+- Auth: session dates corrected and revoke-all-others endpoint (#2730, #2731)
+- Frontend polish sweep: timers launcher/dial/chip scale (#2704–#2711,
+  #2724), Today grid vertical centering (#2708), notes toolbar and
+  recent-notes rows (#2705), GithubWidget header (#2703), settings editor
+  live-preview placement and dev-nav grouping (#2712), share-modal public
+  CTA (#2700), ritual actions header hover (#2697), segmented-button
+  standardization (#2701)
+- Vault: robust goal title extraction and dedupe of corrupt goal files on
+  restore (#2694); goal files kept out of the notes domain (#2707)
+- Editor: `[[wikilinks]]`/`![[embeds]]` round-trip restored on WYSIWYG save
+  with suggest-popup polish (#2687)
+- App shell: integration health and Google session watches gated on
+  authentication (#2686); DevLogViewer guarded against stale log responses
+  (#2684); ritual step pointers accept route-scoped values (#2683)
+- Dozens of additional fixes across api, ai-service, worker, cli, yjs and
+  desktop — see the compare view for the full list
+
+### Security
+
+- Per-user isolation for agent actions and tool callbacks (#2552)
+- Yjs: fail-closed internal auth, websocket error handling, payload/rate
+  bounds, token transport hardening (#2597)
+- Release pipeline fails on missing updater signing key; CSP added;
+  `APP_ENV=desktop` for bundled sidecars (#2662)
+- Bootstrap-only GitHub env credential; scoped Telegram ask/status (#2594)
+
 ## [2.5.0] - 2026-12-28
 
 Minor release: real-time collaborative editing, Google OAuth hardening, vault
@@ -675,6 +788,7 @@ First beta of the 2.0 series: the goals planning suite, native integrations and 
 - CI pipeline: API tests, frontend typecheck, Docker build smoke test.
 
 [unreleased]: https://github.com/Axel-DaMage/joidy/compare/v2.6.1...HEAD
+[2.7.0]: https://github.com/Axel-DaMage/joidy/compare/v2.6.1...v2.7.0
 [2.5.0]: https://github.com/Axel-DaMage/joidy/compare/v2.4.4...v2.5.0
 [2.3.0]: https://github.com/Axel-DaMage/joidy/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/Axel-DaMage/joidy/compare/v2.1.1...v2.2.0

@@ -20,13 +20,19 @@ class TelegramEvent(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     update_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     telegram_user_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # Resolved joidy owner (#2594). NULL for senders that map to no account
+    # (unmapped/unauthorized) — unlike the other tenancy columns there is
+    # no sensible default.
+    user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     chat_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     command: Mapped[str] = mapped_column(String(32), default="")
     message_text: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[str] = mapped_column(String(20), default="received")
     response: Mapped[str] = mapped_column(Text, default="")
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    # index=True: retention pruning deletes by created_at range (#2279); the
+    # composite ix_telegram_events_status_created cannot serve that filter.
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False, index=True)
 
     __table_args__ = (
         Index("ix_telegram_events_status_created", "status", "created_at"),

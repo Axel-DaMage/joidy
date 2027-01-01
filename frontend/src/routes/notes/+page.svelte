@@ -25,7 +25,6 @@
   import { localDayKey } from '$lib/utils/date';
   import {
     search,
-    viewMode,
     sortMode,
     collapsed,
     allCollapsed,
@@ -40,7 +39,6 @@
     totalNotes,
     deleteModalOpen,
     __treeScrollTop,
-    __listScrollTop,
   } from '$lib/stores/notesUi';
   import {
     isSortMode,
@@ -234,12 +232,8 @@
     if (isSortMode(savedSortMode)) {
       $sortMode = savedSortMode;
     }
-    const savedViewMode = loadPref<unknown>('notes', 'viewMode', undefined, {
-      isValid: (v) => v === 'tree' || v === 'list',
-    });
-    if (savedViewMode === 'tree' || savedViewMode === 'list') {
-      $viewMode = savedViewMode;
-    }
+    // `joidy.notes.viewMode` is gone (#2523): the tree is the only browsing
+    // mode, so a persisted 'list' is simply ignored.
     $allCollapsed = loadPref<boolean>('notes', 'allCollapsed', false, {
       isValid: (v) => typeof v === 'boolean',
     });
@@ -252,14 +246,10 @@
     if (Number.isFinite(Number(saved?.treeScrollTop))) {
       __treeScrollTop.set(Number(saved?.treeScrollTop));
     }
-    if (Number.isFinite(Number(saved?.listScrollTop))) {
-      __listScrollTop.set(Number(saved?.listScrollTop));
-    }
 
     const snap = getSnapshot('/notes');
     if (snap) {
       $search = snap.state.search ?? '';
-      $viewMode = snap.state.viewMode ?? 'tree';
       $sortMode = snap.state.sortMode ?? 'edit-new';
       $allCollapsed = snap.state.allCollapsed ?? false;
       if (snap.state.collapsedPaths) $collapsed = new Set(snap.state.collapsedPaths);
@@ -312,9 +302,9 @@
     api.config
       .get()
       .then((config) => {
-        $vaultPath = (config.obsidian_vault_path || '').trim();
+        $vaultPath = (config.vault_path || '').trim();
         $dailyNotesConfigured = Boolean(
-          config.obsidian_vault_path?.trim() && config.daily_notes_folder?.trim()
+          config.vault_path?.trim() && config.daily_notes_folder?.trim()
         );
       })
       .catch(() => {

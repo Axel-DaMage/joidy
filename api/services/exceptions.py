@@ -135,6 +135,24 @@ class RitualPlanTaskNotFound(RitualPlanError):
     """A light task referenced by the Startup plan does not exist."""
 
 
+class RitualPlanPrimaryRequired(RitualPlanError):
+    """A ``committed`` Startup plan was submitted without a primary goal (#2510)."""
+
+    default_detail: ClassVar[str] = "A committed Startup plan requires a primary goal"
+
+
+class RitualPlanModeInvalid(RitualPlanError):
+    """An unknown ``plan_mode`` value was submitted (#2510)."""
+
+    default_detail: ClassVar[str] = "Invalid plan_mode"
+
+
+class RitualStartupNotCompleted(RitualError, UnprocessableDomainError):
+    """Plan commit attempted before the ritual day's Startup completed (#2510)."""
+
+    default_detail: ClassVar[str] = "Commit a plan only after the Startup completed in open mode"
+
+
 class RitualFutureDayCloseError(RitualError, UnprocessableDomainError):
     """Attempted to close a ritual day that has not started yet."""
 

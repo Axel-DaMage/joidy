@@ -34,7 +34,7 @@ make setup
 # 3. Editar configuración
 nano .env
 #   - GEMINI_API_KEY (requerido para IA)
-#   - OBSIDIAN_VAULT_PATH (ruta a tu vault)
+#   - JOIDY_VAULT_PATH (ruta a tu vault)
 
 # 4. Iniciar servicios
 make dev
@@ -231,13 +231,16 @@ from fastapi import APIRouter, HTTPException
 
 router = APIRouter(prefix="/my-resource", tags=["my-resource"])
 
+
 @router.get("/")
 def list_resources():
     return [{"id": 1, "name": "resource1"}]
 
+
 @router.get("/{resource_id}")
 def get_resource(resource_id: int):
     return {"id": resource_id, "name": "resource"}
+
 
 @router.post("/")
 def create_resource(data: dict):
@@ -265,6 +268,7 @@ from sqlalchemy import Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 from database import Base
 
+
 class MyModel(Base):
     __tablename__ = "my_models"
 
@@ -284,14 +288,16 @@ docker compose exec api alembic revision -m "add my model"
 ```python
 # alembic/versions/xxx_add_my_model.py
 def upgrade():
-    op.create_table('my_models',
-        sa.Column('id', sa.Integer(), nullable=False),
-        sa.Column('name', sa.String(length=100), nullable=False),
-        sa.Column('description', sa.String(length=500), nullable=True),
+    op.create_table(
+        "my_models",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("name", sa.String(length=100), nullable=False),
+        sa.Column("description", sa.String(length=500), nullable=True),
     )
 
+
 def downgrade():
-    op.drop_table('my_models')
+    op.drop_table("my_models")
 ```
 
 **Paso 4: Aplicar**
@@ -485,6 +491,7 @@ docker compose exec postgres psql -U joidy -d joidy
 def get_user(user_id: int) -> User | None:
     """Obtiene un usuario por ID."""
     return db.query(User).filter(User.id == user_id).first()
+
 
 # Mal
 def GetUser(id):

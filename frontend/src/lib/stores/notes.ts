@@ -3,7 +3,6 @@ import { browser } from '$app/env';
 import { t } from 'svelte-i18n';
 import { api, type Note, type AISuggestion } from '$lib/api';
 import { applyGamificationResult } from './gamification';
-import { markNoteLocallySaved } from '$lib/utils/localNoteEcho';
 import { logger } from '$lib/utils/logger';
 import { showNotification } from './notifications';
 import { SESSION_RESET_EVENT } from './session';
@@ -92,7 +91,12 @@ export async function loadNotes(tag?: string, force = false): Promise<void> {
     if (force || tag !== lastTag) queuedLoad = { tag, force };
     return;
   }
-  if (!force && notesLoaded && get(notes).length > 0 && lastTag === tag) return;
+  if (!force && notesLoaded && get(notes).length > 0 && lastTag === tag) {
+    // A previous drain may have been interrupted (offline, navigation) —
+    // resume it if pages remain unfetched.
+    if (get(hasMoreNotes)) void drainRemainingNotes();
+    return;
+  }
   
   if (!force && !cacheLoadDone) {
     const cached = loadNotesCache();
@@ -119,6 +123,11 @@ export async function loadNotes(tag?: string, force = false): Promise<void> {
     if (browser) {
       putNotes(data).catch(() => {});
     }
+    // Page 1 paints immediately; the remaining pages stream in behind it so
+    // the tree, search and counters see the full set — loadMore lost its only
+    // caller when the list view was removed (#2535), which left vaults with
+    // >NOTES_PAGE_SIZE notes permanently truncated.
+    void drainRemainingNotes();
   } catch (e) {
     logger.error('[notes] Failed to load:', e);
     // The load did NOT produce authoritative data — leave `notesLoaded` false
@@ -190,6 +199,38 @@ export async function loadMore(): Promise<void> {
   }
 }
 
+// Serial guard: only one drain loop at a time — a forced reload landing
+// mid-drain re-triggers drainRemainingNotes and must not start a second
+// loop racing loadMore's in-flight guard.
+let drainInFlight = false;
+// Safety bound (~20k notes) so a pathological API can't loop forever.
+const MAX_DRAIN_PAGES = 100;
+
+/**
+ * Fetch every remaining page after the first one so the store holds the
+ * complete note set. Fire-and-forget: the first page already rendered, the
+ * rest append incrementally via loadMore (which de-dupes by id).
+ */
+async function drainRemainingNotes(): Promise<void> {
+  if (drainInFlight) return;
+  drainInFlight = true;
+  try {
+    let fetched = 0;
+    while (get(hasMoreNotes) && fetched < MAX_DRAIN_PAGES) {
+      if (get(loadingMore)) {
+        // A scroll-triggered page fetch is in flight — wait for it instead
+        // of spinning on loadMore's in-flight early-return.
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        continue;
+      }
+      await loadMore();
+      fetched++;
+    }
+  } finally {
+    drainInFlight = false;
+  }
+}
+
 // Temp ids for offline-created notes must be unique even within the same
 // millisecond — `-Date.now()` alone collides on rapid creates, and the
 // outbox remap could then retarget the wrong queued changes (#2147).
@@ -227,9 +268,6 @@ export async function createNote(title: string, content: string, tags: string[],
 
   try {
     const result = await api.notes.create({ title, content, tags, source_path: sourcePath ?? undefined });
-    // The server broadcasts note_updated/note_created back to this client too —
-    // mark the id so the WS echo of our own save stays toast-silent (#1947).
-    markNoteLocallySaved(result.id);
     // Creation is idempotent by source_path on the backend (#1099): a dedup
     // response returns an already-listed note, so upsert by id instead of
     // pushing a duplicate row into the list.
@@ -291,7 +329,6 @@ export async function updateNote(id: number, data: Partial<{ title: string; cont
 
   try {
     const result = await api.notes.update(id, data);
-    markNoteLocallySaved(id);
     notes.update(ns => ns.map(n => (n.id === id ? result : n)));
     applyGamificationResult(result.gamification);
     if (browser) putNote(result).catch(() => {});
@@ -449,6 +486,7 @@ if (browser) {
     cacheLoadDone = false;
     lastTag = undefined;
     queuedLoad = null;
+    drainInFlight = false;
   });
 }
 

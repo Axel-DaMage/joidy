@@ -41,9 +41,36 @@ def test_payload_done_task_is_transparent(db_session):
     assert tgs._event_payload(task)["transparency"] == "transparent"
 
 
-def test_payload_includes_time_description(db_session):
+def test_payload_with_times_is_a_timed_event(db_session):
+    """#2483: start_time must produce a real dateTime event — the old
+    all-day flattening dropped the schedule in Google."""
     task = _make_task(db_session, start_time=dt.time(9, 30), end_time=dt.time(11, 0))
-    assert tgs._event_payload(task)["description"] == "09:30 – 11:00"
+    payload = tgs._event_payload(task)
+    tz = tgs.get_user_tz().key
+    assert payload["start"] == {"dateTime": "2099-07-20T09:30:00", "timeZone": tz}
+    assert payload["end"] == {"dateTime": "2099-07-20T11:00:00", "timeZone": tz}
+    # Times live in start/end now — description only carries the task's own text.
+    assert "description" not in payload
+
+
+def test_payload_timed_without_end_defaults_to_one_hour(db_session):
+    task = _make_task(db_session, start_time=dt.time(9, 30))
+    payload = tgs._event_payload(task)
+    assert payload["end"]["dateTime"] == "2099-07-20T10:30:00"
+
+
+def test_payload_passes_editor_fields_through(db_session):
+    """#2483: description/location/attendees were silently dropped."""
+    task = _make_task(
+        db_session,
+        description="Bring the deck",
+        location="Room 4",
+        attendees="a@x.com, b@y.com ,",
+    )
+    payload = tgs._event_payload(task)
+    assert payload["description"] == "Bring the deck"
+    assert payload["location"] == "Room 4"
+    assert payload["attendees"] == [{"email": "a@x.com"}, {"email": "b@y.com"}]
 
 
 def test_color_id_prefers_custom_color(db_session):
@@ -347,3 +374,75 @@ def test_nothing_is_queued_when_google_was_never_linked(db_session, monkeypatch)
     task = _make_task(db_session)
     tgs.sync_task(db_session, task)
     assert task.google_sync_pending is False
+
+
+# ── #2272: shared sync loop + lock-free HTTP ────────────────────────────────
+
+
+def test_sync_calls_share_one_persistent_loop(db_session, google, monkeypatch):
+    """#2272: sync coroutines run on a dedicated long-lived loop so the
+    ``http_client`` pools bound to it survive across invocations — the old
+    per-call ``asyncio.run`` spawned a throwaway loop (and a throwaway
+    AsyncClient) for every mutation."""
+    loops = []
+    real_token = google._token
+
+    async def _token(db):
+        loops.append(asyncio.get_running_loop())
+        return await real_token(db)
+
+    monkeypatch.setattr(tgs, "get_valid_access_token", _token)
+
+    task = _make_task(db_session)
+    tgs.sync_task(db_session, task)
+    tgs.sync_task(db_session, task)
+
+    assert len(loops) == 2
+    assert loops[0] is loops[1]
+    assert loops[0].is_running()
+
+
+def test_concurrent_edit_during_push_keeps_winner_pending(db_session, google, monkeypatch):
+    """#2272: the FOR UPDATE lock is released before the Google call, so an
+    edit committed mid-push wins — the write-back detects the changed row and
+    leaves its ``google_sync_pending`` flag for the next flush instead of
+    clobbering it."""
+    task = _make_task(db_session, title="v1")
+    tgs.queue_sync(db_session, task)
+    db_session.commit()
+
+    entered = asyncio.Event()
+    gate = asyncio.Event()
+    real_create = google._create
+
+    async def gated_create(token, calendar_id, payload):
+        entered.set()
+        await gate.wait()
+        return await real_create(token, calendar_id, payload)
+
+    monkeypatch.setattr(tgs.gs, "create_event", gated_create)
+
+    async def run():
+        push = asyncio.ensure_future(tgs._push(db_session, "tok", task.id))
+        await entered.wait()
+        # Concurrent edit lands while the Google call is in flight.
+        task.title = "v2"
+        task.google_sync_pending = True
+        db_session.commit()
+        gate.set()
+        await push
+
+    asyncio.run(run())
+
+    db_session.refresh(task)
+    # The created event id is still recorded (the winner's re-push patches it)
+    # but the winner's pending flag survives — v1 was what Google got.
+    assert task.google_event_id == tgs._new_event_id(task)
+    assert task.google_sync_pending is True
+    assert google.events[task.google_event_id]["summary"] == "v1"
+
+    # The next flush patches the same event with the winning state.
+    assert tgs.flush_pending(db_session) == 1
+    db_session.refresh(task)
+    assert task.google_sync_pending is False
+    assert google.events[task.google_event_id]["summary"] == "v2"

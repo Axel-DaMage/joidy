@@ -3,8 +3,8 @@ description: >-
   Build the four Joidy service images in parallel with per-service BuildKit
   GitHub Actions caches and (optionally) load them into the runner's Docker
   daemon under the tags docker-compose expects. Single source of truth for the
-  CI image build (#1254, #2136): docker-build, e2e-images, and e2e-image-warm
-  share this definition so tags, cache scopes and frontend build args can never
+  CI image build (#1254, #2136): docker-build, frontend-e2e legs, and
+  e2e-image-warm share this definition so tags, cache scopes and frontend build args can never
   drift apart — drift would thrash the shared GHA cache between runs.
 inputs:
   load:

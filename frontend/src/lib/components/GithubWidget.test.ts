@@ -286,4 +286,68 @@ describe('GithubWidget — visual refactor (#1670)', () => {
     // Sin NoteCard ni tarjetas multi-columna: solo filas.
     expect(container.querySelector('.note-card')).toBeNull();
   });
+
+  it('muestra la carpeta vault-relativa (.rn-folder) junto al título', () => {
+    const notes = [
+      {
+        id: 1,
+        title: 'Nota en carpeta',
+        content: '',
+        source: 'vault',
+        source_path: '/vault/Diario/2024-01-01.md',
+        tags: [],
+        created_at: '2026-01-01T10:00:00Z',
+        updated_at: '2026-01-02T10:00:00Z',
+      },
+      {
+        id: 2,
+        title: 'Nota anidada',
+        content: '',
+        source: 'vault',
+        source_path: '/vault/Proyectos/Joidy/spec.md',
+        tags: [],
+        created_at: '2026-01-03T10:00:00Z',
+        updated_at: '2026-01-03T10:00:00Z',
+      },
+    ];
+    const { container } = render(
+      GithubWidget,
+      baseProps({ activeTab: 'recent-notes', recentNotes: notes })
+    );
+    const folders = container.querySelectorAll('.rn-item .rn-folder');
+    expect(folders.length).toBe(2);
+    expect(folders[0].textContent).toBe('Diario');
+    expect(folders[1].textContent).toBe('Proyectos/Joidy');
+  });
+
+  it('omite .rn-folder para notas en la raíz del vault o sin source_path', () => {
+    const notes = [
+      {
+        id: 1,
+        title: 'Nota raíz',
+        content: '',
+        source: 'vault',
+        source_path: '/vault/suelta.md',
+        tags: [],
+        created_at: '2026-01-01T10:00:00Z',
+        updated_at: '2026-01-02T10:00:00Z',
+      },
+      {
+        id: 2,
+        title: 'Nota sin path',
+        content: '',
+        source: 'joidy',
+        source_path: null,
+        tags: [],
+        created_at: '2026-01-03T10:00:00Z',
+        updated_at: '2026-01-03T10:00:00Z',
+      },
+    ];
+    const { container } = render(
+      GithubWidget,
+      baseProps({ activeTab: 'recent-notes', recentNotes: notes })
+    );
+    expect(container.querySelectorAll('.recent-notes-list .rn-item').length).toBe(2);
+    expect(container.querySelector('.rn-folder')).toBeNull();
+  });
 });

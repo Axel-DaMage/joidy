@@ -8,6 +8,7 @@
   import SettingsAppearance from './SettingsAppearance.svelte';
   import SettingsAdvanced from './SettingsAdvanced.svelte';
   import SettingsEditor from './SettingsEditor.svelte';
+  import SettingsShortcuts from './SettingsShortcuts.svelte';
   import SettingsVault from './SettingsVault.svelte';
   import SettingsVaultGit from './SettingsVaultGit.svelte';
   import SettingsVaultGitConditions from './SettingsVaultGitConditions.svelte';
@@ -15,13 +16,18 @@
   import SettingsAI from './SettingsAI.svelte';
   import SettingsApp from './SettingsApp.svelte';
   import SettingsSession from './SettingsSession.svelte';
+  import SettingsUsers from './SettingsUsers.svelte';
   import SettingsServices from './SettingsServices.svelte';
   import SettingsDeveloper from './SettingsDeveloper.svelte';
   import SettingsDesktop from './SettingsDesktop.svelte';
   import { focusTrap } from '$lib/actions/focusTrap';
   import { enter } from '$lib/utils/motion';
   import { api } from '$lib/api';
+  import { get } from 'svelte/store';
+  import { isValidFolderPath } from '$lib/utils/onboardingPrefs';
   import { devMode } from '$lib/stores/settings';
+  import { session } from '$lib/stores/session';
+  import { degradedIntegrations } from '$lib/stores/integrationHealth';
   import { deferredPrompt, isAppInstalled } from '$lib/stores/pwa';
   import { isTauriRuntime } from '$lib/utils/tauri';
   import { logger } from '$lib/utils/logger';
@@ -40,29 +46,38 @@
 
   // Section order mirrors the old drawer stack (#1671). `devOnly`/`installOnly`
   // sections only exist when their child would render content (SettingsAI is
-  // devMode-gated, SettingsApp only while a PWA install prompt is available).
+  // devMode-gated, SettingsApp while a PWA install prompt is available or the
+  // app is installed).
   const SECTIONS: {
     id: string;
     icon: string;
     devOnly?: boolean;
     installOnly?: boolean;
     desktopOnly?: boolean;
+    adminOnly?: boolean;
   }[] = [
     { id: 'appearance', icon: 'Palette' },
     { id: 'advanced', icon: 'Settings' },
     { id: 'editor', icon: 'PencilLine' },
+    { id: 'shortcuts', icon: 'Keyboard' },
     { id: 'vault', icon: 'Database' },
     { id: 'git-sync', icon: 'GitCommitHorizontal' },
     { id: 'integrations', icon: 'GitBranch' },
-    { id: 'ai', icon: 'Zap', devOnly: true },
     { id: 'app', icon: 'CloudDownload', installOnly: true },
     { id: 'desktop', icon: 'Monitor', desktopOnly: true },
     { id: 'session', icon: 'UserRound' },
+    // Admin-only Users management (#2589) — session.role comes from the JWT.
+    { id: 'users', icon: 'Users', adminOnly: true },
+    // Dev/ops cluster last: services → ai (devOnly) → developer dead last.
     { id: 'services', icon: 'Power' },
+    { id: 'ai', icon: 'Zap', devOnly: true },
     { id: 'developer', icon: 'Code' },
   ];
 
-  const installable = $derived(!!$deferredPrompt && !$isAppInstalled);
+  // La section « App » existe dès qu'un prompt d'install PWA est capturé OU que
+  // l'app est installée (état « installé » — #2533). Sans prompt ni install
+  // (Firefox & co) elle disparaît — no-op gracieux.
+  const appSectionVisible = $derived(!!$deferredPrompt || $isAppInstalled);
   // Sync once at mount: the Tauri runtime flag doesn't change while the window
   // lives, so the desktop section can't flip on/off mid-session (#1911).
   const desktopRuntime = isTauriRuntime();
@@ -70,8 +85,9 @@
     SECTIONS.filter(
       (s) =>
         (!s.devOnly || $devMode) &&
-        (!s.installOnly || installable) &&
-        (!s.desktopOnly || desktopRuntime)
+        (!s.installOnly || appSectionVisible) &&
+        (!s.desktopOnly || desktopRuntime) &&
+        (!s.adminOnly || $session?.role === 'admin')
     )
   );
 
@@ -92,10 +108,11 @@
 
   let systemConfig: SystemConfig = $state({
     gemini_api_key: '',
-    obsidian_vault_path: '',
+    vault_path: '',
     daily_notes_folder: '',
+    daily_notes_date_format: 'YYYY-MM-DD',
     vault_inbox_folder: '',
-    public_url: '',
+    vault_templates_folder: '',
     vault_objectives_folder: '',
     vault_skills_folder: '',
     github_token: '',
@@ -163,10 +180,11 @@
       configuredKeys = config.configured_keys;
       systemConfig = {
         gemini_api_key: config.gemini_api_key || '',
-        obsidian_vault_path: config.obsidian_vault_path || '',
+        vault_path: config.vault_path || '',
         daily_notes_folder: config.daily_notes_folder || '',
+        daily_notes_date_format: config.daily_notes_date_format || 'YYYY-MM-DD',
         vault_inbox_folder: config.vault_inbox_folder || '',
-        public_url: config.public_url || '',
+        vault_templates_folder: config.vault_templates_folder || '',
         vault_objectives_folder: config.vault_objectives_folder || '',
         vault_skills_folder: config.vault_skills_folder || '',
         github_token: '',
@@ -225,6 +243,26 @@
       delete configToSave.git_sync_push_interval;
       delete configToSave.git_sync_merge_strategy;
 
+      // Managed vault folders (#2481): the pickers constrain choices to
+      // existing folders, but the custom-name input can still hold an invalid
+      // path — fail the save here the same way POST /config's
+      // validate_managed_folder check would (400) instead of persisting it.
+      // '' stays allowed for the clearable keys (inbox/daily reset).
+      for (const key of [
+        'daily_notes_folder',
+        'vault_objectives_folder',
+        'vault_skills_folder',
+        'vault_inbox_folder',
+        'vault_templates_folder',
+      ]) {
+        const v = configToSave[key];
+        if (v !== undefined && v !== '' && !isValidFolderPath(v)) {
+          configMessage = 'Error: ' + get(t)('settings.vault.folderInvalid');
+          configSaving = false;
+          return;
+        }
+      }
+
       const result = await api.config.update(configToSave);
       configuredKeys = Object.entries(systemConfig)
         .filter(
@@ -272,6 +310,16 @@
       >
         <DynamicIcon name={s.icon} size={14} />
         <span>{$t(`settings.nav.${s.id}`)}</span>
+        {#if s.id === 'integrations' && $degradedIntegrations.length > 0}
+          <!-- #2515 — persistent warning dot while any integration sits in
+               a degraded state (dead grant / probe failure). -->
+          <span
+            class="settings-nav-alert"
+            role="img"
+            aria-label={$t('integrations.health.navAlert')}
+            title={$t('integrations.health.navAlert')}
+          ></span>
+        {/if}
       </button>
     {/each}
   </nav>
@@ -295,7 +343,7 @@
           description={$t('settings.descriptions.advanced')}
           icon="Settings"
         >
-          <SettingsAdvanced bind:systemConfig />
+          <SettingsAdvanced />
         </SettingsSection>
       {:else if section === 'editor'}
         <SettingsSection
@@ -305,6 +353,15 @@
           icon="PencilLine"
         >
           <SettingsEditor />
+        </SettingsSection>
+      {:else if section === 'shortcuts'}
+        <SettingsSection
+          id="shortcuts"
+          title={$t('settings.nav.shortcuts')}
+          description={$t('settings.descriptions.shortcuts')}
+          icon="Keyboard"
+        >
+          <SettingsShortcuts />
         </SettingsSection>
       {:else if section === 'vault'}
         <SettingsSection
@@ -336,15 +393,6 @@
         >
           <SettingsIntegrations bind:systemConfig {isConfigured} />
         </SettingsSection>
-      {:else if section === 'ai'}
-        <SettingsSection
-          id="ai"
-          title={$t('settings.nav.ai')}
-          description={$t('settings.descriptions.ai')}
-          icon="Zap"
-        >
-          <SettingsAI bind:systemConfig {isConfigured} />
-        </SettingsSection>
       {:else if section === 'app'}
         <SettingsSection
           id="app"
@@ -372,6 +420,15 @@
         >
           <SettingsSession />
         </SettingsSection>
+      {:else if section === 'users'}
+        <SettingsSection
+          id="users"
+          title={$t('settings.nav.users')}
+          description={$t('settings.descriptions.users')}
+          icon="Users"
+        >
+          <SettingsUsers />
+        </SettingsSection>
       {:else if section === 'services'}
         <SettingsSection
           id="services"
@@ -380,6 +437,15 @@
           icon="Power"
         >
           <SettingsServices />
+        </SettingsSection>
+      {:else if section === 'ai'}
+        <SettingsSection
+          id="ai"
+          title={$t('settings.nav.ai')}
+          description={$t('settings.descriptions.ai')}
+          icon="Zap"
+        >
+          <SettingsAI bind:systemConfig {isConfigured} />
         </SettingsSection>
       {:else if section === 'developer'}
         <SettingsSection
@@ -512,6 +578,15 @@
     background: var(--hover);
     color: var(--text-primary);
     font-weight: 500;
+  }
+  /* Degraded-integration warning dot on the nav item (#2515). */
+  .settings-nav-alert {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--warning, #f59e0b);
+    margin-left: auto;
+    flex-shrink: 0;
   }
 
   /* ── Content pane ── */

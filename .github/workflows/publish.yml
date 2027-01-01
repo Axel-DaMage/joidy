@@ -14,6 +14,13 @@ on:
         required: false
         default: '1'
 
+concurrency:
+  # Release-scoped group shared with release.yml / aur-publish.yml (#2327):
+  # publishes serialize so overlapping dispatches can't race the same
+  # tag/registry push — and an in-flight publish is never killed.
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 # Fail closed: every job must declare its own permissions explicitly.
 permissions: {}
 
@@ -26,7 +33,7 @@ jobs:
       contents: read
     strategy:
       matrix:
-        service: [api, frontend, ai-service, worker, yjs]
+        service: [api, frontend, ai-service, worker, yjs, share-tunnel]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -236,7 +243,7 @@ jobs:
           # flakes hit v2.1.1 twice in a row) otherwise kills the whole job.
           # Retry each service independently with linear backoff — attaches
           # are idempotent, so a retry after a partial failure is safe.
-          for svc in api ai-service worker frontend; do
+          for svc in api ai-service worker frontend yjs share-tunnel; do
             ok=0
             for attempt in 1 2 3 4 5; do
               if attach_svc "$svc"; then
@@ -285,7 +292,7 @@ jobs:
       id-token: write
     strategy:
       matrix:
-        service: [api, frontend, ai-service, worker, yjs]
+        service: [api, frontend, ai-service, worker, yjs, share-tunnel]
     env:
       VERSION: ${{ inputs.version || github.ref_name }}
       DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USERNAME }}

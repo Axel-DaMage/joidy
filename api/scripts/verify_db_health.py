@@ -17,6 +17,9 @@ REQUIRED_TABLES = {
     # Gamification core tables (#2280).
     "xp_events",
     "goals",
+    # Agent long-term memory (#2551) — recall injection into /ai/chat and the
+    # memory-management UI depend on it.
+    "agent_memories",
 }
 
 logger = logging.getLogger(__name__)

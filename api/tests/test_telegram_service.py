@@ -44,8 +44,16 @@ def _update(text: str, update_id: int | None = None, user_id: int = 42, chat_id:
     }
 
 
-def _handle(db_session: Session, update: dict) -> dict:
-    return asyncio.run(ts.handle_update(db_session, update))
+def _handle(db_session: Session, update: dict, locale: str = "en") -> dict:
+    """Run ``handle_update`` with the UI locale pinned (#2571).
+
+    Replies follow the synced ``appearance.locale`` pref; existing
+    assertions are English, so tests patch the resolver instead of
+    depending on ambient ``system_config`` state. Pass ``locale="es"``
+    (or call ``handle_update`` directly) to cover the Spanish catalog.
+    """
+    with mock.patch.object(ts, "get_user_locale", return_value=locale):
+        return asyncio.run(ts.handle_update(db_session, update))
 
 
 def _event(db_session: Session, update_id: int) -> TelegramEvent | None:
@@ -152,7 +160,7 @@ class TestAuthAndSecret:
 class TestNoteCommand:
     def test_note_creates_note_and_logs_event(self, db_session: Session, tmp_path: Path):
         update = _update("/note remember the milk telegramtest")
-        with mock.patch.object(settings, "obsidian_vault_path", str(tmp_path)):
+        with mock.patch.object(settings, "vault_path", str(tmp_path)):
             result = _handle(db_session, update)
 
         assert result["handled"] is True
@@ -198,6 +206,8 @@ class TestGoalCommand:
         goal = db_session.query(Goal).filter(Goal.title == "run 5k telegramtest").one()
         assert goal.state == GoalState.ACTIVE
         assert goal.temporality == GoalTemporality.ONEOFF
+        # The bot is pinned to the bootstrap tenant (#2592).
+        assert goal.user_id == ts.TELEGRAM_USER_ID
         assert (e := _event(db_session, update["update_id"])) is not None and e.command == "goal"
 
     def test_goal_without_args_returns_usage(self, db_session: Session):
@@ -264,6 +274,32 @@ class TestStatusCommand:
         assert "drink water telegramtest" in reply
         assert "3/8" in reply
 
+    def test_status_daily_goals_scoped_to_telegram_tenant(self, db_session: Session):
+        """#2592 regression: /status must not leak another tenant's ACTIVE
+        DAILY goals — the query is scoped to the linked telegram user."""
+        db_session.add_all(
+            [
+                Goal(
+                    user_id=2,
+                    title="foreign daily telegramtest",
+                    temporality=GoalTemporality.DAILY,
+                    state=GoalState.ACTIVE,
+                ),
+                Goal(
+                    user_id=ts.TELEGRAM_USER_ID,
+                    title="own daily telegramtest",
+                    temporality=GoalTemporality.DAILY,
+                    state=GoalState.ACTIVE,
+                ),
+            ]
+        )
+        db_session.commit()
+
+        result = _handle(db_session, _update("/status"))
+        reply = result["reply"]
+        assert "own daily telegramtest" in reply
+        assert "foreign daily telegramtest" not in reply
+
     def test_status_always_reports_core_fields(self, db_session: Session):
         result = _handle(db_session, _update("/status"))
         reply = result["reply"]
@@ -325,6 +361,36 @@ class TestAskCommand:
         with patcher:
             result = _handle(db_session, _update("/ask anything"))
         assert "No AI provider" in result["reply"]
+
+
+class TestLocaleReplies:
+    """#2571: bot replies follow the synced UI locale (default ``es``)."""
+
+    def test_default_resolution_is_spanish(self, db_session: Session):
+        """Unpatched ``handle_update`` resolves the pref → DEFAULT_LOCALE."""
+        result = asyncio.run(ts.handle_update(db_session, _update("/goal meta telegramtest")))
+        assert "Objetivo creado" in result["reply"]
+
+    def test_spanish_note_reply(self, db_session: Session, tmp_path: Path):
+        update = _update("/note una nota telegramtest")
+        with mock.patch.object(settings, "vault_path", str(tmp_path)):
+            result = _handle(db_session, update, locale="es")
+        assert "Nota guardada" in result["reply"]
+
+    def test_spanish_help_text(self, db_session: Session):
+        result = _handle(db_session, _update("/help"), locale="es")
+        assert "Bot de captura rápida" in result["reply"]
+
+    def test_spanish_status_labels(self, db_session: Session):
+        result = _handle(db_session, _update("/status"), locale="es")
+        assert "Racha:" in result["reply"]
+        assert "Ánimo hoy:" in result["reply"]
+
+    def test_ask_forwards_resolved_locale(self, db_session: Session):
+        patcher, client = _patch_ai({"status": "success", "answer": "42"})
+        with patcher:
+            _handle(db_session, _update("/ask algo"), locale="en")
+        assert client.requests[0]["json"]["locale"] == "en"
 
 
 # ── Update handling edge cases ────────────────────

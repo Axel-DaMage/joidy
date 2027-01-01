@@ -75,9 +75,14 @@ describe('a11y tap targets (#2055)', () => {
     expect(readPxProp(coarseBlock, '.btn-icon', 'height')).toBeGreaterThanOrEqual(44);
   });
 
-  it('enlarges GithubWidget .gh-icon-btn to >=36px desktop and >=44px on coarse pointers', () => {
-    expect(readPxProp(githubWidget, '.gh-icon-btn', 'width')).toBeGreaterThanOrEqual(36);
-    expect(readPxProp(githubWidget, '.gh-icon-btn', 'height')).toBeGreaterThanOrEqual(36);
+  it('keeps GithubWidget .gh-icon-btn >=28px visual with a ::before overlay, >=44px on coarse pointers', () => {
+    expect(readPxProp(githubWidget, '.gh-icon-btn', 'width')).toBeGreaterThanOrEqual(28);
+    expect(readPxProp(githubWidget, '.gh-icon-btn', 'height')).toBeGreaterThanOrEqual(28);
+
+    // The >=40px hit area survives as a transparent ::before overlay (#2288).
+    const overlay = githubWidget.match(/\.gh-icon-btn::before\s*\{([^}]*)\}/);
+    expect(overlay).not.toBeNull();
+    expect(overlay?.[1]).toMatch(/inset:\s*-\d+px/);
 
     const coarseBlock = extractMediaBlock(githubWidget, '@media (pointer: coarse)');
     expect(readPxProp(coarseBlock, '.gh-icon-btn', 'width')).toBeGreaterThanOrEqual(44);

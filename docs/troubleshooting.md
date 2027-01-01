@@ -3,7 +3,7 @@
 ## Metadata
 
 ```yaml
-last_updated: 2026-12-30
+last_updated: 2027-01-01
 version: 2.6.1
 ```
 
@@ -86,11 +86,11 @@ Esto copia `.env.example` a `.env`.
 
 ---
 
-### 1.4 OBSIDIAN_VAULT_PATH Not Set
+### 1.4 JOIDY_VAULT_PATH Not Set
 
 **Síntoma:**
 ```
-⚠ OBSIDIAN_VAULT_PATH not set in .env
+⚠ JOIDY_VAULT_PATH not set in .env
 ```
 
 **Causa:** La ruta del vault no está configurada.
@@ -99,7 +99,7 @@ Esto copia `.env.example` a `.env`.
 
 1. Editar `.env`:
    ```env
-   OBSIDIAN_VAULT_PATH=/home/usuario/Documents/Obsidian
+   JOIDY_VAULT_PATH=/home/usuario/Documents/Obsidian
    ```
 
 2. O usar el setup interactivo:
@@ -161,9 +161,9 @@ failed to connect to the docker API at npipe:////./pipe/docker_engine
 
 **Solución:** En el archivo `.env`, utiliza barras inclinadas (`/`) o rutas relativas con `~`:
 ```env
-OBSIDIAN_VAULT_PATH=C:/Users/tu_usuario/Documents/Obsidian
+JOIDY_VAULT_PATH=C:/Users/tu_usuario/Documents/Obsidian
 # o:
-OBSIDIAN_VAULT_PATH=~/Documents/Obsidian
+JOIDY_VAULT_PATH=~/Documents/Obsidian
 ```
 
 ---
@@ -427,7 +427,7 @@ detectando un `.svelte-kit` no escribible (heredado) antes de levantar la pila.
 FileNotFoundError: /vault
 ```
 
-**Causa:** La ruta del vault en OBSIDIAN_VAULT_PATH es inválida.
+**Causa:** La ruta del vault en `JOIDY_VAULT_PATH` es inválida.
 
 Desde #2260, `joidy up`/`joidy restart`/`joidy update` y los targets `make`
 equivalentes **validan la ruta antes de levantar el stack**: si el directorio
@@ -448,10 +448,10 @@ está vacío, que es la firma de una fabricación previa de Docker.
 
 2. Usar ruta absoluta (no relativa):
    ```env
-   OBSIDIAN_VAULT_PATH=/home/user/Documents/Obsidian
+   JOIDY_VAULT_PATH=/home/user/Documents/Obsidian
    ```
 
-3. Corregir la ruta en `.env` (o borrar `OBSIDIAN_VAULT_PATH` para usar el
+3. Corregir la ruta en `.env` (o borrar `JOIDY_VAULT_PATH` para usar el
    almacenamiento interno) y volver a intentar:
    ```bash
    make dev-reset

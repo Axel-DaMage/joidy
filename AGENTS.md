@@ -68,9 +68,16 @@ cd frontend && npm run check
 
 ```bash
 GEMINI_API_KEY        # https://aistudio.google.com/
-OBSIDIAN_VAULT_PATH   # Absolute host path to Obsidian vault
 SECRET_KEY            # openssl rand -hex 32
 ```
+
+`JOIDY_VAULT_PATH` is optional since #2491 (zero-config vault): unset or
+placeholder → `joidy up` materializes `$JOIDY_DATA_DIR/vault` with host-user
+ownership and the API seeds the managed skeleton + README/.gitignore +
+starter daily note on first boot (`api/services/vault_provision.py`,
+`POST /vault/provision`, `joidy vault provision`). Seeding runs only while
+the vault dir is missing or completely empty — an existing vault is never
+touched. Set it only to sync an existing folder.
 
 Optional: `GITHUB_CLIENT_ID/SECRET/TOKEN/USERNAME`, `TELEGRAM_BOT_TOKEN`,
 `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `COHERE_API_KEY`, `OLLAMA_BASE_URL`,
@@ -106,21 +113,24 @@ reverse-proxy/TLS or split-host collab deployments.
 ```
 main.py → routers/*.py → services/*.py → models/*.py
 ```
-- **routers/**: 32 HTTP routers (`notes.py`, `collaboration.py`, `goals.py`, `personal_streaks.py`, `system.py`, `ai.py`, `tags.py`, `config.py`, `sync.py`, `websocket.py`, etc.) plus 6 more under `routers/integrations/`, Pydantic validation only
-- **services/**: 51 business logic + DB service modules (`goal_service.py`, `note_service.py`, `gamification_engine.py`, `personal_streak_service.py`, `sync_service.py`, `response_cache.py`, `joidy_vault_writer.py`, etc.)
+- **routers/**: 41 HTTP routers (`notes.py`, `collaboration.py`, `goals.py`, `personal_streaks.py`, `system.py`, `ai.py`, `tags.py`, `config.py`, `sync.py`, `websocket.py`, `agent_docs.py`, `agent_tools.py`, `agent_memories.py`, `diagnostics.py`, `internal_tools.py`, `share_tunnel.py`, `users.py`, `sessions.py`, etc.) plus 7 more under `routers/integrations/`, Pydantic validation only
+- **services/**: 67 business logic + DB service modules (`goal_service.py`, `note_service.py`, `gamification_engine.py`, `personal_streak_service.py`, `sync_service.py`, `response_cache.py`, `joidy_vault_writer.py`, `vault_doctor.py`, `vault_provision.py`, `notion_import.py`, `template_service.py`, `integration_health_service.py`, `event_retention.py`, `diagnostics_service.py`, `agent_tools.py`, `share_tunnel.py`, `kv_settings.py`, `agent_memory_service.py`, `locale_service.py`, `learn_seed_service.py`, `learn_vault_service.py`, etc.)
 - **models/**: SQLAlchemy ORM models registered in `models/__init__.py`
-- **alembic/versions/**: 50 migration files (`make migrate`)
-- **tests/**: 138 test files (`api/tests/`, pytest with unittest-compatible fixtures)
+- **alembic/versions/**: 63 migration files (`make migrate`)
+- **tests/**: 168 test files (`api/tests/`, pytest with unittest-compatible fixtures)
 
 Internal comms:
 - API → AI: `http://ai-service:8002`
 - API → Worker: `http://worker:8001`
 - Worker → API: `http://api:8000`
 - Yjs → API: `http://api:8000` (`/internal/collab`, `X-Internal-Secret`)
-- Worker → Vault: reads `/vault` (host: `OBSIDIAN_VAULT_PATH`)
+- Worker → Vault: reads `/vault` (host: `JOIDY_VAULT_PATH`, deprecated alias `OBSIDIAN_VAULT_PATH`)
+
+The vault on-disk format (managed folders, `joidy_managed`/`joidy_generated` frontmatter, `<!-- joidy:begin/end -->` sections) is specified in `docs/vault-format.md` (#2496); `GET /vault/doctor` / `joidy vault doctor` validate a directory against it.
 
 ### AI Service (`ai-service/`)
-Factory pattern (`clients/`) for 6 providers (Gemini, OpenAI, Anthropic, Cohere, Ollama, OpenRouter). Endpoints (11): `/health`, `/metrics`, `/providers`, `/embed`, `/classify`, `/usage`, `/rag`, `/daily-recap`, `/plan-suggest`, `/cluster`, `/chat`. Tests in `ai-service/tests/`.
+Factory pattern (`clients/`) for 6 providers (Gemini, OpenAI, Anthropic, Cohere, Ollama, OpenRouter). Endpoints (13): `/health`, `/metrics`, `/providers`, `/embed`, `/classify`, `/usage`, `/rag`, `/daily-recap`, `/plan-suggest`, `/cluster`, `/chat`, `/agent`, `/extract-memories`. Tests in `ai-service/tests/`.
+`skills/` holds the agent knowledge packs (versioned markdown) + `loader.py` registry (#2550, `docs/agent-skills.md`); the api serves the same corpus at `GET /agent/docs` (`api/routers/agent_docs.py` + generated `api/agent_docs/` bundle — regenerate via `python3 scripts/check_agent_skills.py --update`, CI-verified).
 
 ### Worker
 Four concurrent asyncio tasks: `watch_vault()` (watches `/vault/*.md`, 2s debounce), `schedule_daily_writes()` (writes generated vault files at the ritual-day cutoff), `calendar_sync_loop()` (periodically triggers the API's Google Calendar sync, #1134) and `watch_git_sync()` (vault Git sync against a linked GitHub repo — auto-commit/push/pull, opt-in via `GIT_SYNC_ENABLED`, #768). Lightweight HTTP server on port 8001 exposes `/metrics` and `/health`. Tests in `worker/tests/`.
@@ -243,6 +253,15 @@ the socket (`getent group docker`); `joidy up` autodetects it when the flag is
 on. With the flag off, `/system/power` mutation routes are not registered and
 `/status` returns `docker_available: false` → Settings → Servicios shows
 "Docker no está disponible".
+
+The share tunnel (#2572) is a **runtime toggle** since #2641: `joidy up`
+always includes `docker-compose.share-tunnel.yml` (both sidecars are
+internal-only), and a `system_config` flag (`share_tunnel_enabled`) gates
+cloudflared — the `share-tunnel` supervisor polls
+`GET /internal/share-tunnel/enabled` every ~5s. Users toggle it in
+Settings → Servicios or via `joidy share-tunnel enable|disable` /
+`POST /share-tunnel/enable|disable`; `SHARE_TUNNEL_ENABLED` is deprecated
+(back-compat seed only).
 
 ### Install-channel integrity (#1296, #1394)
 
@@ -376,7 +395,8 @@ requirement, and required status checks (strict up-to-date policy) with
 these exact contexts:
 
 `API Lint & Typecheck`, `API Tests (populated .env)`, `AI Service Tests`,
-`Frontend Typecheck`, `CLI Tests`, `Docker Build & Smoke Test`,
+`Frontend Typecheck`, `Frontend Unit Tests`, `CLI Tests`,
+`Docker Build & Smoke Test`,
 `E2E plan`, `Security Scanning`, `SBOM & License Policy (source preview)`,
 `Version Consistency`, `Worker Unit Tests`, `REUSE Lint`,
 `Analyze (python)`, `Analyze (javascript-typescript)`

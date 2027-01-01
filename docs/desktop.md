@@ -58,7 +58,7 @@ privada. No copies solo `database/` si quieres conservar adjuntos y archivos
 administrados.
 
 La importación directa de una base de datos existente de PostgreSQL 16 no está
-incluida todavía. El spike de PGlite informa PostgreSQL 19 y no demuestra una
+incluida todavía. El runtime PGlite informa PostgreSQL 19 y no demuestra una
 migración de datos PG16; mantén la instalación Docker existente y su backup
 hasta que la ruta de migración se publique y valide.
 
@@ -76,6 +76,26 @@ JOIDY_SERVER_URL="http://192.168.1.10:3000" ./joidy_*.AppImage
 > `[::1]`). Con un `JOIDY_SERVER_URL` remoto la ventana funciona igual, pero
 > las funciones privilegiadas desde el frontend (p. ej. "Buscar
 > actualizaciones" en Settings) no están disponibles.
+
+## Bandeja del sistema
+
+La app muestra un icono en la bandeja del sistema con un menú «Mostrar» /
+«Cerrar Joidy» (#2531). En Settings → Escritorio, el interruptor «Mantener en
+segundo plano» hace que cerrar la ventana la oculte en la bandeja en lugar de
+salir — los servicios locales siguen corriendo. Está desactivado por defecto
+y la preferencia persiste en `/user-settings/desktop`.
+
+«Cerrar Joidy» desde la bandeja detiene todos los servicios empaquetados
+antes de salir, igual que cerrar la ventana.
+
+En Linux el icono requiere un host StatusNotifierItem/AppIndicator en el
+escritorio: KDE Plasma, Cinnamon, XFCE y GNOME con la extensión AppIndicator
+lo soportan. En GNOME sin extensión (o en WMs mínimas) la app no muestra
+icono de bandeja y el interruptor no aparece — ocultar la ventana sin una
+vía para recuperarla dejaría los servicios huérfanos, así que el cierre
+sigue saliendo de la app. Al igual que el resto del IPC privilegiado, el
+interruptor tampoco está disponible cuando `JOIDY_SERVER_URL` apunta a un
+origen no loopback.
 
 ## Instalación
 
@@ -128,6 +148,36 @@ adelante" a una pre-release (el manifiesto `latest.json` las ignora por
 diseño del endpoint). Esto es una limitación conocida de GitHub Releases,
 no del plugin.
 
+## Bandeja del sistema y modo en segundo plano
+
+Introducido por #2531 : Joidy Desktop puede vivir en la bandeja del sistema en
+lugar de cerrarse con la ventana — los servicios locales (API, IA, worker,
+base de datos) siguen activos y la app se reabre al instante.
+
+El modo es **opt-in y está desactivado por defecto** : actívalo en
+*Ajustes → Escritorio → « Mantener en segundo plano »*. Sin el
+toggle, cerrar la ventana apaga la app con normalidad.
+
+- **Cerrar la ventana** (con el modo activado) minimiza la app en la bandeja
+  (comportamiento « cerrar hacia la bandeja ») sin detener los servicios.
+- **Clic en el icono** reabre la ventana.
+- **Salir por completo :** menú del icono de la bandeja → « Salir » — apaga
+  los servicios y termina la app. Es la única forma de cerrar Joidy del todo
+  cuando la bandeja está activa.
+
+Notas por entorno de escritorio (Linux) :
+
+- **KDE Plasma, Cinnamon, XFCE** — bandeja/StatusNotifier nativa, nada que
+  instalar.
+- **GNOME** — sin bandeja por defecto : instala la extensión
+  « AppIndicator and KStatusNotifierItem Support »
+  (extensions.gnome.org) para ver el icono. Sin ella, cerrar la ventana
+  cierra la app directamente.
+- **Entornos sin bandeja** (tiling WMs minimalistas, etc.) — el icono no
+  aparece y cerrar la ventana apaga la app.
+
+En Windows el icono va a la zona de notificación de la barra de tareas.
+
 ## Firmas de releases (secretos)
 
 | Secreto (Settings → Secrets → Actions) | Contenido |
@@ -142,8 +192,11 @@ no del plugin.
   `desktop/src-tauri/tauri.conf.json` (`plugins.updater.pubkey`). Si se
   regenera el par de claves, hay que actualizar ese campo — y todas las
   installs previas dejan de poder actualizar (la firma no verifica).
-- Sin `TAURI_SIGNING_PRIVATE_KEY` el workflow compila y sube instaladores
-  sin firma del updater y no genera `latest.json`; avisa con `::warning::`.
+- Sin `TAURI_SIGNING_PRIVATE_KEY` el workflow **falla** antes de compilar
+  (#2315): un bundle sin clave publica un updater incapaz de verificar
+  actualizaciones y no genera `latest.json`. La única excepción es un
+  `workflow_dispatch` con `allow_unsigned=true` (smoke tests de pipeline);
+  los eventos `release: [published]` siempre fallan en cerrado.
 - En Windows, el workflow importa el PFX temporalmente y Tauri firma los
   artefactos Authenticode durante el build. Sin esos secretos, el build sigue
   siendo posible, pero Windows puede mostrar SmartScreen.

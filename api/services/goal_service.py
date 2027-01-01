@@ -12,7 +12,8 @@ from models.goal import (
     GoalTemporality,
 )
 from models.note import Note, NoteTag
-from repositories import ConfigRepository, GoalRepository
+from repositories import GoalRepository
+from services import kv_settings
 from services.exceptions import (
     GoalNotFound,
     GoalParentCycleError,
@@ -26,13 +27,14 @@ from sqlalchemy.orm import Session
 logger = logging.getLogger(__name__)
 
 
-def validate_goal_parent(db: Session, goal_id: int | None, parent_id: int | None) -> None:
+def validate_goal_parent(db: Session, goal_id: int | None, parent_id: int | None, user_id: int = 1) -> None:
     """Ensure setting ``parent_id`` on a goal does not create a cycle.
 
     A goal cannot be its own parent, and the parent chain starting from
     ``parent_id`` must not lead back to ``goal_id``. Also verifies the parent
-    exists. Without this, recursive hierarchy queries can loop indefinitely
-    (#412).
+    exists *and belongs to the same user* — parenting onto another tenant's
+    goal is rejected like a missing goal (#2592). Without this, recursive
+    hierarchy queries can loop indefinitely (#412).
     """
     if parent_id is None:
         return
@@ -47,7 +49,7 @@ def validate_goal_parent(db: Session, goal_id: int | None, parent_id: int | None
         if current in visited:
             raise GoalParentCycleError()
         visited.add(current)
-        parent = db.query(Goal).filter(Goal.id == current).first()
+        parent = db.query(Goal).filter(Goal.id == current, Goal.user_id == user_id).first()
         if not parent:
             raise GoalParentNotFoundError()
         current = parent.parent_id
@@ -204,8 +206,15 @@ def sync_goals_from_note(db: Session, note_id: int, content: str) -> None:
         return
     parsed_goals = parse_goals_from_content(content)
 
-    # Get existing goals linked to this note
-    existing_goals = GoalRepository(db).get_by_note(note_id)
+    # The goals a note spawns belong to the note's owner (#2592). ``user_id``
+    # lands on notes in the parallel #2591 slice, so fall back to the
+    # bootstrap admin while the column does not exist yet.
+    note = db.get(Note, note_id)
+    owner_id = getattr(note, "user_id", 1) if note is not None else 1
+
+    # Get existing goals linked to this note — scoped to the note owner so a
+    # sync can never rewrite another tenant's goal rows (#2592).
+    existing_goals = GoalRepository(db).get_by_note(note_id, user_id=owner_id)
     existing_by_title = {g.title.strip().lower(): g for g in existing_goals}
 
     # Update or Create
@@ -233,6 +242,7 @@ def sync_goals_from_note(db: Session, note_id: int, content: str) -> None:
                 measurement_type=pdata["measurement_type"],
                 state=GoalState.ACTIVE,
                 note_id=note_id,
+                user_id=owner_id,
             )
             GoalRepository(db).add(new_goal)
 
@@ -245,14 +255,15 @@ def sync_goals_from_note(db: Session, note_id: int, content: str) -> None:
     db.flush()
 
 
-def resolve_pending_removal(db: Session, goal_id: int, action: str) -> Goal | None:
+def resolve_pending_removal(db: Session, goal_id: int, action: str, user_id: int = 1) -> Goal | None:
     """
     Resolve a pending_removal goal.
     action: 'delete' — remove the goal entirely
             'manual' — keep the goal but unlink it from the note (convert to manual tracking)
             'cancel' — cancel the goal (archive without penalty)
+    ``user_id`` scopes the lookup to the caller's tenant (#2592).
     """
-    goal = GoalRepository(db).get(goal_id)
+    goal = db.query(Goal).filter(Goal.id == goal_id, Goal.user_id == user_id).first()
     if not goal:
         return None
 
@@ -364,11 +375,21 @@ def run_goal_evaluation_pass() -> None:
     Called by the API's periodic evaluator task (#1519). Keeping session
     ownership here lets the async loop stay a dumb scheduler: a failure
     mid-pass rolls back on session close and is retried on the next tick.
+
+    The same cadence drives the once-a-day event-table retention prune
+    (#2279). It runs after the eval commit and is failure-isolated — a
+    retention bug must never mark the goal pass itself as failed.
     """
     from database import SessionLocal
+    from services.event_retention import run_daily_retention_prune
 
     with SessionLocal() as db:
         evaluate_active_goals(db)
+        try:
+            run_daily_retention_prune(db)
+        except Exception:
+            db.rollback()
+            logger.exception("Event retention prune failed; retrying next pass")
 
 
 def _process_goal_failure(db: Session, goal: Goal, now: datetime, progress: float | None = None) -> None:
@@ -413,6 +434,9 @@ def _process_goal_failure(db: Session, goal: Goal, now: datetime, progress: floa
             tag_id=goal.tag_id,
             parent_id=goal.parent_id or goal.id,
             priority=goal.priority,
+            # The evaluator is a background pass over every tenant's goals —
+            # the snowball successor must stay in the same tenant (#2592).
+            user_id=goal.user_id,
         )
         GoalRepository(db).add(new_goal)
     else:
@@ -425,19 +449,22 @@ def _process_goal_failure(db: Session, goal: Goal, now: datetime, progress: floa
     try:
         from services.joidy_vault_writer import get_objectives_dir, write_goal_file
 
-        obj_dir = get_objectives_dir()
+        # The evaluator sweeps every tenant's goals — the vault write must
+        # land in the goal owner's root, not the bootstrap vault (#2595).
+        obj_dir = get_objectives_dir(goal.user_id)
         if obj_dir:
-            write_goal_file(db, goal, obj_dir)
+            write_goal_file(db, goal, obj_dir, user_id=goal.user_id)
             if new_goal:
-                write_goal_file(db, new_goal, obj_dir)
+                write_goal_file(db, new_goal, obj_dir, user_id=goal.user_id)
     except Exception:
         logger.exception("Failed to write updated goal file")
 
 
-def get_goal_streak(db: Session) -> dict:
+def get_goal_streak(db: Session, user_id: int = 1) -> dict:
     """
     Calculate the current streak of consecutive days with at least one
-    completed daily goal, counting backwards from today.
+    completed daily goal, counting backwards from today — scoped to the
+    authenticated user's goals (#2592).
     Also returns the best (longest) streak ever.
     """
     # Fetch only the distinct completion dates instead of hydrating every
@@ -447,6 +474,7 @@ def get_goal_streak(db: Session) -> dict:
     rows = (
         db.query(func.date(Goal.completed_at))
         .filter(
+            Goal.user_id == user_id,
             Goal.temporality == GoalTemporality.DAILY,
             Goal.state == GoalState.COMPLETED,
             Goal.completed_at.isnot(None),
@@ -508,9 +536,9 @@ _DEFAULT_REVIEW_STATE: dict[str, Any] = {
 }
 
 
-def get_goal_review_state(db: Session) -> dict[str, Any]:
+def get_goal_review_state(db: Session, user_id: int = 1) -> dict[str, Any]:
     """Return the persisted review blob merged over the defaults."""
-    raw = ConfigRepository(db).get(GOAL_REVIEW_SETTINGS_KEY)
+    raw = kv_settings.get(db, user_id, kv_settings.legacy_key(GOAL_REVIEW_SETTINGS_KEY))
     state = dict(_DEFAULT_REVIEW_STATE)
     if raw:
         try:
@@ -527,8 +555,8 @@ def get_goal_review_state(db: Session) -> dict[str, Any]:
     return state
 
 
-def _save_goal_review_state(db: Session, state: dict[str, Any]) -> None:
-    ConfigRepository(db).set(GOAL_REVIEW_SETTINGS_KEY, json.dumps(state))
+def _save_goal_review_state(db: Session, state: dict[str, Any], user_id: int = 1) -> None:
+    kv_settings.set(db, user_id, kv_settings.legacy_key(GOAL_REVIEW_SETTINGS_KEY), json.dumps(state))
 
 
 def _scheduled_review_date(review_weekday: int, today: date) -> date:
@@ -545,9 +573,13 @@ def _parse_review_ts(raw: Any) -> datetime | None:
         return None
 
 
-def get_goal_review_status(db: Session) -> dict[str, Any]:
-    """Computed review status: due-ness, schedule and active-vs-cap counts."""
-    state = get_goal_review_state(db)
+def get_goal_review_status(db: Session, user_id: int = 1) -> dict[str, Any]:
+    """Computed review status: due-ness, schedule and active-vs-cap counts.
+
+    The goal counts are scoped to ``user_id`` (#2592) and the scheduling
+    blob rides the per-user ``user_settings:`` KV keying (#2594).
+    """
+    state = get_goal_review_state(db, user_id)
     today = get_local_today()
     scheduled = _scheduled_review_date(state["review_weekday"], today)
 
@@ -560,8 +592,12 @@ def get_goal_review_status(db: Session) -> dict[str, Any]:
     # scheduled week starts with a clean slate.
     decided_ids = state["decided_ids"] if state["review_cycle"] == scheduled.isoformat() else []
 
-    active_count = db.query(Goal).filter(Goal.state == GoalState.ACTIVE, Goal.is_completed.is_(False)).count()
-    paused_count = db.query(Goal).filter(Goal.state == GoalState.PAUSED).count()
+    active_count = (
+        db.query(Goal)
+        .filter(Goal.user_id == user_id, Goal.state == GoalState.ACTIVE, Goal.is_completed.is_(False))
+        .count()
+    )
+    paused_count = db.query(Goal).filter(Goal.user_id == user_id, Goal.state == GoalState.PAUSED).count()
     cap = state["ritual_active_goal_cap"]
 
     return {
@@ -577,34 +613,38 @@ def get_goal_review_status(db: Session) -> dict[str, Any]:
     }
 
 
-def record_goal_review_decision(db: Session, goal_id: int) -> dict[str, Any]:
-    """Mark ``goal_id`` as decided in the current cycle (resumability)."""
-    goal = db.query(Goal).filter(Goal.id == goal_id).first()
+def record_goal_review_decision(db: Session, goal_id: int, user_id: int = 1) -> dict[str, Any]:
+    """Mark ``goal_id`` as decided in the current cycle (resumability).
+
+    The goal must belong to the caller's tenant (#2592) — deciding another
+    user's goal is rejected like a missing goal.
+    """
+    goal = db.query(Goal).filter(Goal.id == goal_id, Goal.user_id == user_id).first()
     if goal is None:
         raise GoalNotFound()
 
-    state = get_goal_review_state(db)
+    state = get_goal_review_state(db, user_id)
     scheduled = _scheduled_review_date(state["review_weekday"], get_local_today())
     if state["review_cycle"] != scheduled.isoformat():
         state["review_cycle"] = scheduled.isoformat()
         state["decided_ids"] = []
     if goal_id not in state["decided_ids"]:
         state["decided_ids"].append(goal_id)
-    _save_goal_review_state(db, state)
-    return get_goal_review_status(db)
+    _save_goal_review_state(db, state, user_id)
+    return get_goal_review_status(db, user_id)
 
 
-def mark_goal_review_done(db: Session, skipped: bool = False) -> dict[str, Any]:
+def mark_goal_review_done(db: Session, skipped: bool = False, user_id: int = 1) -> dict[str, Any]:
     """Record the weekly review as completed (or skipped) for this cycle.
 
     Skipping is a first-class outcome — it clears ``due`` exactly like a
     completed review and carries no penalty (#1817 acceptance criteria).
     """
-    state = get_goal_review_state(db)
+    state = get_goal_review_state(db, user_id)
     state["last_weekly_review_at"] = get_local_now().isoformat()
     state["decided_ids"] = []
-    _save_goal_review_state(db, state)
-    status = get_goal_review_status(db)
+    _save_goal_review_state(db, state, user_id)
+    status = get_goal_review_status(db, user_id)
     status["skipped"] = skipped
     return status
 
@@ -614,12 +654,13 @@ def update_goal_review_settings(
     *,
     review_weekday: int | None = None,
     ritual_active_goal_cap: int | None = None,
+    user_id: int = 1,
 ) -> dict[str, Any]:
     """Update the configurable parts of the review schedule."""
-    state = get_goal_review_state(db)
+    state = get_goal_review_state(db, user_id)
     if review_weekday is not None:
         state["review_weekday"] = review_weekday
     if ritual_active_goal_cap is not None:
         state["ritual_active_goal_cap"] = ritual_active_goal_cap
-    _save_goal_review_state(db, state)
-    return get_goal_review_status(db)
+    _save_goal_review_state(db, state, user_id)
+    return get_goal_review_status(db, user_id)

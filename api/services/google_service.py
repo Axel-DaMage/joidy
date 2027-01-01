@@ -64,34 +64,41 @@ def generate_pkce() -> tuple[str, str]:
     return verifier, challenge
 
 
-def seal_flow_params(verifier: str, redirect_uri: str) -> str:
+def seal_flow_params(verifier: str, redirect_uri: str, user_id: int = 1) -> str:
     """Encrypt the per-flow OAuth params for embedding in the signed state.
 
     The PKCE verifier and the exact ``redirect_uri`` used in the auth URL
     must reach the callback intact; sealing them inside the HMAC-signed
     ``state`` keeps the flow stateless (no DB/worker affinity) while the
-    verifier never appears in cleartext in URLs or logs (#2235).
+    verifier never appears in cleartext in URLs or logs (#2235). ``user_id``
+    binds the grant to the account that started the flow (#2594) — the
+    unauthenticated callback otherwise could not tell whose tokens the
+    exchange produced.
     """
-    return encrypt_token(json.dumps({"v": verifier, "r": redirect_uri}))
+    return encrypt_token(json.dumps({"v": verifier, "r": redirect_uri, "u": user_id}))
 
 
-def open_flow_params(sealed: str) -> tuple[str | None, str | None]:
-    """Inverse of ``seal_flow_params`` → ``(code_verifier, redirect_uri)``.
+def open_flow_params(sealed: str) -> tuple[str | None, str | None, int]:
+    """Inverse of ``seal_flow_params`` → ``(code_verifier, redirect_uri, user_id)``.
 
-    Returns ``(None, None)`` for missing/undecryptable/malformed payloads —
+    Returns ``(None, None, 1)`` for missing/undecryptable/malformed payloads —
     callers reject the callback rather than exchange without PKCE (#2246).
+    A payload sealed before #2594 (no ``u``) resolves to the bootstrap user 1.
     """
     raw = decrypt_token(sealed)
     if not raw:
-        return None, None
+        return None, None, 1
     try:
         data = json.loads(raw)
         verifier, redirect_uri = data.get("v"), data.get("r")
+        user_id = data.get("u") or 1
     except (ValueError, AttributeError):
-        return None, None
+        return None, None, 1
     if not isinstance(verifier, str) or not isinstance(redirect_uri, str):
-        return None, None
-    return verifier, redirect_uri
+        return None, None, 1
+    if not isinstance(user_id, int) or isinstance(user_id, bool) or user_id < 1:
+        user_id = 1
+    return verifier, redirect_uri, user_id
 
 
 def get_auth_url(

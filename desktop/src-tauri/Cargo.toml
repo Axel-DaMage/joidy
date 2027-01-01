@@ -21,7 +21,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "=2.8.0", features = [] }
 
 [dependencies]
-tauri = { version = "=2.13.0", features = [] }
+tauri = { version = "=2.13.0", features = ["tray-icon"] }
 tauri-plugin-updater = "=2.14.1"
 tauri-plugin-process = "=2.4.0"
 tauri-plugin-opener = "=2.7.3"
@@ -34,5 +34,12 @@ tauri-plugin-mcp-bridge = "=0.13.3"
 # serde_json paths inside our crate (cargo check E0433 otherwise).
 serde_json = "=1.0.157"
 uuid = { version = "=1.29.3", features = ["v4"] }
+
+[dev-dependencies]
+# Mock runtime for `tauri::test` smoke coverage in lib.rs (#2336). The
+# `test` feature enables the MockRuntime + IPC helpers; it is a feature-only
+# addition (no new crates, no release impact).
+tauri = { version = "=2.13.0", features = ["test"] }
+
 [target.'cfg(unix)'.dependencies]
 nix = { version = "=0.32.0", features = ["process", "signal"] }

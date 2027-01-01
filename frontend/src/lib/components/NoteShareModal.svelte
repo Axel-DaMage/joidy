@@ -2,8 +2,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 
 <script lang="ts">
-  import { api, type NoteShare } from '$lib/api';
-  import { Copy, Check, Trash2 } from '$lib/icons';
+  import { api, type NoteShare, type ShareTunnelStatus } from '$lib/api';
+  import { Copy, Check, Trash2, Globe } from '$lib/icons';
   import { showNotification } from '$lib/stores/gamification';
   import { t } from 'svelte-i18n';
   import ModalDialog from './ModalDialog.svelte';
@@ -23,6 +23,10 @@
   let newRole = $state<'viewer' | 'editor'>('editor');
   let newLabel = $state('');
   let copiedId = $state<number | null>(null);
+  // Share-tunnel CTA (#2643): when public ingress is off, offer to enable it
+  // so links are reachable beyond the local network.
+  let tunnelStatus: ShareTunnelStatus | null = $state(null);
+  let tunnelEnabling = $state(false);
 
   function shareUrlFor(share: NoteShare): string {
     // Prefer the server-computed absolute URL (built from the `public_url`
@@ -47,9 +51,31 @@
     }
   }
 
+  async function loadTunnelStatus() {
+    try {
+      tunnelStatus = await api.shareTunnel.status();
+    } catch {
+      tunnelStatus = null;
+    }
+  }
+
+  async function handleEnableTunnel() {
+    if (tunnelEnabling) return;
+    tunnelEnabling = true;
+    try {
+      tunnelStatus = await api.shareTunnel.enable();
+      showNotification($t('shareModal.publicEnabled'), 'success');
+    } catch (e) {
+      showNotification(e instanceof Error ? e.message : $t('shareModal.publicEnableError'), 'error');
+    } finally {
+      tunnelEnabling = false;
+    }
+  }
+
   $effect(() => {
     if (open && noteId) {
       void loadShares();
+      void loadTunnelStatus();
     }
   });
 
@@ -134,6 +160,23 @@
         {$t('noteShare.createLink')}
       </button>
     </div>
+
+    {#if tunnelStatus && !tunnelStatus.enabled}
+      <div class="public-cta">
+        <div class="public-cta-head">
+          <Globe size={14} />
+          <span class="public-cta-text">{$t('shareModal.publicHint')}</span>
+        </div>
+        <button
+          class="public-cta-btn"
+          type="button"
+          disabled={tunnelEnabling}
+          onclick={handleEnableTunnel}
+        >
+          {tunnelEnabling ? $t('shareModal.publicEnabling') : $t('shareModal.publicEnable')}
+        </button>
+      </div>
+    {/if}
 
     <div class="shares-list">
       {#if loading}
@@ -239,6 +282,61 @@
   }
 
   .primary-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .public-cta {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 14px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+  }
+
+  .public-cta-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    color: var(--text-muted);
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  .public-cta-head :global(svg) {
+    flex-shrink: 0;
+    margin-top: 1px;
+  }
+
+  .public-cta-text {
+    flex: 1;
+    min-width: 0;
+    color: var(--text-secondary);
+  }
+
+  .public-cta-btn {
+    align-self: flex-end;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 6px 12px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    color: var(--text-secondary);
+    font-size: 12px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .public-cta-btn:hover:not(:disabled) {
+    background: var(--elevated);
+    color: var(--text-primary);
+  }
+
+  .public-cta-btn:disabled {
     opacity: 0.5;
     cursor: not-allowed;
   }

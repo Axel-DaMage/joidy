@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, tick, untrack } from 'svelte';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
   import 'highlight.js/styles/github-dark.css';
   import NoteEditorToolbar from './NoteEditorToolbar.svelte';
   import NoteTagsBar from './NoteTagsBar.svelte';
@@ -7,19 +7,33 @@
   import NoteTitleRow from './NoteTitleRow.svelte';
   import NoteShareModal from './NoteShareModal.svelte';
   import PromptDialog from './PromptDialog.svelte';
+  import TemplatePicker from './TemplatePicker.svelte';
   import type { CollabStatus, CollabUser } from '$lib/utils/collab';
+  import {
+    INSERT_TEMPLATE_EVENT,
+    applyTemplateVars,
+    type VaultTemplate,
+  } from '$lib/utils/templates';
   import { fetchAISuggestions } from '$lib/stores/notes';
   import { showFrontmatter, hideTagsLine } from '$lib/stores/settings';
   import { vimModeEnabled, vimEditorMode, isTouchDevice } from '$lib/stores/vim';
+  import { editorPrefs, loadEditorPrefs, type EditorDefaultMode } from '$lib/stores/editorPrefs';
   import { api, type Note } from '$lib/api';
   import { extractTagsFromContent, recomposeHiddenSlices } from '$lib/utils/noteContent';
   import { computeFormatEdit, applyWysiwygFormat, insertTextAt } from '$lib/utils/markdownFormat';
   import { UndoHistory } from '$lib/utils/undoHistory';
   import { handleEditorKeydown } from '$lib/utils/editorKeys';
+  import { resolvedBindings } from '$lib/stores/keybindings';
+  import {
+    registerEditorActions,
+    EDITOR_UPLOAD_EVENT,
+    type EditorUploadKind,
+  } from '$lib/stores/editorActions';
+  import { downloadMarkdown, downloadHTML, copyNoteAsMarkdown } from '$lib/utils/export';
+  import { showNotification } from '$lib/stores/gamification';
+  import { get } from 'svelte/store';
   import { t } from 'svelte-i18n';
   import type WysiwygEditor from './WysiwygEditor.svelte';
-
-  const AUTOSAVE_DELAY = 2000;
 
   interface NoteEditorProps {
     note?: Note | null;
@@ -100,11 +114,25 @@
   });
   let saving = $state(false);
   let saved = $state(false);
+  // previewMode and zenMode stay transient per session on purpose (#2556) —
+  // they are view states, not preferences, so they deliberately do NOT ride
+  // the synced settings blob.
   let previewMode = $state(false);
-  // Rendered markdown is the default editing surface (Obsidian-style): the
-  // WYSIWYG pane shows formatted content while typing; the toolbar toggle
-  // still drops to the raw textarea per session when needed.
-  let wysiwygMode = $state(true);
+  // The surface each note opens on comes from `editorUi.defaultMode` in the
+  // synced settings blob (#2556) — NotesEditorPanel remounts this component
+  // per note (`{#key}`), so the preference is applied on every note open
+  // while the toolbar / Ctrl+Shift+V toggle keeps working within the view.
+  let wysiwygMode = $state(loadEditorPrefs().defaultMode === 'wysiwyg');
+  // Persist the chosen surface so every note — every session, every device —
+  // opens on it. The guard skips the write while the toggle still matches
+  // the stored pref.
+  $effect(() => {
+    const mode: EditorDefaultMode = wysiwygMode ? 'wysiwyg' : 'raw';
+    if ($editorPrefs.defaultMode !== mode) editorPrefs.patch({ defaultMode: mode });
+  });
+  // Autosave debounce is a synced preference (#2555) — read the live value on
+  // every trigger so a Settings change applies without reload.
+  const autosaveDelayMs = $derived($editorPrefs.autosaveDelayMs);
   let wysiwygRef = $state<WysiwygEditor | undefined>();
   let contentRef = $state<NoteEditorContent | undefined>();
   let textareaEl = $state<HTMLTextAreaElement | undefined>();
@@ -239,7 +267,7 @@
     autosaveTimer = setTimeout(() => {
       if (title.trim()) handleSave();
       else hasUnsavedChanges = false;
-    }, AUTOSAVE_DELAY);
+    }, autosaveDelayMs);
   }
 
   // Browser-level guard (#1129): warn before closing the tab with unsaved work.
@@ -264,25 +292,128 @@
   }
 
   function onKeydown(e: KeyboardEvent) {
-    handleEditorKeydown(e, {
-      save: handleSave,
-      undo: handleUndo,
-      redo: handleRedo,
-      togglePreview: () => (previewMode = !previewMode),
-      toggleWysiwyg: () => (wysiwygMode = !wysiwygMode),
-      exitZen: () => (zenMode = false),
-      zenMode,
-      hasPrev,
-      hasNext,
-      prev: () => onPrev?.(),
-      next: () => onNext?.(),
-    });
+    handleEditorKeydown(
+      e,
+      {
+        save: handleSave,
+        undo: handleUndo,
+        redo: handleRedo,
+        togglePreview: () => (previewMode = !previewMode),
+        toggleWysiwyg: () => (wysiwygMode = !wysiwygMode),
+        exitZen: () => (zenMode = false),
+        zenMode,
+        hasPrev,
+        hasNext,
+        prev: () => onPrev?.(),
+        next: () => onNext?.(),
+        runCommand: runEditorCommand,
+      },
+      {
+        // Resolved on every keypress so a rebind in Settings takes effect
+        // without remounting the editor (#2558).
+        bindings: get(resolvedBindings),
+        vimMode: vimBadgeMode,
+      }
+    );
   }
 
-  // Vim badge in the toolbar (#1666): only meaningful while the raw textarea
-  // is actually on screen — hidden in preview/WYSIWYG and on touch devices.
+  // ── Command dispatch (#2558) ─────────────────────────────────────────────
+  // One dispatcher backs every entry point: palette clicks (via the
+  // editorActions registration below), user-bound chords (ctx.runCommand
+  // above) and future surfaces. Every command id comes from
+  // utils/keybindings.COMMANDS.
+  function runEditorCommand(commandId: string) {
+    switch (commandId) {
+      case 'editor.save':
+        handleSave();
+        return;
+      case 'editor.undo':
+        handleUndo();
+        return;
+      case 'editor.redo':
+        handleRedo();
+        return;
+      case 'editor.togglePreview':
+        previewMode = !previewMode;
+        return;
+      case 'editor.toggleWysiwyg':
+        wysiwygMode = !wysiwygMode;
+        return;
+      case 'editor.toggleZen':
+        zenMode = !zenMode;
+        return;
+      case 'editor.exitZen':
+        zenMode = false;
+        return;
+      case 'editor.prevNote':
+        if (hasPrev) onPrev?.();
+        return;
+      case 'editor.nextNote':
+        if (hasNext) onNext?.();
+        return;
+      case 'editor.insertTemplate':
+        templatePickerOpen = true;
+        return;
+      case 'editor.insertImage':
+      case 'editor.insertFile': {
+        // The upload inputs live inside the toolbar — same decoupled window
+        // event pattern as INSERT_TEMPLATE_EVENT.
+        const kind: EditorUploadKind =
+          commandId === 'editor.insertImage' ? 'image' : 'file';
+        window.dispatchEvent(new CustomEvent(EDITOR_UPLOAD_EVENT, { detail: kind }));
+        return;
+      }
+      case 'editor.exportMarkdown':
+        if (note && !momentary) downloadMarkdown(note);
+        return;
+      case 'editor.exportHtml':
+        if (note && !momentary) downloadHTML(note);
+        return;
+      case 'editor.copyMarkdown':
+        if (note && !momentary) {
+          void copyNoteAsMarkdown(note).then((ok) => {
+            if (ok) showNotification(get(t)('noteExport.copied'), 'success');
+          });
+        }
+        return;
+      case 'editor.delete':
+        // Goes through the notes page confirm modal (delete-with-confirm) —
+        // same path as the toolbar trash button.
+        if (note && !momentary) onDelete?.();
+        return;
+      default:
+        if (commandId.startsWith('editor.format.')) {
+          formatMarkdown(commandId.slice('editor.format.'.length));
+        }
+    }
+  }
+
+  /** Palette availability gate — hides commands that are dead ends right now
+   *  (export/delete without a persisted note, prev/next without history). */
+  function isEditorCommandAvailable(commandId: string): boolean {
+    if (commandId === 'editor.prevNote') return hasPrev;
+    if (commandId === 'editor.nextNote') return hasNext;
+    if (commandId === 'editor.exitZen') return zenMode;
+    if (commandId === 'editor.delete' || commandId.startsWith('editor.export') || commandId === 'editor.copyMarkdown') {
+      return Boolean(note) && !momentary;
+    }
+    if (
+      commandId === 'editor.insertImage' ||
+      commandId === 'editor.insertFile' ||
+      commandId === 'editor.insertTemplate' ||
+      commandId.startsWith('editor.format.')
+    ) {
+      return !previewMode;
+    }
+    return true;
+  }
+
+  // Vim badge in the toolbar (#1666): shown whenever vim is active on the
+  // visible editing surface — the raw textarea and, since #2557, the
+  // TipTap WYSIWYG editor share the vimEditorMode store. Still hidden in
+  // preview mode and on touch devices where vim is never enabled.
   const vimBadgeMode = $derived(
-    $vimModeEnabled && !isTouchDevice() && !previewMode && !wysiwygMode ? $vimEditorMode : null
+    $vimModeEnabled && !isTouchDevice() && !previewMode ? $vimEditorMode : null
   );
 
   let zenMode = $state(false);
@@ -295,6 +426,20 @@
     }
   });
 
+  onMount(() => {
+    const openTemplatePicker = () => (templatePickerOpen = true);
+    window.addEventListener(INSERT_TEMPLATE_EVENT, openTemplatePicker);
+    // Publish the editor's command surface to the palette (#2558).
+    const unregisterActions = registerEditorActions({
+      dispatch: runEditorCommand,
+      isAvailable: isEditorCommandAvailable,
+    });
+    return () => {
+      window.removeEventListener(INSERT_TEMPLATE_EVENT, openTemplatePicker);
+      unregisterActions();
+    };
+  });
+
   onDestroy(() => {
     if (typeof document !== 'undefined') {
       document.body.classList.remove('zen-mode-active');
@@ -304,6 +449,18 @@
   // Link-URL dialog state (replaces window.prompt(), #1308).
   let linkDialogOpen = $state(false);
   let linkDialogUrl = $state('');
+
+  // Template picker (#2530): the command palette's "Insert template" action
+  // dispatches INSERT_TEMPLATE_EVENT; a mounted editor opens the picker and
+  // inserts the chosen template — variables substituted — at the cursor.
+  let templatePickerOpen = $state(false);
+
+  function insertTemplate(template: VaultTemplate) {
+    insertAtCursor(applyTemplateVars(template.content, { title: title.trim() }));
+    // Programmatic inserts don't go through the input handlers — schedule
+    // the autosave/AI pass explicitly like a real edit.
+    onContentChange();
+  }
 
   // The textarea edits `visibleEditorContent` (frontmatter/tags line may be
   // stripped), so selection indices are visible-space. Format/insert must run
@@ -440,6 +597,12 @@
     confirmLabel={$t('noteEditor.linkUrlInsert')}
     onSubmit={(url) => wysiwygRef?.setLink(url)}
     onClose={() => (linkDialogOpen = false)}
+  />
+
+  <TemplatePicker
+    open={templatePickerOpen}
+    onSelect={insertTemplate}
+    onClose={() => (templatePickerOpen = false)}
   />
 
   <NoteShareModal

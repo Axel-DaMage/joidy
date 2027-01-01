@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, cleanup, waitFor, fireEvent } from '@testing-library/svelte';
+import { render, cleanup, waitFor, fireEvent, within } from '@testing-library/svelte';
 import type { SystemConfig } from '$lib/utils/settingsTypes';
 
 const { apiMock, getGithubStatusMock, showNotificationMock, openExternalMock } = vi.hoisted(() => ({
@@ -40,10 +40,11 @@ import SettingsGithub from './SettingsGithub.svelte';
 function makeConfig(): SystemConfig {
   return {
     gemini_api_key: '',
-    obsidian_vault_path: '',
+    vault_path: '',
     daily_notes_folder: '',
+    daily_notes_date_format: 'YYYY-MM-DD',
     vault_inbox_folder: '',
-    public_url: '',
+    vault_templates_folder: '',
     vault_objectives_folder: '',
     vault_skills_folder: '',
     github_token: '',
@@ -81,9 +82,11 @@ describe('SettingsGithub (#2189)', () => {
   });
 
   it('completes OAuth device flow using server-persisted token without posting to /config', async () => {
+    // mount → disconnected; the device flow + the post-connect re-check both
+    // force-refresh and must observe the server-persisted token (#2189/#2504).
     getGithubStatusMock
       .mockResolvedValueOnce({ connected: false, username: null })
-      .mockResolvedValueOnce({ connected: true, username: 'octocat' });
+      .mockResolvedValue({ connected: true, username: 'octocat' });
 
     apiMock.github.startDeviceAuth.mockResolvedValue({
       poll_token: 'poll-123',
@@ -103,21 +106,27 @@ describe('SettingsGithub (#2189)', () => {
     window.addEventListener('joidy:github-connected', onConnected);
 
     try {
-      const { getByText } = render(SettingsGithub, {
+      const { getByText, queryByRole } = render(SettingsGithub, {
         props: { systemConfig: makeConfig(), isConfigured: () => false },
       });
 
       await waitFor(() => expect(getGithubStatusMock).toHaveBeenCalledWith(true));
       await fireEvent.click(getByText('settings.github.connectOauth'));
 
+      // The badge flips instantly, while the dialog's success state is still
+      // showing (#2504).
       await waitFor(() => expect(getByText('@octocat')).toBeTruthy());
 
       expect(openExternalMock).toHaveBeenCalledWith('https://github.com/login/device');
       expect(apiMock.github.pollDeviceCode).toHaveBeenCalledWith('poll-123');
       expect(apiMock.config.update).not.toHaveBeenCalled();
-      expect(getGithubStatusMock).toHaveBeenCalledTimes(2);
+      // mount + flow-internal force refresh + post-connect checkGithubStatus.
+      expect(getGithubStatusMock).toHaveBeenCalledTimes(3);
       expect(showNotificationMock).toHaveBeenCalledWith('settings.github.connected', 'success');
       expect(connectedEvents).toHaveLength(1);
+
+      // The dialog auto-closes ~1s after authorization (#2504).
+      await waitFor(() => expect(queryByRole('dialog')).toBeNull(), { timeout: 3000 });
     } finally {
       window.removeEventListener('joidy:github-connected', onConnected);
     }
@@ -145,6 +154,71 @@ describe('SettingsGithub (#2189)', () => {
 
     await waitFor(() => expect(getByText('settings.github.accessDenied')).toBeTruthy());
     expect(apiMock.config.update).not.toHaveBeenCalled();
+  });
+
+  it('shows the device code in the connect dialog with copy and Open GitHub actions (#2504)', async () => {
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: writeTextMock },
+      configurable: true,
+    });
+
+    apiMock.github.startDeviceAuth.mockResolvedValue({
+      poll_token: 'poll-789',
+      user_code: 'KLMN-4567',
+      verification_uri: 'https://github.com/login/device',
+      expires_in: 900,
+      interval: 5,
+    });
+    // Poll stays pending — the flow keeps waiting for authorization.
+    apiMock.github.pollDeviceCode.mockReturnValue(new Promise(() => {}));
+
+    const { getByText, getByRole } = render(SettingsGithub, {
+      props: { systemConfig: makeConfig(), isConfigured: () => false },
+    });
+
+    await waitFor(() => expect(getGithubStatusMock).toHaveBeenCalledWith(true));
+    await fireEvent.click(getByText('settings.github.connectOauth'));
+
+    const dialog = await waitFor(() => getByRole('dialog'));
+    const scope = within(dialog);
+    await waitFor(() => expect(scope.getByText('KLMN-4567')).toBeTruthy());
+    expect(scope.getByText('settings.github.waitingAuth')).toBeTruthy();
+
+    // One-click copy-to-clipboard.
+    await fireEvent.click(scope.getByRole('button', { name: 'settings.github.copyCode' }));
+    await waitFor(() => expect(writeTextMock).toHaveBeenCalledWith('KLMN-4567'));
+    await waitFor(() => expect(scope.getByText('settings.github.copied')).toBeTruthy());
+
+    // "Open GitHub" is the manual fallback when the auto-opened verification
+    // tab was popup-blocked.
+    openExternalMock.mockClear();
+    await fireEvent.click(scope.getByText('settings.github.openGithub'));
+    expect(openExternalMock).toHaveBeenCalledWith('https://github.com/login/device');
+  });
+
+  it('cancel closes the dialog and aborts the device flow', async () => {
+    apiMock.github.startDeviceAuth.mockResolvedValue({
+      poll_token: 'poll-321',
+      user_code: 'QWER-1122',
+      verification_uri: 'https://github.com/login/device',
+      expires_in: 900,
+      interval: 5,
+    });
+    apiMock.github.pollDeviceCode.mockReturnValue(new Promise(() => {}));
+
+    const { getByText, getByRole, queryByRole } = render(SettingsGithub, {
+      props: { systemConfig: makeConfig(), isConfigured: () => false },
+    });
+
+    await waitFor(() => expect(getGithubStatusMock).toHaveBeenCalledWith(true));
+    await fireEvent.click(getByText('settings.github.connectOauth'));
+
+    const dialog = await waitFor(() => getByRole('dialog'));
+    await fireEvent.click(within(dialog).getByText('common.cancel'));
+
+    await waitFor(() => expect(queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(getByText('settings.github.connectOauth')).toBeTruthy());
   });
 
   it('disconnects by revoking OAuth and clearing config', async () => {

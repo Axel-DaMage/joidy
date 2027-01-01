@@ -6,11 +6,13 @@ Runs once at startup, then at the user-local ritual-day cutoff.
 import asyncio
 import logging
 import uuid
-from datetime import datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import auth as shared_auth
 import httpx
+import task_status
 from config import settings
 from logging_config import set_correlation_id
 
@@ -44,6 +46,24 @@ async def _get_auth_token(client: httpx.AsyncClient) -> str | None:
     return token
 
 
+def _tenancy_user_ids() -> list[int]:
+    """User ids with a materialized ``{vault}/.users/{id}`` root (#2595).
+
+    The bootstrap owner (1) always writes; each discovered numeric ``.users``
+    directory gets its own write pass scoped by the ``X-User-Id`` header —
+    the same tenancy attribution the vault watcher uses.
+    """
+    root = Path(settings.vault_path) / ".users"
+    ids: list[int] = [1]
+    try:
+        for entry in root.iterdir():
+            if entry.is_dir() and entry.name.isascii() and entry.name.isdigit() and int(entry.name) >= 1:
+                ids.append(int(entry.name))
+    except OSError:
+        pass
+    return sorted(set(ids))
+
+
 async def write_generated_files() -> bool:
     """Call the API to trigger writing of all generated files.
 
@@ -54,17 +74,24 @@ async def write_generated_files() -> bool:
     async with httpx.AsyncClient(timeout=30.0) as client:
         try:
             token = await _get_auth_token(client)
-            headers = {"X-Request-ID": cid}
+            base_headers = {"X-Request-ID": cid}
             if token:
-                headers["Authorization"] = f"Bearer {token}"
+                base_headers["Authorization"] = f"Bearer {token}"
 
-            results = await asyncio.gather(
-                *(client.post(f"{settings.api_url}{endpoint}", headers=headers) for endpoint in _WRITE_ENDPOINTS),
-                return_exceptions=True,
-            )
+            calls = []
+            labels = []
+            for user_id in _tenancy_user_ids():
+                headers = dict(base_headers)
+                if user_id > 1:
+                    headers["X-User-Id"] = str(user_id)
+                for endpoint in _WRITE_ENDPOINTS:
+                    calls.append(client.post(f"{settings.api_url}{endpoint}", headers=headers))
+                    labels.append(endpoint if user_id == 1 else f"{endpoint} (user {user_id})")
+
+            results = await asyncio.gather(*calls, return_exceptions=True)
 
             failed = 0
-            for endpoint, result in zip(_WRITE_ENDPOINTS, results, strict=True):
+            for endpoint, result in zip(labels, results, strict=True):
                 if isinstance(result, asyncio.CancelledError):
                     raise result
                 if isinstance(result, BaseException):
@@ -75,7 +102,7 @@ async def write_generated_files() -> bool:
                     logger.error("[writer] Endpoint %s failed with HTTP %d", endpoint, result.status_code)
 
             if failed:
-                logger.warning("[writer] %d/%d vault write endpoints failed", failed, len(_WRITE_ENDPOINTS))
+                logger.warning("[writer] %d/%d vault write endpoints failed", failed, len(calls))
                 return False
 
             logger.info("[writer] generated vault files updated at %s", datetime.now().astimezone().isoformat())
@@ -94,15 +121,34 @@ def _user_zone() -> ZoneInfo:
         return ZoneInfo("UTC")
 
 
+def _localize_cutoff(day: date, hour: int, tz: ZoneInfo) -> datetime:
+    """Attach ``tz`` to a wall-clock cutoff, resolving DST gaps (#2307).
+
+    ``datetime.combine(day, time(hour), tzinfo=tz)`` happily builds local
+    times that do not exist — e.g. 02:00 on a spring-forward day in
+    America/* — silently interpreting them with the pre-gap offset and
+    shifting that day's write by an undefined amount. Round-tripping
+    through UTC maps a nonexistent wall time to the first real instant
+    after the gap, so the cutoff fires deterministically just after the
+    skipped hour; existing local times round-trip to themselves.
+    """
+    naive = datetime.combine(day, time(hour=hour))
+    return naive.replace(tzinfo=tz).astimezone(UTC).astimezone(tz)
+
+
 def _seconds_until_next_cutoff() -> float:
     """Seconds until the next user-local ritual-day rollover."""
     tz = _user_zone()
-    now = datetime.now(tz)
+    # Work in UTC so the result is real elapsed seconds — subtracting two
+    # aware datetimes that share one tzinfo ignores the offsets and yields
+    # a wall-clock difference, mismeasuring across a DST transition (#2307).
+    now_utc = datetime.now(UTC)
     hour = min(max(int(settings.ritual_day_cutoff_hour), 0), 23)
-    cutoff = datetime.combine(now.date(), time(hour=hour), tzinfo=tz)
-    if cutoff <= now:
-        cutoff += timedelta(days=1)
-    return (cutoff - now).total_seconds()
+    day = now_utc.astimezone(tz).date()
+    cutoff_utc = _localize_cutoff(day, hour, tz).astimezone(UTC)
+    if cutoff_utc <= now_utc:
+        cutoff_utc = _localize_cutoff(day + timedelta(days=1), hour, tz).astimezone(UTC)
+    return (cutoff_utc - now_utc).total_seconds()
 
 
 async def schedule_daily_writes() -> None:
@@ -115,6 +161,7 @@ async def schedule_daily_writes() -> None:
     consecutive_failures = 0
 
     while True:
+        task_status.record_activity("daily_writer")  # #2306 — loop progress
         succeeded = await write_generated_files()
         if succeeded:
             consecutive_failures = 0

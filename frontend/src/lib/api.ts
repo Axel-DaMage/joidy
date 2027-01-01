@@ -78,6 +78,13 @@ function getDedupKey(path: string, opts?: RequestOptions): string | null {
   return `GET ${path} ${headerKey}`;
 }
 
+export interface ApiRequestError extends Error {
+  status?: number;
+  reauthRequired?: boolean;
+  /** Human-readable server `detail`, already mapped for toasts (#2483). */
+  userMessage?: string;
+}
+
 export interface RequestOptions {
   silent?: boolean;
   signal?: AbortSignal;
@@ -214,8 +221,11 @@ async function req<T>(
         // the message string (#45).
         const err = new Error(
           `API ${method} ${path} → ${res.status}: ${raw}`
-        ) as Error & { status?: number; reauthRequired?: boolean };
+        ) as ApiRequestError;
         err.status = res.status;
+        // The mapped, user-readable server `detail` — silent callers toast
+        // this themselves instead of a generic failure message (#2483).
+        err.userMessage = userMsg;
         // GitHub answers 428 when the stored token predates the read:org
         // scope — callers route the user through OAuth re-auth (#766).
         if (res.status === 428) err.reauthRequired = true;
@@ -253,6 +263,31 @@ async function req<T>(
   }
 
   return exec();
+}
+
+/** Raw-text GET for endpoints that do not answer JSON — the auth-gated
+ * `/vault/files/*` mount (#2495) streams bytes, so the JSON-parsing `req`
+ * can't serve it. Same auth contract as `req`: Bearer header plus one silent
+ * refresh retry; the caller maps failures to its own UI state (always
+ * silent — no global toast from a preview fetch). */
+async function reqText(path: string, opts?: RequestOptions): Promise<string> {
+  const doFetch = () => {
+    const token = getToken();
+    const headers: Record<string, string> = { ...(opts?.headers ?? {}) };
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    return fetch(`${BASE}${path}`, { method: 'GET', headers, signal: opts?.signal });
+  };
+  let res = await doFetch();
+  if (res.status === 401 && (await refreshAccessToken())) {
+    res = await doFetch();
+  }
+  if (!res.ok) {
+    const raw = await res.text().catch(() => res.statusText);
+    const err = new Error(`API GET ${path} → ${res.status}: ${raw}`) as ApiRequestError;
+    err.status = res.status;
+    throw err;
+  }
+  return res.text();
 }
 
 /** Shared request options for the Spotify namespace (#45): silent errors (the
@@ -404,6 +439,79 @@ export interface SkillTree {
   edges: SkillEdge[];
 }
 
+// ─── Learning Paths (#2718, epic #2713) — mirror of routers/learn.py ────────
+
+export type LearnNodeState = 'locked' | 'available' | 'mastered';
+
+export interface LearnPathSummary {
+  id: number;
+  slug: string;
+  title: string;
+  domain: string | null;
+  icon: string | null;
+  description: string | null;
+  sort_order: number;
+  is_custom: boolean;
+  total_concepts: number;
+  mastered_count: number;
+  available_count: number;
+  progress_pct: number;
+}
+
+/** Compact graph-node payload (GET /learn/paths/{slug}/graph, /learn/next). */
+export interface LearnNode {
+  id: number;
+  slug: string;
+  title: string;
+  summary: string | null;
+  state: LearnNodeState;
+  progress_pct: number;
+  done_items: number[];
+  total_items: number;
+  is_custom: boolean;
+}
+
+/** Full concept payload (detail endpoint + open/items/master/reset mutations). */
+export interface LearnConceptDetail extends LearnNode {
+  path_id: number;
+  sort_order: number;
+  study_items: string[];
+  prerequisite_ids: number[];
+  note_path: string | null;
+  mastered_at: string | null;
+  reset_count: number;
+  /** Present only on the POST …/master response (#2720): the evidence-scaled
+   * mastery award — `null` when the concept was already mastered or the
+   * one-shot award was already granted (e.g. reset → re-master). */
+  gamification?: GamificationResult | null;
+}
+
+/** Prerequisite edge: `source` (dependent) requires `target` (prerequisite). */
+export interface LearnGraphEdge {
+  source: number;
+  target: number;
+}
+
+export interface LearnPathGraph {
+  path: LearnPathSummary;
+  nodes: LearnNode[];
+  edges: LearnGraphEdge[];
+}
+
+export interface LearnPathDetail extends LearnPathSummary {
+  concepts: LearnConceptDetail[];
+}
+
+export interface LearnGlobalGraph {
+  paths: LearnPathSummary[];
+  totals: { paths: number; concepts: number; mastered: number; available: number };
+}
+
+export interface LearnFrontierItem extends LearnNode {
+  path_slug: string;
+  path_title: string;
+}
+
 export type GoalContext = 'ANY' | 'MORNING' | 'NIGHT';
 export type GoalState = 'INBOX' | 'ACTIVE' | 'COMPLETED' | 'FAILED' | 'PAUSED' | 'CANCELLED';
 
@@ -433,6 +541,36 @@ export interface Goal {
   completed_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+// ── Goal day-checks (#2518) — per-goal per-day "done today" marker, the
+// daily-acknowledgment twin of the streak check-in. Orthogonal to measurement:
+// checking off never mutates progress_pct/state and awards no XP in v1.
+export interface GoalDayCheck {
+  id: number;
+  goal_id: number;
+  /** Local day key (YYYY-MM-DD) the check applies to (#1306). */
+  check_date: string;
+  checked_at: string | null;
+  source: 'manual' | 'ritual' | 'system';
+}
+
+/** `GET /goals/day-checks` — all of today's checks in one call (no N+1). */
+export interface GoalDayChecks {
+  date: string;
+  goal_ids: number[];
+  total: number;
+  checks: GoalDayCheck[];
+}
+
+/** `POST/DELETE /goals/{id}/checkin` — the goal plus the day's check state. */
+export interface GoalDayCheckinResult {
+  goal: Goal;
+  day_check: GoalDayCheck | null;
+  check_date: string;
+  checked_today: boolean;
+  already_checked?: boolean;
+  removed?: boolean;
 }
 
 /** Weekly goal review status (#1817). Scheduling state lives in the
@@ -521,6 +659,73 @@ export interface ChatJsonResult {
   session_id?: number | null;
 }
 
+// ── Agent memories (#2551) ───────────────────────────────────────────────────
+
+export type AgentMemoryKind = 'fact' | 'preference' | 'commitment' | 'person';
+export type AgentMemorySource = 'conversation' | 'note' | 'manual';
+
+/** One row of the agent's typed, user-inspectable long-term memory. */
+export interface AgentMemory {
+  id: number;
+  kind: AgentMemoryKind;
+  content: string;
+  source: AgentMemorySource;
+  source_ref: string | null;
+  source_label: string | null;
+  expires_at: string | null;
+  expired: boolean;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+/** User-facing memory controls (master switch + per-category toggles). */
+export interface AgentMemorySettings {
+  enabled: boolean;
+  extraction_enabled: boolean;
+  categories: Record<AgentMemoryKind, boolean>;
+}
+
+/** One audited tool call from an agent run (#2552). */
+export interface AgentToolCallAudit {
+  iteration: number;
+  tool: string;
+  args_digest: string;
+  status: string;
+  duration_ms: number;
+}
+
+/** Pending/resolved agent write action — the confirmation card payload. */
+export interface AgentActionView {
+  id: number;
+  tool: string;
+  args_digest: string;
+  preview?: { summary?: string; arguments?: Record<string, unknown> } | null;
+  status: 'pending' | 'executed' | 'rejected' | 'failed' | 'expired' | (string & {});
+  auto_confirmed: boolean;
+  result_summary?: string | null;
+  error?: string | null;
+  actor: string;
+  created_at?: string | null;
+  resolved_at?: string | null;
+}
+
+/** Result of POST /agent-tools/chat (agent loop, non-streaming). */
+export interface AgentChatResult extends ChatJsonResult {
+  tool_calls?: AgentToolCallAudit[];
+  pending_actions?: AgentActionView[];
+  terminated_by?: string;
+}
+
+/** Per-tool state for the agent-tools settings surface. */
+export interface AgentToolInfo {
+  name: string;
+  kind: 'read' | 'write' | (string & {});
+  description: string;
+  parameters: Record<string, unknown>;
+  enabled: boolean;
+  auto_confirm: boolean;
+}
+
 /** Parse one SSE event block and dispatch it to the matching handler. */
 function _dispatchChatSse(event: string, data: string, handlers: ChatStreamHandlers): void {
   let parsed: Record<string, unknown> = {};
@@ -592,6 +797,20 @@ export interface EmbeddingFailure {
   last_error: string;
   updated_at: string | null;
   note_title?: string | null;
+}
+
+/** Result of POST /upload/{image,file} (#13, vault target #2495). */
+export interface UploadResult {
+  /** Absolute render URL — `/uploads/…` or `/vault/files/…` on the API origin. */
+  url: string;
+  filename: string;
+  mime: string;
+  size: number;
+  /** Vault-relative path (`attachments/x.png`) — only for `target=vault`. */
+  vault_path?: string;
+  /** Ready-to-insert portable markdown snippet — only for `target=vault`. */
+  markdown?: string;
+  target?: 'uploads' | 'vault';
 }
 
 export interface StreakStats {
@@ -1308,18 +1527,34 @@ export interface ContactWriteInput {
 
 export type RitualStartupStatus = 'pending' | 'in_progress' | 'completed' | 'skipped';
 
-/** Canonical Startup step ids in pipeline order (`api/services/ritual_service.py`). */
+/** #2510: `committed` requires a primary goal; `open` is the
+ * orientation-first escape valve — complete the Startup without one and
+ * commit later the same ritual day via `POST /ritual/startup/plan`. */
+export type RitualPlanMode = 'committed' | 'open';
+
+/** Canonical Startup step ids (`api/services/ritual_service.py`) plus the
+ * route-only ids registered in #2511 — the backend stores `startup_step`
+ * verbatim and never validates against the canonical list, so route steps
+ * are ids the API simply doesn't enumerate in `GET /ritual/today.steps`.
+ * `goals_review` lands with #2512; `daily_note` and `emails` with #2513. */
 export type RitualStepId =
   | 'close_yesterday'
   | 'checkin'
   | 'empty'
   | 'choose'
   | 'schedule'
-  | 'launch';
+  | 'launch'
+  | 'goals_review'
+  | 'daily_note'
+  | 'emails';
 
 /** The day's plan stored in `plan_json` (validated server-side on completion). */
 export interface RitualPlan {
-  primary_goal_id?: number;
+  /** #2510 — absent on rows written before plan modes existed (they behave
+   * as `committed`). */
+  plan_mode?: RitualPlanMode;
+  /** `null` on open-mode days that have not committed a plan yet. */
+  primary_goal_id?: number | null;
   secondary_goal_ids?: number[];
   light_task_ids?: number[];
   carry_over_goal_ids?: number[];
@@ -1336,13 +1571,18 @@ export interface RitualSession {
   /** ISO date (YYYY-MM-DD) of the ritual day (post-cutoff). */
   day: string;
   startup_status: RitualStartupStatus;
-  /** Resume pointer the takeover reopens at — a step id string. */
+  /** Resume pointer the takeover reopens at — a step id string, or a
+   * `"<route>:<step>"` encoded pointer since #2511 (the backend stores it
+   * verbatim). */
   startup_step: string | null;
   startup_started_at: string | null;
   startup_completed_at: string | null;
   skipped_at: string | null;
   closed_at: string | null;
   close_mode: 'manual' | 'auto' | null;
+  /** Derived server-side from `plan` (#2510): `null` until a plan exists;
+   * pre-#2510 rows report `'committed'`. */
+  plan_mode: RitualPlanMode | null;
   plan: RitualPlan | null;
   retro_line: string | null;
   created_at: string | null;
@@ -1436,6 +1676,8 @@ export interface FocusSessionDto {
   user_id?: number;
   client_session_id?: string;
   note_id?: number | null;
+  /** Learning Paths study link (#2720) — set at session start. */
+  concept_id?: number | null;
   planned_minutes?: number;
   status?: string;
   distraction_count?: number;
@@ -1504,17 +1746,77 @@ export interface FocusRulesExportDto {
   rules?: FocusRuleDto[];
 }
 
+// ── Integration connection health (#2515) ─────────────────────────────────
+export type IntegrationHealthState = 'connected' | 'needs_reauth' | 'error' | 'not_configured';
+
+export interface IntegrationHealthEntry {
+  state: IntegrationHealthState;
+  /** ISO timestamp when the current episode (degraded or healthy) began. */
+  since: string | null;
+  /** Consecutive degraded probe results — error requires 2 before notifying. */
+  strikes?: number;
+  /** Dedup latch: the backend already broadcast this episode. */
+  notified: boolean;
+}
+
+export interface IntegrationsHealthResponse {
+  checked_at: string | null;
+  integrations: Record<string, IntegrationHealthEntry>;
+}
+
+// ── Multi-user auth (#2554 phase 2 — frontend contract, issues #2587/#2588) ──
+export type UserRole = 'admin' | 'editor' | 'commenter' | 'viewer';
+
+/** Profile row as returned by `GET /users/me` and admin `GET /users` (#2587).
+ *  Mirrors the API's `UserOut` — no display_name/email/avatar fields exist
+ *  backend-side. */
+export interface UserProfileDto {
+  id: number;
+  username: string;
+  role: UserRole | string;
+  is_active?: boolean;
+  must_set_password?: boolean;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+/** One refresh-token family as returned by `GET /auth/sessions` (#2588) —
+ *  mirrors the API's `SessionInfo`. */
+export interface AuthSessionDto {
+  family_id: string;
+  first_seen_at: string;
+  last_active_at: string;
+  expires_at: string;
+  current: boolean;
+}
+
+// Share tunnel (#2572, runtime toggle #2641): `enabled` is the DB-backed
+// runtime flag; `runtime` is the supervisor-derived lifecycle hint.
+export interface ShareTunnelStatus {
+  enabled: boolean;
+  url: string | null;
+  registered_at: string | null;
+  public_url: string | null;
+  active: boolean;
+  runtime: 'stopped' | 'starting' | 'running';
+}
+
 export const api = {
   auth: {
     login: (password: string, username = 'user') =>
-      req<{ access_token: string; refresh_token: string; token_type: string }>(
-        'POST',
-        '/auth/login',
-        {
-          password,
-          username,
-        }
-      ),
+      req<{
+        access_token: string;
+        refresh_token: string;
+        token_type: string;
+        /** Present once #2587 lands — until then the JWT claims carry them. */
+        user_id?: number;
+        username?: string;
+        role?: UserRole | string;
+        must_set_password?: boolean;
+      }>('POST', '/auth/login', {
+        password,
+        username,
+      }),
     refresh: (refreshToken: string) =>
       req<{ access_token: string; refresh_token: string; token_type: string }>(
         'POST',
@@ -1522,6 +1824,36 @@ export const api = {
         { refresh_token: refreshToken }
       ),
     status: () => req<{ enabled: boolean }>('GET', '/auth/status'),
+    /** Own refresh-token families — the "where am I logged in" list (#2588). */
+    sessions: (opts?: RequestOptions) =>
+      req<{ sessions: AuthSessionDto[] }>('GET', '/auth/sessions', undefined, opts),
+    /** Revoke one of the caller's own token families (#2588). */
+    revokeSession: (familyId: string) =>
+      req<void>('DELETE', `/auth/sessions/${encodeURIComponent(familyId)}`),
+    /** Revoke every session except the caller's current one (#2730). */
+    revokeOtherSessions: () => req<{ revoked: number }>('DELETE', '/auth/sessions/others'),
+  },
+
+  // Self-service profile + admin user CRUD (#2587). Admin routes answer 403
+  // for non-admin roles — the UI gates them via session.role already.
+  users: {
+    me: (opts?: RequestOptions) => req<UserProfileDto>('GET', '/users/me', undefined, opts),
+    /** `ProfileUpdateRequest` accepts `username` only (extra fields are a 422):
+     *  role/is_active are admin-owned and no display-name/email/avatar columns
+     *  exist on the users table (#2587). */
+    updateMe: (data: { username?: string }) => req<UserProfileDto>('PATCH', '/users/me', data),
+    /** Returns the updated `UserOut` (must_set_password cleared). */
+    changeMyPassword: (data: { current_password: string; new_password: string }) =>
+      req<UserProfileDto>('POST', '/users/me/password', data),
+    list: (opts?: RequestOptions) =>
+      req<UserProfileDto[]>('GET', '/users', undefined, opts),
+    create: (data: { username: string; role?: UserRole | string }) =>
+      req<UserProfileDto>('POST', '/users', data),
+    update: (id: number, data: { role?: UserRole | string; is_active?: boolean }) =>
+      req<UserProfileDto>('PATCH', `/users/${id}`, data),
+    remove: (id: number) => req<void>('DELETE', `/users/${id}`),
+    /** Revoke every session of a user (admin) — kills all token families. */
+    revokeSessions: (id: number) => req<void>('DELETE', `/users/${id}/sessions`),
   },
 
   notes: {
@@ -1639,6 +1971,32 @@ export const api = {
     sync: () => req<{ synced: number }>('POST', '/skills/sync'),
   },
 
+  // Learning Paths (#2718): catalog reads + per-user mastery mutations.
+  learn: {
+    paths: (opts?: RequestOptions) =>
+      req<LearnPathSummary[]>('GET', '/learn/paths', undefined, opts),
+    graph: (opts?: RequestOptions) =>
+      req<LearnGlobalGraph>('GET', '/learn/graph', undefined, opts),
+    next: (limit = 20, opts?: RequestOptions) =>
+      req<LearnFrontierItem[]>('GET', `/learn/next?limit=${limit}`, undefined, opts),
+    path: (slug: string, opts?: RequestOptions) =>
+      req<LearnPathDetail>('GET', `/learn/paths/${encodeURIComponent(slug)}`, undefined, opts),
+    pathGraph: (slug: string, opts?: RequestOptions) =>
+      req<LearnPathGraph>('GET', `/learn/paths/${encodeURIComponent(slug)}/graph`, undefined, opts),
+    /** Idempotent open: materializes the progress row + checklist detail. */
+    openConcept: (conceptId: number) =>
+      req<LearnConceptDetail>('POST', `/learn/concepts/${conceptId}/open`),
+    /** Persist checked study_items indices (rejected while locked → 409). */
+    setItems: (conceptId: number, done: number[]) =>
+      req<LearnConceptDetail>('PUT', `/learn/concepts/${conceptId}/items`, { done }),
+    masterConcept: (conceptId: number) =>
+      req<LearnConceptDetail>('POST', `/learn/concepts/${conceptId}/master`),
+    resetConcept: (conceptId: number) =>
+      req<LearnConceptDetail>('POST', `/learn/concepts/${conceptId}/reset`),
+    deleteProgress: (conceptId: number) =>
+      req<void>('DELETE', `/learn/concepts/${conceptId}/progress`),
+  },
+
   goals: {
     list: (
       skip?: number,
@@ -1691,6 +2049,27 @@ export const api = {
       req<GoalReviewStatus>('PUT', '/goals/review/settings', data),
     delete: (id: number) => req<void>('DELETE', `/goals/${id}`),
     streak: () => req<{ current_streak: number; best_streak: number }>('GET', '/goals/streak'),
+    // ── Day check-off (#2518) — lands with PR #2543; until it ships every
+    // call 404s and callers fall back to display-only (`silent` on reads).
+    /** All goal day-checks for one local day — one fetch for the whole panel. */
+    dayChecks: (check_date?: string, opts?: RequestOptions) =>
+      req<GoalDayChecks>(
+        'GET',
+        `/goals/day-checks${check_date ? `?check_date=${encodeURIComponent(check_date)}` : ''}`,
+        undefined,
+        opts
+      ),
+    /** Mark a goal done for the given local day (idempotent per goal+day). */
+    checkinDay: (id: number, check_date?: string) =>
+      req<GoalDayCheckinResult>('POST', `/goals/${id}/checkin`, {
+        ...(check_date ? { check_date } : {}),
+      }),
+    /** Remove a day's check-off (mis-tap). Idempotent. */
+    uncheckDay: (id: number, check_date?: string) =>
+      req<GoalDayCheckinResult>(
+        'DELETE',
+        `/goals/${id}/checkin${check_date ? `?check_date=${encodeURIComponent(check_date)}` : ''}`
+      ),
     resolveRemoval: (id: number, action: 'delete' | 'manual' | 'cancel') =>
       req<Goal | { status: string }>('POST', `/goals/${id}/resolve-removal`, { action }),
     getContent: (id: number) =>
@@ -1967,6 +2346,18 @@ export const api = {
       }>('POST', `/ai/cluster?eps=${eps}&min_samples=${minSamples}&max_notes=${maxNotes}`),
     chat: (messages: ChatWireMessage[], sessionId?: number | null) =>
       req<ChatJsonResult>('POST', '/ai/chat', { messages, session_id: sessionId ?? null }, { silent: true }),
+    /**
+     * Agent chat (#2552): runs the bounded tool-calling loop in ai-service
+     * via POST /agent-tools/chat. Non-streaming — the response carries the
+     * tool-call audit trail plus write actions awaiting user confirmation.
+     */
+    agentChat: (messages: ChatWireMessage[], sessionId?: number | null) =>
+      req<AgentChatResult>(
+        'POST',
+        '/agent-tools/chat',
+        { messages, session_id: sessionId ?? null },
+        { silent: true }
+      ),
     chatHistory: () =>
       req<{ session_id: number | null; messages: ChatHistoryMessage[] }>(
         'GET',
@@ -2057,6 +2448,81 @@ export const api = {
       timezone: string;
       context_hint?: string | null;
     }) => req<PlanSuggestResponse>('POST', '/ai/plan-suggest', input, { silent: true }),
+    // Agent memories (#2551) — user-scoped CRUD + privacy controls.
+    memories: {
+      list: (kind?: AgentMemoryKind, includeExpired = false) => {
+        const qs = new URLSearchParams();
+        if (kind) qs.set('kind', kind);
+        if (includeExpired) qs.set('include_expired', 'true');
+        const suffix = qs.toString() ? `?${qs.toString()}` : '';
+        return req<{ memories: AgentMemory[]; settings: AgentMemorySettings }>(
+          'GET',
+          `/ai/memories${suffix}`,
+          undefined,
+          { silent: true }
+        );
+      },
+      create: (input: { kind: AgentMemoryKind; content: string; expires_at?: string | null }) =>
+        req<AgentMemory>('POST', '/ai/memories', input),
+      update: (
+        id: number,
+        patch: {
+          kind?: AgentMemoryKind;
+          content?: string;
+          expires_at?: string | null;
+          clear_expires_at?: boolean;
+        }
+      ) => req<AgentMemory>('PATCH', `/ai/memories/${id}`, patch),
+      remove: (id: number) => req<{ status: string; id: number }>('DELETE', `/ai/memories/${id}`),
+      clear: (kind?: AgentMemoryKind) =>
+        req<{ status: string; deleted: number }>(
+          'DELETE',
+          `/ai/memories${kind ? `?kind=${kind}` : ''}`
+        ),
+      export: () =>
+        req<{ memories: AgentMemory[]; settings: AgentMemorySettings; exported_at: string }>(
+          'GET',
+          '/ai/memories/export'
+        ),
+      settings: (patch: {
+        enabled?: boolean;
+        extraction_enabled?: boolean;
+        categories?: Partial<Record<AgentMemoryKind, boolean>>;
+      }) => req<{ settings: AgentMemorySettings }>('PUT', '/ai/memories/settings', patch),
+      distill: (noteId: number) =>
+        req<{ status: string; created: number; memories: AgentMemory[] }>(
+          'POST',
+          '/ai/memories/distill',
+          { note_id: noteId }
+        ),
+    },
+  },
+
+  agentTools: {
+    list: () => req<{ tools: AgentToolInfo[] }>('GET', '/agent-tools', undefined, { silent: true }),
+    actions: (status?: string, limit = 50) =>
+      req<{ actions: AgentActionView[] }>(
+        'GET',
+        `/agent-tools/actions${status ? `?status=${status}&limit=${limit}` : `?limit=${limit}`}`,
+        undefined,
+        { silent: true }
+      ),
+    /** Batch-approve pending writes — one click can resolve a whole turn. */
+    confirm: (ids: number[]) =>
+      req<{ results: ({ id: number; status: string; resolved_as?: string; result?: Record<string, unknown>; error?: string })[] }>(
+        'POST',
+        '/agent-tools/actions/confirm',
+        { ids }
+      ),
+    reject: (id: number) =>
+      req<{ action: AgentActionView }>('POST', `/agent-tools/actions/${id}/reject`),
+    settings: () =>
+      req<{ enabled: Record<string, boolean>; auto_confirm: string[] }>(
+        'GET',
+        '/agent-tools/settings',
+        undefined,
+        { silent: true }
+      ),
   },
 
   github: {
@@ -2377,7 +2843,12 @@ export const api = {
   google: {
     authUrl: () => req<{ url: string }>('GET', '/integrations/google/auth'),
     status: (opts?: RequestOptions) =>
-      req<{ connected: boolean }>('GET', '/integrations/google/status', undefined, opts),
+      req<{ connected: boolean; reauth_required?: boolean }>(
+        'GET',
+        '/integrations/google/status',
+        undefined,
+        opts
+      ),
     disconnect: () => req<{ status: string }>('POST', '/integrations/google/disconnect'),
     gmail: (maxResults = 10) =>
       req<{ messages: unknown[] } | unknown[]>(
@@ -2389,6 +2860,7 @@ export const api = {
     calendarStatus: () =>
       req<{
         connected: boolean;
+        reauth_required?: boolean;
         calendars: number;
         cached_events: number;
         last_synced_at: string | null;
@@ -2460,6 +2932,14 @@ export const api = {
         { providerAuth: true }
       );
     },
+  },
+
+  // Aggregated connection-health snapshot (#2515): the periodic backend
+  // sweep's persisted per-provider states — cheap (no provider fan-out).
+  integrations: {
+    health: (opts?: RequestOptions) =>
+      req<IntegrationsHealthResponse>('GET', '/integrations/health', undefined, opts),
+    healthCheck: () => req<IntegrationsHealthResponse>('POST', '/integrations/health/check'),
   },
 
   // Spotify integration (#45). All endpoints accept an optional access-token
@@ -2550,9 +3030,10 @@ export const api = {
       const suffix = date ? `?date=${encodeURIComponent(date)}` : '';
       return req<CalendarTask[]>('GET', `/calendar/tasks/execution-queue${suffix}`);
     },
-    create: (input: CalendarTaskCreateInput) => req<CalendarTask>('POST', '/calendar/tasks', input),
-    update: (id: number, input: CalendarTaskUpdateInput) =>
-      req<CalendarTask>('PATCH', `/calendar/tasks/${id}`, input),
+    create: (input: CalendarTaskCreateInput, opts?: RequestOptions) =>
+      req<CalendarTask>('POST', '/calendar/tasks', input, opts),
+    update: (id: number, input: CalendarTaskUpdateInput, opts?: RequestOptions) =>
+      req<CalendarTask>('PATCH', `/calendar/tasks/${id}`, input, opts),
     remove: (id: number) => req<void>('DELETE', `/calendar/tasks/${id}`),
     toggleDone: (id: number) => req<CalendarTask>('POST', `/calendar/tasks/${id}/done`),
     duplicate: (id: number, overrides?: { date?: string; title?: string }) =>
@@ -2566,7 +3047,7 @@ export const api = {
 
   config: {
     setupStatus: () => req<{ needs_setup: boolean }>('GET', '/config/setup-status'),
-    setup: (auth_password: string, obsidian_vault_path?: string) =>
+    setup: (auth_password: string, vault_path?: string) =>
       req<{
         status: string;
         message: string;
@@ -2574,14 +3055,15 @@ export const api = {
         restart_reason?: string;
       }>('POST', '/config/setup', {
         auth_password,
-        obsidian_vault_path,
+        vault_path,
       }),
 
     get: (opts?: RequestOptions) =>
       req<{
         gemini_api_key: string | null;
-        obsidian_vault_path: string | null;
+        vault_path: string | null;
         daily_notes_folder: string | null;
+        daily_notes_date_format: string | null;
         vault_objectives_folder: string | null;
         vault_skills_folder: string | null;
         github_username: string | null;
@@ -2597,6 +3079,7 @@ export const api = {
         embedding_model: string | null;
         app_env: string | null;
         vault_inbox_folder: string | null;
+        vault_templates_folder: string | null;
         public_url: string | null;
         ritual_day_cutoff_hour: string | null;
         git_sync_enabled: string | null;
@@ -2607,9 +3090,11 @@ export const api = {
       }>('GET', '/config', undefined, opts),
     update: (data: {
       gemini_api_key?: string;
-      obsidian_vault_path?: string;
+      vault_path?: string;
       daily_notes_folder?: string;
+      daily_notes_date_format?: string;
       vault_inbox_folder?: string;
+      vault_templates_folder?: string;
       public_url?: string;
       vault_objectives_folder?: string;
       vault_skills_folder?: string;
@@ -2641,7 +3126,7 @@ export const api = {
       }>('POST', '/config', data),
     keys: () =>
       req<{
-        keys: { key: string; env_key: string; public: boolean; description: string }[];
+        keys: { key: string; env_key: string | null; public: boolean; description: string }[];
       }>('GET', '/config/keys'),
     gamification: () =>
       req<{
@@ -2705,46 +3190,53 @@ export const api = {
     delete: async (path: string) => {
       return req('DELETE', `/folders/${encodeURIComponent(path)}`);
     },
+    rename: async (oldPath: string, newPath: string) => {
+      return req<{
+        status: string;
+        old_path: string;
+        new_path: string;
+        paths_rewritten: number;
+        config_keys_updated: string[];
+      }>('POST', '/folders/rename', { old_path: oldPath, new_path: newPath });
+    },
   },
 
   upload: {
-    image: async (file: File) => {
+    image: async (file: File, target: 'uploads' | 'vault' = 'uploads') => {
       const form = new FormData();
       form.append('file', file);
       const token = getToken();
       const headers: Record<string, string> = {};
       if (token) headers['Authorization'] = `Bearer ${token}`;
-      const res = await fetch(`${BASE}/upload/image`, { method: 'POST', headers, body: form });
+      const res = await fetch(`${BASE}/upload/image?target=${target}`, {
+        method: 'POST',
+        headers,
+        body: form,
+      });
       if (!res.ok) {
         const err = await res.text().catch(() => res.statusText);
         throw new Error(`Upload failed: ${res.status} ${err}`);
       }
-      const result = (await res.json()) as {
-        url: string;
-        filename: string;
-        mime: string;
-        size: number;
-      };
+      const result = (await res.json()) as UploadResult;
       result.url = result.url.startsWith('http') ? result.url : `${BASE}${result.url}`;
       return result;
     },
-    file: async (file: File) => {
+    file: async (file: File, target: 'uploads' | 'vault' = 'uploads') => {
       const form = new FormData();
       form.append('file', file);
       const token = getToken();
       const headers: Record<string, string> = {};
       if (token) headers['Authorization'] = `Bearer ${token}`;
-      const res = await fetch(`${BASE}/upload/file`, { method: 'POST', headers, body: form });
+      const res = await fetch(`${BASE}/upload/file?target=${target}`, {
+        method: 'POST',
+        headers,
+        body: form,
+      });
       if (!res.ok) {
         const err = await res.text().catch(() => res.statusText);
         throw new Error(`Upload failed: ${res.status} ${err}`);
       }
-      const result = (await res.json()) as {
-        url: string;
-        filename: string;
-        mime: string;
-        size: number;
-      };
+      const result = (await res.json()) as UploadResult;
       result.url = result.url.startsWith('http') ? result.url : `${BASE}${result.url}`;
       return result;
     },
@@ -2816,6 +3308,69 @@ export const api = {
         'POST',
         '/system/power/shutdown'
       ),
+  },
+
+  // ── Developer diagnostics (#2553) ─────────────────────────────────────────
+  // Backend: api/routers/diagnostics.py. Every endpoint is JWT-gated and the
+  // bundle/agent-context payloads are scrubbed of secrets server-side.
+  diagnostics: {
+    logServices: () =>
+      req<{
+        services: {
+          service: string;
+          file: string;
+          available: boolean;
+          size_bytes: number | null;
+          modified: string | null;
+        }[];
+      }>('GET', '/diagnostics/logs/services'),
+    logs: (
+      service: string,
+      opts?: { lines?: number; level?: string; search?: string }
+    ) => {
+      const params = new URLSearchParams({ service });
+      params.set('lines', String(opts?.lines ?? 200));
+      if (opts?.level) params.set('level', opts.level);
+      if (opts?.search) params.set('search', opts.search);
+      return req<{
+        service: string;
+        file: string;
+        matched: number;
+        truncated: boolean;
+        lines: {
+          raw: string;
+          level: string | null;
+          ts: string | null;
+          logger?: string;
+          message: string;
+        }[];
+      }>('GET', `/diagnostics/logs?${params.toString()}`);
+    },
+    bundle: () => req<Record<string, unknown>>('GET', '/diagnostics/bundle'),
+    agentContext: () => req<Record<string, unknown>>('GET', '/diagnostics/agent-context'),
+    // Legacy /debug (main.py) — exists only when APP_ENV != production.
+    debug: () => req<Record<string, unknown>>('GET', '/debug'),
+    getLogLevel: () =>
+      req<{ level: string; configured: string; levels: string[] }>(
+        'GET',
+        '/diagnostics/log-level'
+      ),
+    setLogLevel: (level: string) =>
+      req<{ level: string; persisted: boolean }>('POST', '/diagnostics/log-level', {
+        level,
+      }),
+  },
+
+  // Share-only public ingress (#2572): ephemeral cloudflared quick tunnel +
+  // share-proxy whitelist. `url`/`registered_at` come from the supervisor's
+  // last registration; `active` means public_url currently points at the
+  // tunnel. `enabled` is the runtime flag toggled by enable()/disable()
+  // (#2641 — Settings → Servicios; SHARE_TUNNEL_ENABLED is deprecated).
+  shareTunnel: {
+    status: () => req<ShareTunnelStatus>('GET', '/share-tunnel/status'),
+    // Both return the post-toggle status so callers update in one round-trip.
+    enable: () => req<ShareTunnelStatus>('POST', '/share-tunnel/enable'),
+    disable: () => req<ShareTunnelStatus>('POST', '/share-tunnel/disable'),
   },
 
   // ── Strava integration (#44) ────────────────────────────────────────────────
@@ -2941,19 +3496,29 @@ export const api = {
   ritual: {
     /** Lazily creates/returns today's session — drives the app-wide lock. */
     today: () => req<RitualToday>('GET', '/ritual/today', undefined, { silent: true }),
-    /** Persist the resume pointer (step id) so a reload or a second device
-     * resumes in place — plus an optional `data` bag for step payloads
-     * (e.g. the check-in step's `{ energy }`). Idempotent; a completed
-     * Startup is terminal. */
-    startupStep: (step: RitualStepId, data?: Record<string, unknown>) =>
+    /** Persist the resume pointer so a reload or a second device resumes in
+     * place — a bare step id, or the `"<route>:<step>"` encoded pointer the
+     * route-driven wizard writes since #2511 (stored verbatim server-side) —
+     * plus an optional `data` bag for step payloads (e.g. the check-in
+     * step's `{ energy }`). Idempotent; a completed Startup is terminal. */
+    startupStep: (step: RitualStepId | string, data?: Record<string, unknown>) =>
       req<RitualSession>('POST', '/ritual/startup/step', { step, ...(data ? { data } : {}) }),
-    /** Server-validated, idempotent completion of the Startup. The plan is
-     * required: a primary goal plus optional secondaries and light tasks. */
+    /** Server-validated, idempotent completion of the Startup. `committed`
+     * mode (default) requires a primary goal; `open` mode (#2510) completes
+     * without one so the plan can be committed later the same ritual day. */
     startupComplete: (plan: {
-      primary_goal_id: number;
+      plan_mode?: RitualPlanMode;
+      primary_goal_id?: number | null;
       secondary_goal_ids?: number[];
       light_task_ids?: number[];
     }) => req<RitualSession>('POST', '/ritual/startup/complete', { plan }),
+    /** Commit a plan on today's open-mode session (#2510): open → committed.
+     * Idempotent — a committed day ignores further calls. */
+    commitPlan: (plan: {
+      primary_goal_id: number;
+      secondary_goal_ids?: number[];
+      light_task_ids?: number[];
+    }) => req<RitualSession>('POST', '/ritual/startup/plan', { plan }),
     /** "Skip today" — unlocks the app; a "Do Startup" entry stays available
      * until completed or the ritual day rolls over. */
     startupSkip: () => req<RitualSession>('POST', '/ritual/startup/skip'),
@@ -2986,6 +3551,8 @@ export const api = {
     startSession: (data: {
       client_session_id: string;
       note_id?: number | string | null;
+      /** Learning Paths study link (#2719): server-verified at start. */
+      concept_id?: number | null;
       planned_minutes: number;
     }) => req<FocusSessionDto>('POST', '/focus/sessions', data, { silent: true }),
     sendEvent: (
@@ -3029,6 +3596,18 @@ export const api = {
     exportRules: () => req<FocusRulesExportDto>('GET', '/focus/rules/export', undefined, { silent: true }),
     importRules: (payload: unknown) => req<FocusRuleSetDto>('POST', '/focus/rules/import', payload),
   },
+  vault: {
+    // Note templates (#2530): confined listing of the configured templates
+    // folder's .md files.
+    templates: (opts?: RequestOptions) =>
+      req<VaultTemplatesResponse>('GET', '/vault/templates', undefined, opts),
+    /** Raw vault-file read through the auth-gated `/vault/files` mount (#2719).
+     * The study panel uses it for the managed concept note, which is
+     * `joidy_generated` on disk and therefore never becomes a notes row.
+     * `path` is the vault-relative path (`note_path` on the learn detail). */
+    readFile: (path: string, opts?: RequestOptions) =>
+      reqText(`/vault/files/${path.split('/').map(encodeURIComponent).join('/')}`, opts),
+  },
   vaultGit: {
     getConditions: (vaultId = 'default') =>
       req<GitSyncConditions>(
@@ -3061,7 +3640,59 @@ export const api = {
     updateGitignore: (data: { content: string }) =>
       req<VaultGitignoreResponse>('PUT', '/vault/git/gitignore', data),
   },
+
+  // Notion "Markdown & CSV" export import (#2493 core / #2527 UI): the path
+  // variant imports an export already staged inside the vault mount; the
+  // upload variant streams a .zip that the API unzips in a hidden staging
+  // dir. Both return the same report shape.
+  vaultImport: {
+    notion: (
+      payload: { export_path: string; target_folder?: string | null; dry_run?: boolean },
+      opts?: RequestOptions
+    ) => req<NotionImportReport>('POST', '/vault/import/notion', payload, opts),
+    notionUpload: async (
+      file: File,
+      opts?: { targetFolder?: string; dryRun?: boolean }
+    ): Promise<NotionImportReport> => {
+      const form = new FormData();
+      form.append('file', file);
+      if (opts?.targetFolder) form.append('target_folder', opts.targetFolder);
+      form.append('dry_run', opts?.dryRun ? 'true' : 'false');
+      const token = getToken();
+      const headers: Record<string, string> = {};
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      const res = await fetch(`${BASE}/vault/import/notion/upload`, {
+        method: 'POST',
+        headers,
+        body: form
+      });
+      if (!res.ok) {
+        const raw = await res.text().catch(() => res.statusText);
+        let msg = raw || res.statusText;
+        try {
+          const parsed = JSON.parse(raw);
+          msg = typeof parsed.detail === 'string' ? parsed.detail : raw;
+        } catch {
+          /* not JSON */
+        }
+        throw new Error(msg);
+      }
+      return (await res.json()) as NotionImportReport;
+    }
+  },
 };
+
+export interface NotionImportReport {
+  created: string[];
+  updated: string[];
+  skipped: string[];
+  failed: string[];
+  warnings: string[];
+  target_folder: string;
+  dry_run: boolean;
+  export_path?: string;
+  filename?: string;
+}
 
 export interface AutoCommitConditions {
   enabled: boolean;
@@ -3104,6 +3735,16 @@ export interface GitSyncConditionsPatch {
 export interface VaultGitignoreResponse {
   content: string;
   exists: boolean;
+}
+
+export interface VaultTemplate {
+  name: string;
+  content: string;
+}
+
+export interface VaultTemplatesResponse {
+  folder: string;
+  templates: VaultTemplate[];
 }
 
 export interface VaultGitSchedule {

@@ -46,15 +46,24 @@ QUERY_BUDGETS: dict[str, int] = {
     "GET /personal-streaks/": 4,
     "GET /personal-streaks/stats": 2,
     # #2016 — write_daily + callers + indexed xp_events.note_id deletion
-    "POST /vault/write-daily": 7,
-    "POST /gamification/pomodoro": 26,
-    "POST /calendar/tasks/{id}/done": 32,
+    # #2571 — +1: get_user_locale resolves the tenant's synced ui-preferences
+    # blob (one IN lookup over the namespaced + legacy system_config keys).
+    "POST /vault/write-daily": 8,
+    # #2571 — +1: pomodoro completion calls write_daily, whose get_user_locale
+    # performs the same per-tenant ui-preferences lookup as write-daily.
+    "POST /gamification/pomodoro": 27,
+    # #2571 — +1: completing a task triggers write_daily, whose get_user_locale
+    # performs the same per-tenant ui-preferences IN lookup as write-daily.
+    "POST /calendar/tasks/{id}/done": 33,
     "DELETE /notes/{id}": 17,
     "POST /notes/bulk-delete": 19,
     # #2018 (#2160) — Analytics (sync DB work offloaded via asyncio.to_thread)
     "GET /analytics/dashboard": 18,
     "GET /analytics/overview": 14,
-    "GET /analytics/github": 2,
+    # #2594 — +1 vs the pre-tenancy count: resolve_github_token performs one
+    # indexed integration_tokens point lookup for the caller's stored OAuth
+    # grant before the live-API attempt (O(1), independent of data size).
+    "GET /analytics/github": 3,
     # #2019 (#2162) — Query-pattern fixes (DISTINCT, SQL aggregates, bounded lists, graph, indexes)
     "GET /goals/streak": 1,
     "GET /focus/stats": 5,
@@ -67,7 +76,9 @@ QUERY_BUDGETS: dict[str, int] = {
     "GET /mood/stats": 2,
     "GET /sync/conflicts": 1,
     "POST /vault/write-objectives": 2,
-    "POST /vault/write-skills": 2,
+    # #2571 — +1: same per-tenant get_user_locale settings lookup as
+    # write-daily (localized skills.md generation).
+    "POST /vault/write-skills": 3,
     # #2335 — hot write paths and reads the harness did not cover.
     # Gamified writes are measured in the steady state seeded by
     # ``_seed_warm_gamification`` (one ``SELECT system_config`` per run is
@@ -80,6 +91,14 @@ QUERY_BUDGETS: dict[str, int] = {
     "POST /personal-streaks/{id}/checkin": 9,
     "GET /mood/history": 1,
     "POST /sync/resolve/{id}": 3,
+    # #2716 — Learning Paths reads: each endpoint loads its scope in a fixed
+    # number of queries (paths, concepts, edges, per-user progress) and
+    # computes states in memory — O(1) in catalog size.
+    "GET /learn/paths": 4,
+    "GET /learn/paths/{slug}": 4,
+    "GET /learn/paths/{slug}/graph": 4,
+    "GET /learn/graph": 4,
+    "GET /learn/next": 4,
 }
 
 
@@ -766,7 +785,7 @@ class TestIssue2275QueryBudgets:
         map is one query per request, not one scan per walked file."""
         label = "GET /inbox"
         budget = QUERY_BUDGETS[label]
-        vault = settings.obsidian_vault_path
+        vault = settings.vault_path
 
         _seed_inbox_vault_files(db_session, vault, file_count=4, note_count=2)
         with assert_num_queries(budget, label=label) as small:
@@ -1051,3 +1070,126 @@ class TestIssue2335QueryBudgets:
             resp = client.post(f"/sync/resolve/{note_id}", json={"resolution": "keep_local"})
         assert resp.status_code == 200
         assert resp.json()["status"] == "ok"
+
+
+# ---------------------------------------------------------------------------
+# #2716 — Learning Paths
+# ---------------------------------------------------------------------------
+
+
+def _seed_learn_path(db: Session, *, slug: str, concepts: int, offset: int = 0, user_id: int = 1) -> tuple:
+    """One path with a linear A→B→C prerequisite chain + progress on the leaf."""
+    from models.learn import Concept, ConceptProgress, LearningPath
+
+    path = LearningPath(slug=slug, title=f"Budget Path {slug}", is_system=True, sort_order=offset)
+    db.add(path)
+    db.flush()
+    chain: list[Concept] = []
+    for i in range(concepts):
+        concept = Concept(
+            path_id=path.id,
+            slug=f"{slug}-c{i}",
+            title=f"Concept {i}",
+            study_items=[f"item-{i}"],
+            sort_order=i,
+            is_system=True,
+        )
+        if chain:
+            concept.prerequisites.append(chain[-1])
+        db.add(concept)
+        db.flush()
+        chain.append(concept)
+    db.add(ConceptProgress(user_id=user_id, concept_id=chain[0].id, state="mastered", done_items=[0]))
+    db.commit()
+    db.refresh(path)  # keep slug/id loaded — commit expires them for the caller
+    return path, chain
+
+
+class TestLearnQueryBudgets:
+    """Every learn read endpoint must stay O(1) as the catalog grows."""
+
+    def test_list_paths_budget_and_constant_scaling(self, client, db_session, assert_num_queries):
+        label = "GET /learn/paths"
+        budget = QUERY_BUDGETS[label]
+
+        _seed_learn_path(db_session, slug="p-small", concepts=3)
+        with assert_num_queries(budget, label=label) as small:
+            resp = client.get("/learn/paths")
+        assert resp.status_code == 200
+        assert len(resp.json()) == 1
+
+        for i in range(3):
+            _seed_learn_path(db_session, slug=f"p-large-{i}", concepts=6, offset=i + 1)
+        clear_api_caches()
+        with assert_num_queries(budget, label=label) as large:
+            resp = client.get("/learn/paths")
+        assert resp.status_code == 200
+        assert len(resp.json()) == 4
+        assert large.count == small.count, (
+            f"{label} query count grew with rows ({small.count} -> {large.count}):\n{large.format_statements()}"
+        )
+
+    def test_path_detail_budget_and_constant_scaling(self, client, db_session, assert_num_queries):
+        label = "GET /learn/paths/{slug}"
+        budget = QUERY_BUDGETS[label]
+
+        path, _ = _seed_learn_path(db_session, slug="p-detail", concepts=4)
+        slug = path.slug  # capture outside the measured block — commits expire ORM attrs
+        with assert_num_queries(budget, label=label) as small:
+            resp = client.get(f"/learn/paths/{slug}")
+        assert resp.status_code == 200
+        assert len(resp.json()["concepts"]) == 4
+
+        _seed_learn_path(db_session, slug="p-detail-2", concepts=12, offset=1)
+        clear_api_caches()
+        with assert_num_queries(budget, label=label) as large:
+            resp = client.get(f"/learn/paths/{slug}")
+        assert resp.status_code == 200
+        assert large.count == small.count
+
+    def test_path_graph_budget(self, client, db_session, assert_num_queries):
+        label = "GET /learn/paths/{slug}/graph"
+        budget = QUERY_BUDGETS[label]
+
+        path, _ = _seed_learn_path(db_session, slug="p-graph", concepts=6)
+        slug = path.slug
+        with assert_num_queries(budget, label=label):
+            resp = client.get(f"/learn/paths/{slug}/graph")
+        assert resp.status_code == 200
+        assert len(resp.json()["nodes"]) == 6
+        assert len(resp.json()["edges"]) == 5
+
+    def test_global_graph_budget_and_constant_scaling(self, client, db_session, assert_num_queries):
+        label = "GET /learn/graph"
+        budget = QUERY_BUDGETS[label]
+
+        _seed_learn_path(db_session, slug="p-glob", concepts=3)
+        with assert_num_queries(budget, label=label) as small:
+            resp = client.get("/learn/graph")
+        assert resp.status_code == 200
+
+        for i in range(3):
+            _seed_learn_path(db_session, slug=f"p-glob-{i}", concepts=6, offset=i + 1)
+        clear_api_caches()
+        with assert_num_queries(budget, label=label) as large:
+            resp = client.get("/learn/graph")
+        assert resp.status_code == 200
+        assert large.count == small.count
+
+    def test_next_frontier_budget_and_constant_scaling(self, client, db_session, assert_num_queries):
+        label = "GET /learn/next"
+        budget = QUERY_BUDGETS[label]
+
+        _seed_learn_path(db_session, slug="p-next", concepts=3)
+        with assert_num_queries(budget, label=label) as small:
+            resp = client.get("/learn/next")
+        assert resp.status_code == 200
+        assert len(resp.json()) == 1  # only the newly-unlocked second concept
+
+        for i in range(3):
+            _seed_learn_path(db_session, slug=f"p-next-{i}", concepts=6, offset=i + 1)
+        clear_api_caches()
+        with assert_num_queries(budget, label=label) as large:
+            resp = client.get("/learn/next")
+        assert resp.status_code == 200
+        assert large.count == small.count

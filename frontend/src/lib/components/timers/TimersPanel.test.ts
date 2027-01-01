@@ -80,9 +80,11 @@ describe('TimersPanel stage', () => {
     setTimers();
   });
 
-  it('teaches what to do when nothing is running', () => {
-    const { getByText } = render(TimersPanel);
-    expect(getByText('Nada en marcha')).toBeTruthy();
+  it('shows the live clock when nothing is running', () => {
+    const { container } = render(TimersPanel);
+    expect(container.querySelector('.focus .dial-time')?.textContent).toBeTruthy();
+    // The idle caption was removed: no headline under the dial.
+    expect(container.querySelector('.focus strong')).toBeNull();
   });
 
   it('features the timer that ends first and swaps on click', async () => {
@@ -95,6 +97,31 @@ describe('TimersPanel stage', () => {
 
     await fireEvent.click(container.querySelector('.other-main') as Element);
     expect(featured(container)).toBe('Later');
+  });
+
+  it('keeps the strip in insertion order on select (#2486)', async () => {
+    setTimers(
+      makeTimer({ id: 'a', label: 'First', remainingMs: 60_000 }),
+      makeTimer({ id: 'b', label: 'Second', remainingMs: 30_000 }),
+      makeTimer({ id: 'c', label: 'Third', remainingMs: 600_000 })
+    );
+    const { container } = render(TimersPanel);
+    const stripLabels = () =>
+      [...container.querySelectorAll('.other .caption')].map((el) => el.textContent);
+
+    // Default featured is 'Second' (ends soonest); the strip follows the
+    // store's insertion order, not the sorted one.
+    expect(featured(container)).toBe('Second');
+    expect(stripLabels()).toEqual(['First', 'Third']);
+
+    // Selecting 'Third' swaps it into focus; 'Second' returns to its own
+    // slot instead of being re-sorted to the front.
+    const third = [...container.querySelectorAll('.other-main')].find((el) =>
+      el.textContent?.includes('Third')
+    );
+    await fireEvent.click(third as Element);
+    expect(featured(container)).toBe('Third');
+    expect(stripLabels()).toEqual(['First', 'Second']);
   });
 
   it('puts a finished timer first', () => {

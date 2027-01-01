@@ -37,6 +37,7 @@
     type ClockParts,
   } from '$lib/utils/clock';
   import ClockDisplay from '$lib/components/clock/ClockDisplay.svelte';
+  import { everyWhenVisible } from '$lib/utils/timer';
   import { focusTrap } from '$lib/actions/focusTrap';
   import { t } from 'svelte-i18n';
 
@@ -65,8 +66,8 @@
   $effect(() => {
     if (!$isActive) return;
     updateFocusClock();
-    const id = setInterval(updateFocusClock, 1000);
-    return () => clearInterval(id);
+    // Visibility-gated on top of $isActive: hidden tabs don't tick (#2532).
+    return everyWhenVisible(updateFocusClock, 1000);
   });
 
   const R = 90;

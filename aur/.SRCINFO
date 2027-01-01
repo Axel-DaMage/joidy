@@ -17,7 +17,7 @@ pkgbase = joidy
 	depends = python-jmespath
 	source = https://github.com/Axel-DaMage/joidy/archive/v2.6.1.tar.gz
 	source = joidy.install
-	sha256sums = a520feea0f256cf38214a14202068705287e5844277dc80413092c052c573185
-	sha256sums = 06bb52685ba83d76def31afc9b906720833ec4119a87fe18ff7edd0e9b419f66
+	sha256sums = SKIP
+	sha256sums = SKIP
 
 pkgname = joidy

@@ -54,7 +54,7 @@ class TestStartupCompletedXp:
         events = _xp_events(db_session, "ritual_startup_completed")
         assert len(events) == 1
         assert events[0].xp == 10
-        assert events[0].dedup_key == f"ritual:{_today().isoformat()}:ritual_startup_completed"
+        assert events[0].dedup_key == f"ritual:{USER}:{_today().isoformat()}:ritual_startup_completed"
 
     def test_complete_is_deduped_per_day(self, db_session):
         goal = _goal(db_session)
@@ -167,6 +167,57 @@ class TestPrimaryCompletionXp:
         assert _xp_count(db_session, "ritual_primary_completed") == 1
 
 
+class TestPlanModeXp:
+    """#2510: open-mode startups pay the same completion XP; the primary
+    award only exists once a real plan is committed."""
+
+    def _open_session(self, db_session) -> None:
+        ritual_service.complete_startup(db_session, USER, None, [], [], plan_mode="open")
+
+    def test_open_completion_awards_startup_xp(self, db_session):
+        self._open_session(db_session)
+        assert _xp_count(db_session, "ritual_startup_completed") == 1
+
+    def test_open_completion_pays_fast_bonus(self, db_session):
+        _start_session_at(db_session, datetime.now(UTC) - timedelta(minutes=3))
+        self._open_session(db_session)
+        assert _xp_count(db_session, "ritual_startup_fast") == 1
+
+    def test_open_session_without_primary_never_pays_primary_xp(self, db_session):
+        self._open_session(db_session)
+        goal = _goal(db_session)
+        ritual_service.award_primary_completion(db_session, goal_id=goal.id)
+        assert _xp_count(db_session, "ritual_primary_completed") == 0
+
+    def test_primary_xp_fires_after_commit(self, db_session):
+        self._open_session(db_session)
+        primary = _goal(db_session, title="Late primary")
+        ritual_service.commit_plan(db_session, USER, primary.id, [], [])
+        ritual_service.award_primary_completion(db_session, goal_id=primary.id)
+        events = _xp_events(db_session, "ritual_primary_completed")
+        assert len(events) == 1
+        assert events[0].xp == 40
+
+    def test_commit_plan_itself_pays_nothing(self, db_session):
+        """Economy (#1828): no new planning-side award — the day's planning
+        XP is already saturated at ritual_primary_completed's value."""
+        self._open_session(db_session)
+        before = db_session.query(XPEvent).filter(XPEvent.event_type.like("ritual_%")).count()
+        primary = _goal(db_session, title="Primary")
+        ritual_service.commit_plan(db_session, USER, primary.id, [], [])
+        after = db_session.query(XPEvent).filter(XPEvent.event_type.like("ritual_%")).count()
+        assert after == before
+
+    def test_startup_xp_deduped_across_open_and_commit(self, db_session):
+        """Dedup keys are per ritual day regardless of mode: open completion,
+        plan commit and replays collapse the startup awards to one each."""
+        self._open_session(db_session)
+        primary = _goal(db_session)
+        ritual_service.commit_plan(db_session, USER, primary.id, [], [])
+        ritual_service.commit_plan(db_session, USER, primary.id, [], [])
+        assert _xp_count(db_session, "ritual_startup_completed") == 1
+
+
 class TestStreakMilestones:
     """Milestones ride on the #1815 system streak; until it merges the
     helper imports are guarded — stub them to exercise the wiring."""
@@ -178,7 +229,7 @@ class TestStreakMilestones:
         monkeypatch.setattr(
             ritual_service,
             "record_system_checkin",
-            lambda db, key, day: _FakeStreak(),
+            lambda db, key, day, **_kw: _FakeStreak(),
         )
         monkeypatch.setattr(
             ritual_service,
@@ -223,9 +274,9 @@ class TestStreakMilestones:
         only — not again every following day (#1807)."""
         self._stub_checkin(monkeypatch, 30)
         today = _today()
-        ritual_service._checkin_ritual_streak(db_session, today)
-        ritual_service._checkin_ritual_streak(db_session, today + timedelta(days=1))
-        ritual_service._checkin_ritual_streak(db_session, today + timedelta(days=2))
+        ritual_service._checkin_ritual_streak(db_session, USER, today)
+        ritual_service._checkin_ritual_streak(db_session, USER, today + timedelta(days=1))
+        ritual_service._checkin_ritual_streak(db_session, USER, today + timedelta(days=2))
         assert _xp_count(db_session, "ritual_streak_milestone_7") == 1
         assert _xp_count(db_session, "ritual_streak_milestone_30") == 1
 
@@ -241,7 +292,7 @@ class TestStreakMilestones:
         )
         db_session.commit()
         self._stub_checkin(monkeypatch, 30)
-        ritual_service._checkin_ritual_streak(db_session, _today())
+        ritual_service._checkin_ritual_streak(db_session, USER, _today())
         assert _xp_count(db_session, "ritual_streak_milestone_7") == 1
         # Milestones not yet in the ledger still pay once.
         assert _xp_count(db_session, "ritual_streak_milestone_30") == 1
@@ -252,7 +303,7 @@ class TestStreakMilestones:
         class _FakeStreak:
             checkins: list = []
 
-        def fake_checkin(db, system_key, day):
+        def fake_checkin(db, system_key, day, **_kw):
             calls.append((system_key, day))
             return _FakeStreak()
 

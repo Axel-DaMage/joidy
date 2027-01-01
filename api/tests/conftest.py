@@ -23,7 +23,7 @@ if "sqlite_vec" not in sys.modules:
 # deployment's .env from disk on every get_persisted()/read_env() call, and
 # auth_service._effective_auth_password()/_effective_secret_key() consult it
 # before env vars — so a developer's real .env (AUTH_PASSWORD, SECRET_KEY,
-# OBSIDIAN_WEBHOOK_SECRET) used to leak into the suite where fixtures could not
+# VAULT_WEBHOOK_SECRET) used to leak into the suite where fixtures could not
 # override it. Point JOIDY_ENV_FILE at an isolated empty file BEFORE importing
 # app modules: config.Settings reads it at import time and env_file resolves it
 # dynamically on every call. Tests that need persisted values opt in via the
@@ -43,19 +43,29 @@ os.environ["JOIDY_ENV_FILE"] = str(_TEST_ENV_FILE)
 # stayed green.
 os.environ["APP_ENV"] = "test"
 
+# INTERNAL_SECRET is injected by the compose `environment:` block (from the
+# developer's real .env) into `docker compose run api` shells — same leak
+# class as APP_ENV above. A real value makes internal service-to-service
+# routers (collaboration, internal agent tools) demand credentials the
+# loopback dev bypass exists to replace (#1277), and every unauthenticated
+# internal-endpoint test 401s locally while CI (no compose env) stays green.
+# Tests that need a configured secret opt in by monkeypatching
+# settings.internal_secret or writing the persisted env file.
+os.environ.pop("INTERNAL_SECRET", None)
+
 # Vault confinement (#1362) resolves source_path against
-# settings.obsidian_vault_path; webhook/sync tests use ``/vault/...``
+# settings.vault_path; webhook/sync tests use ``/vault/...``
 # paths, so the suite needs a configured vault root. In the dev stack
-# /vault is a bind mount of the user's REAL Obsidian vault, so vault-bound
+# /vault is a bind mount of the user's REAL vault, so vault-bound
 # writes (write_to_vault, /vault/write-*) used to leak files into real user
 # data and leave residue that failed the next run — the notes router
 # rejects a create whose target file exists but is owned by no note
 # (#1463). CI has no /vault mount so writes simply no-op'd there, masking
 # the coupling. FORCED (not setdefault) because compose injects
-# OBSIDIAN_VAULT_PATH=/vault into the container. The canonical
+# JOIDY_VAULT_PATH=/vault into the container. The canonical
 # ``/vault/...`` source_path domain still works: the autouse
 # ``_isolated_vault`` fixture below aliases it onto each test's root.
-os.environ["OBSIDIAN_VAULT_PATH"] = tempfile.mkdtemp(prefix="joidy-test-vault-")
+os.environ["JOIDY_VAULT_PATH"] = tempfile.mkdtemp(prefix="joidy-test-vault-")
 
 # Test-only bcrypt cost (#996). Hash strength is irrelevant under test and
 # bcrypt's default (12 rounds) made auth tests the slowest single test in the
@@ -289,10 +299,15 @@ def db_session(request, _db_engine):
 
     Tests that genuinely need commits visible to other connections can opt
     out with ``@pytest.mark.real_commit``: they get a plain engine-bound
-    session and a full table wipe on teardown.
+    session and a full table wipe around the test — before it runs and on
+    teardown. The setup wipe matters under xdist: a prior test on the same
+    worker can leave committed rows behind (raw ``SessionLocal`` paths like
+    the /config/setup user seeding never join a fixture transaction), and a
+    blind ``add`` of a seed row would then hit a UniqueViolation (#2595).
     """
     _clear_app_caches()
     if request.node.get_closest_marker("real_commit"):
+        _wipe_all_tables(_db_engine)
         session = sessionmaker(bind=_db_engine)()
         try:
             yield session
@@ -359,19 +374,20 @@ def _restore_mutable_settings(monkeypatch):
     """Restore process-global ``config.settings`` mutated by endpoints under test.
 
     /config and /config/setup write values into ``settings`` in place; without
-    a per-test restore a posted ``obsidian_vault_path`` poisons vault
+    a per-test restore a posted ``vault_path`` poisons vault
     confinement for every later test in the same xdist worker.
     """
     import config as _config
 
     for attr in (
-        "obsidian_vault_path",
+        "vault_path",
         "auth_password",
         "secret_key",
         "ritual_day_cutoff_hour",
         "daily_notes_folder",
         "vault_objectives_folder",
         "vault_skills_folder",
+        "vault_attachments_folder",
         "google_gmail_pubsub_topic",
     ):
         monkeypatch.setattr(_config.settings, attr, getattr(_config.settings, attr))
@@ -429,7 +445,7 @@ def _isolated_vault(tmp_path, monkeypatch):
     # fixture creates under the same tmp_path.
     vault = tmp_path / "isolated-vault"
     vault.mkdir()
-    monkeypatch.setattr("config.settings.obsidian_vault_path", str(vault))
+    monkeypatch.setattr("config.settings.vault_path", str(vault))
 
     import services.vault_paths as _vp
 
@@ -445,7 +461,9 @@ def _isolated_vault(tmp_path, monkeypatch):
 
     for module_name in (
         "routers.notes",
+        "routers.vault",
         "services.note_service",
+        "services.notion_import",
         "services.sync_service",
         "services.webhook_sync",
     ):
@@ -492,7 +510,7 @@ def client(db_session):
 
     # The TestClient default peer ("testclient") is NOT a loopback IP — since
     # #1282 the dev auth bypass applies to loopback clients only, so tests
-    # that exercise it (dev-mode /ws, /webhook/obsidian) must present a
+    # that exercise it (dev-mode /ws, /webhook/vault) must present a
     # loopback peer address explicitly.
 
     with TestClient(app, client=("127.0.0.1", 50000)) as test_client:

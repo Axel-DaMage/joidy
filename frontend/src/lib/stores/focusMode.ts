@@ -7,6 +7,7 @@ import {
   phase, running, secondsLeft, pomodorosDone, totalSec,
   workMins, startTimer, stopTimer, resetTimer, setSessionWorkMinutes,
 } from './pomodoro';
+import { timerEngineActive } from './timers';
 import { showNotification, showXPGain, pingActivity } from './gamification';
 import { uiSidebarOpen } from './ui';
 import {
@@ -25,6 +26,9 @@ export interface FocusSession {
   startTime: number | null;
   duration: number;
   noteId: string | null;
+  /** Learning Paths study link (#2719) — concept the session earns evidence
+   * for; `null` on unlinked sessions. */
+  conceptId: number | null;
   xpEarned: number;
 }
 
@@ -53,6 +57,7 @@ export const focusSession = writable<FocusSession>({
   startTime: null,
   duration: DEFAULT_CONFIG.duration,
   noteId: null,
+  conceptId: null,
   xpEarned: 0,
 });
 
@@ -196,7 +201,7 @@ function deactivateZenMode() {
   }
 }
 
-export function startFocusMode(noteId?: string, durationMins?: number) {
+export function startFocusMode(noteId?: string, durationMins?: number, conceptId?: number) {
   // The pomodoro prefs are the single source of truth for the default
   // session length; durationMins is a one-off override (e.g. the ritual's
   // launch step lets the user pick the first pomodoro length).
@@ -206,9 +211,19 @@ export function startFocusMode(noteId?: string, durationMins?: number) {
   const totalSeconds = get(totalSec);
   const currentSecLeft = get(secondsLeft);
   const hasProgress = isWorkPhase && currentSecLeft > 0 && currentSecLeft < totalSeconds;
-  const isSessionActive = isTimerRunning || hasProgress || !isWorkPhase;
+  // Finished pomodoros are session progress too: a work phase paused at full
+  // length with pomodorosDone > 0 is mid-cycle — resetting it would zero the
+  // count and throw away real progress (#2484).
+  const hasFinishedPomodoros = get(pomodorosDone) > 0;
+  const isSessionActive =
+    isTimerRunning || hasProgress || hasFinishedPomodoros || !isWorkPhase;
+  // The /timers engine is an independent clock: a running countdown, an
+  // accumulating stopwatch or a snoozed/ringing alarm already owns the user's
+  // time. Entering focus must adopt it — never resetTimer() and never mint a
+  // competing pomodoro over it (#2484).
+  const engineActive = get(timerEngineActive);
 
-  if (!isSessionActive) {
+  if (!isSessionActive && !engineActive) {
     // Reset first: it clears phase/counters AND any stale session override.
     resetTimer();
     // A one-off length is a transient per-session override — never written
@@ -220,7 +235,7 @@ export function startFocusMode(noteId?: string, durationMins?: number) {
     secondsLeft.set(dur * 60);
     pomodorosDone.set(0);
     startTimer();
-  } else if (!isTimerRunning) {
+  } else if (!isTimerRunning && !engineActive) {
     startTimer();
   }
 
@@ -232,21 +247,30 @@ export function startFocusMode(noteId?: string, durationMins?: number) {
   const alreadyActive = get(isActive);
   sessionStartPath =
     typeof window !== 'undefined' ? window.location.pathname : sessionStartPath;
+  // A resumed mid-session record wins over the caller's link: the server row
+  // it maps to already carries that concept_id — a different one would be
+  // silently dropped by the client_session_id dedup anyway (#2719).
+  const linkedConceptId = alreadyActive
+    ? get(focusSession).conceptId
+    : (loadActiveSessionRecord()?.conceptId ?? conceptId ?? null);
   if (!alreadyActive) {
     distractionCount.set(0);
     resetDistractionState();
-    beginSessionSync(noteId ?? null, dur);
+    beginSessionSync(noteId ?? null, dur, linkedConceptId);
   }
   focusSession.set({
     startTime: alreadyActive ? (get(focusSession).startTime ?? Date.now()) : Date.now(),
     duration: dur,
     noteId: noteId ?? null,
+    // A re-entered session keeps its original link — the server row was
+    // minted at first start and `beginSessionSync` does not re-run.
+    conceptId: linkedConceptId,
     xpEarned: alreadyActive ? get(focusSession).xpEarned : 0,
   });
   queuedNotifications.set([]);
   isActive.set(true);
   logger.info(
-    `[focusMode] Started focus session (${dur} min)${noteId ? ` for note ${noteId}` : ''}${isSessionActive ? ' (preserving timer state)' : ''}`
+    `[focusMode] Started focus session (${dur} min)${noteId ? ` for note ${noteId}` : ''}${linkedConceptId != null ? ` linked to concept ${linkedConceptId}` : ''}${isSessionActive || engineActive ? ' (preserving timer state)' : ''}`
   );
 }
 
@@ -299,6 +323,7 @@ interface ActiveSessionRecord {
   clientSessionId: string;
   startedAt: number;
   noteId: string | null;
+  conceptId: number | null;
   plannedMinutes: number;
 }
 
@@ -347,6 +372,7 @@ function loadActiveSessionRecord(): ActiveSessionRecord | null {
       clientSessionId: parsed.clientSessionId,
       startedAt: typeof parsed.startedAt === 'number' ? parsed.startedAt : Date.now(),
       noteId: typeof parsed.noteId === 'string' ? parsed.noteId : null,
+      conceptId: typeof parsed.conceptId === 'number' ? parsed.conceptId : null,
       plannedMinutes: typeof parsed.plannedMinutes === 'number' ? parsed.plannedMinutes : 0,
     };
   } catch {
@@ -369,9 +395,10 @@ function enqueueSync(job: () => Promise<unknown>) {
   });
 }
 
-function beginSessionSync(noteId: string | null, plannedMinutes: number) {
+function beginSessionSync(noteId: string | null, plannedMinutes: number, conceptId: number | null) {
   // Reuse a persisted id when the previous session never finished cleanly —
   // the backend dedupes on client_session_id, so a retry can't duplicate (#1912).
+  // `conceptId` arrives already resolved by the caller (prior record wins).
   const prior = loadActiveSessionRecord();
   const clientId = prior?.clientSessionId ?? newClientSessionId();
   const ctx: SessionSyncContext = { clientId, serverId: null };
@@ -381,6 +408,7 @@ function beginSessionSync(noteId: string | null, plannedMinutes: number) {
     clientSessionId: clientId,
     startedAt: Date.now(),
     noteId,
+    conceptId,
     plannedMinutes,
   });
   // SessionStart.note_id is `int | None` server-side — only a numeric id
@@ -390,6 +418,7 @@ function beginSessionSync(noteId: string | null, plannedMinutes: number) {
     const res = await api.focus.startSession({
       client_session_id: clientId,
       note_id: Number.isFinite(noteIdNum) ? noteIdNum : null,
+      concept_id: conceptId,
       planned_minutes: plannedMinutes,
     });
     if (ctx === sessionCtx) {
@@ -597,6 +626,7 @@ function resetFocusSessionState() {
     startTime: null,
     duration: get(config).duration,
     noteId: null,
+    conceptId: null,
     xpEarned: 0,
   });
   queuedNotifications.set([]);

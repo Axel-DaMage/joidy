@@ -17,6 +17,7 @@ Results are cached in-process for ``CACHE_TTL`` seconds so opening the page
 repeatedly does not burn the GitHub rate limit.
 """
 
+import asyncio
 import logging
 import statistics
 import time
@@ -25,6 +26,7 @@ from typing import Any
 
 import httpx
 from config import settings
+from services.github_service import BOOTSTRAP_USER_ID
 from services.http_client import http_client
 
 logger = logging.getLogger(__name__)
@@ -45,6 +47,13 @@ EVENT_BUCKET = {
 }
 
 _cache: dict[str, tuple[float, dict]] = {}
+# In-flight coalescing (#2276): concurrent /analytics hits during a cache
+# miss must share ONE upstream fetch — each miss otherwise re-runs the whole
+# GraphQL + events fan-out against GitHub's rate limit. Tasks are paired
+# with their owning loop because asyncio tasks are loop-bound: an entry left
+# by a closed loop (``asyncio.run`` callers, tests) must never be awaited
+# from another loop.
+_in_flight: dict[str, tuple[asyncio.AbstractEventLoop, asyncio.Task[dict]]] = {}
 
 _CONTRIB_FIELDS = (
     "totalCommitContributions totalPullRequestContributions totalIssueContributions totalPullRequestReviewContributions"
@@ -62,24 +71,27 @@ def clear_cache() -> None:
     _cache.clear()
 
 
-def _headers() -> dict[str, str]:
+def _headers(token: str | None = None) -> dict[str, str]:
     headers = {
         "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
         "User-Agent": "Joidy-App",
     }
-    if settings.github_token:
-        headers["Authorization"] = f"Bearer {settings.github_token}"
+    # ``token`` is the caller-resolved per-user credential (#2594) — never
+    # re-inject the env token here, or other tenants would ride on the
+    # bootstrap account's identity.
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
     return headers
 
 
-def is_configured() -> bool:
-    return bool(settings.github_token or settings.github_username)
+def is_configured(token: str | None = None) -> bool:
+    return bool(token or settings.github_username)
 
 
-async def _get(url: str, params: dict[str, Any] | None = None) -> Any:
+async def _get(url: str, params: dict[str, Any] | None = None, token: str | None = None) -> Any:
     async with http_client(timeout=20.0) as client:
-        r = await client.get(f"{GITHUB_API}{url}", headers=_headers(), params=params or {})
+        r = await client.get(f"{GITHUB_API}{url}", headers=_headers(token), params=params or {})
         r.raise_for_status()
         return r.json()
 
@@ -219,14 +231,14 @@ def parse_extras(data: dict, today: date) -> dict:
     }
 
 
-async def fetch_graphql_extras(login: str, today: date, now: datetime) -> dict | None:
+async def fetch_graphql_extras(login: str, today: date, now: datetime, token: str | None = None) -> dict | None:
     """Summary block, or ``None`` on any failure (it is strictly optional)."""
     start = datetime.combine(week_starts(today)[0], datetime.min.time(), tzinfo=UTC)
     try:
         async with http_client(timeout=30.0) as client:
             r = await client.post(
                 f"{GITHUB_API}/graphql",
-                headers=_headers(),
+                headers=_headers(token),
                 json={"query": build_extras_query(login, start, now)},
             )
             r.raise_for_status()
@@ -269,12 +281,12 @@ def parse_graphql_weeks(viewer: dict, mondays: list[date]) -> list[dict]:
     return weekly
 
 
-async def fetch_graphql_weekly(today: date, now: datetime) -> tuple[str, list[dict]]:
+async def fetch_graphql_weekly(today: date, now: datetime, token: str | None = None) -> tuple[str, list[dict]]:
     mondays = week_starts(today)
     async with http_client(timeout=30.0) as client:
         r = await client.post(
             f"{GITHUB_API}/graphql",
-            headers=_headers(),
+            headers=_headers(token),
             json={"query": build_graphql_query(mondays, now)},
         )
         r.raise_for_status()
@@ -285,17 +297,17 @@ async def fetch_graphql_weekly(today: date, now: datetime) -> tuple[str, list[di
     return viewer["login"], parse_graphql_weeks(viewer, mondays)
 
 
-async def _resolve_login() -> str:
-    if settings.github_token:
-        return str((await _get("/user"))["login"])
+async def _resolve_login(token: str | None = None) -> str:
+    if token:
+        return str((await _get("/user", token=token))["login"])
     return settings.github_username
 
 
-async def fetch_user_events(login: str) -> list[dict]:
+async def fetch_user_events(login: str, token: str | None = None) -> list[dict]:
     """Newest-first events for ``login`` (paginated, capped at 300 by GitHub)."""
     events: list[dict] = []
     for page in range(1, MAX_PAGES + 1):
-        batch = await _get(f"/users/{login}/events", {"per_page": PER_PAGE, "page": page})
+        batch = await _get(f"/users/{login}/events", {"per_page": PER_PAGE, "page": page}, token=token)
         events.extend(batch)
         if len(batch) < PER_PAGE:
             break
@@ -348,28 +360,60 @@ def classify_failure(exc: Exception) -> str:
     return "unavailable"
 
 
-async def fetch_weekly_activity(today: date | None = None) -> dict | None:
+async def fetch_weekly_activity(today: date | None = None, token: str | None = None, user_id: int = 1) -> dict | None:
     """Weekly activity from the GitHub API.
 
     Returns ``None`` when no account is configured. On API failure it returns
     the last cached result flagged ``stale`` if there is one, otherwise a
     payload with ``available: False`` and an ``error`` reason — the caller
     then falls back to webhook-recorded events.
+
+    ``token`` is the caller-resolved per-user credential (#2594); the env
+    ``GITHUB_TOKEN`` applies to the bootstrap user only — normalized here
+    so direct callers cannot lend it to another tenant. ``user_id`` scopes
+    the in-process cache and in-flight coalescing so users never share
+    each other's data.
     """
-    if not is_configured():
+    if token is None and user_id == BOOTSTRAP_USER_ID:
+        token = settings.github_token or None
+    if not is_configured(token):
         return None
-    login_hint = settings.github_username or "token"
+    login_hint = f"{settings.github_username or 'token'}:{user_id}"
     cached = _cache.get(login_hint)
-    now = time.monotonic()
-    if cached and now - cached[0] < CACHE_TTL:
+    if cached and time.monotonic() - cached[0] < CACHE_TTL:
         return cached[1]
+    loop = asyncio.get_running_loop()
+    flight = _in_flight.get(login_hint)
+    if flight is not None and flight[0] is loop:
+        # A refresh for this account is already in flight on this loop:
+        # share its result instead of duplicating the upstream fan-out
+        # (#2276). shield() keeps one caller's cancellation from killing
+        # the shared fetch for the others.
+        return await asyncio.shield(flight[1])
+    task = asyncio.create_task(_refresh_weekly_activity(login_hint, cached, today, token))
+    _in_flight[login_hint] = (loop, task)
+    try:
+        return await asyncio.shield(task)
+    finally:
+        if _in_flight.get(login_hint, (None, None))[1] is task:
+            del _in_flight[login_hint]
+
+
+async def _refresh_weekly_activity(
+    login_hint: str, cached: tuple[float, dict] | None, today: date | None, token: str | None = None
+) -> dict:
+    """One upstream refresh behind ``fetch_weekly_activity``'s coalescing.
+
+    ``cached`` is the expired entry kept for the stale-on-failure fallback.
+    """
+    now = time.monotonic()
     now_dt = datetime.now(UTC)
     today = today or now_dt.date()
     result: dict | None = None
     failure: Exception | None = None
-    if settings.github_token:
+    if token:
         try:
-            login, weekly = await fetch_graphql_weekly(today, now_dt)
+            login, weekly = await fetch_graphql_weekly(today, now_dt, token)
             result = {
                 "available": True,
                 "source": "graphql",
@@ -377,14 +421,14 @@ async def fetch_weekly_activity(today: date | None = None) -> dict | None:
                 "stale": False,
                 "truncated": False,
                 "weekly": weekly,
-                "summary": await fetch_graphql_extras(login, today, now_dt),
+                "summary": await fetch_graphql_extras(login, today, now_dt, token),
             }
         except Exception as exc:  # fall through to the Events API
             failure = exc
     if result is None:
         try:
-            login = await _resolve_login()
-            events = await fetch_user_events(login)
+            login = await _resolve_login(token)
+            events = await fetch_user_events(login, token)
             result = {
                 "available": True,
                 "source": "events",

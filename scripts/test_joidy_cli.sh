@@ -433,7 +433,7 @@ run_cli doctor
 assert_rc 1 "joidy doctor must exit 1 when the env file is missing"
 assert_contains "no .env resolved" "doctor must report the missing env file"
 
-# 15. Vault bind-mount guard (#2260): an explicit OBSIDIAN_VAULT_PATH that does
+# 15. Vault bind-mount guard (#2260): an explicit JOIDY_VAULT_PATH that does
 #     not exist must abort before `compose up` — Docker would otherwise
 #     auto-create it as a root-owned directory tree on the host.
 reset_state
@@ -445,11 +445,11 @@ INTERNAL_API_TOKEN=test-internal-api-token
 GRAFANA_ADMIN_PASSWORD=test-grafana-password
 BACKUP_ENABLED=false
 AI_SERVICE_ENABLED=false
-OBSIDIAN_VAULT_PATH=~/missing-vault-xyz
+JOIDY_VAULT_PATH=~/missing-vault-xyz
 ENV
 chmod 600 "$PROJECT/.env"
 run_cli up
-assert_rc 1 "joidy up must fail when OBSIDIAN_VAULT_PATH does not exist"
+assert_rc 1 "joidy up must fail when JOIDY_VAULT_PATH does not exist"
 assert_contains "does not exist" "joidy up must report the missing vault path"
 if grep -q "^compose up" "$STATE/events.log"; then
   fail "joidy up must not reach compose up with a missing vault path"
@@ -466,7 +466,7 @@ INTERNAL_API_TOKEN=test-internal-api-token
 GRAFANA_ADMIN_PASSWORD=test-grafana-password
 BACKUP_ENABLED=false
 AI_SERVICE_ENABLED=false
-OBSIDIAN_VAULT_PATH=~/Documentos/notas/mi-vault
+JOIDY_VAULT_PATH=~/Documentos/notas/mi-vault
 ENV
 chmod 600 "$PROJECT/.env"
 run_cli up
@@ -486,12 +486,55 @@ INTERNAL_API_TOKEN=test-internal-api-token
 GRAFANA_ADMIN_PASSWORD=test-grafana-password
 BACKUP_ENABLED=false
 AI_SERVICE_ENABLED=false
-OBSIDIAN_VAULT_PATH=~/realvault
+JOIDY_VAULT_PATH=~/realvault
 ENV
 chmod 600 "$PROJECT/.env"
 run_cli up
 assert_rc 0 "joidy up must succeed with an existing vault path"
 grep -q "^compose up -d" "$STATE/events.log" || fail "joidy up must start the stack with a valid vault"
+
+# 17a-legacy. Deprecated name: a pre-#2492 .env carrying only
+#      OBSIDIAN_VAULT_PATH must keep working — the CLI resolves the
+#      effective vault path with the deprecated name as fallback.
+reset_state
+mkdir -p "$HOME_DIR/legacyvault"
+cat >"$PROJECT/.env" <<'ENV'
+POSTGRES_PASSWORD=test-pg-password-0123456789abcdef
+SECRET_KEY=test-secret-key-0123456789abcdef
+INTERNAL_SECRET=test-internal-secret
+INTERNAL_API_TOKEN=test-internal-api-token
+GRAFANA_ADMIN_PASSWORD=test-grafana-password
+BACKUP_ENABLED=false
+AI_SERVICE_ENABLED=false
+OBSIDIAN_VAULT_PATH=~/legacyvault
+ENV
+chmod 600 "$PROJECT/.env"
+run_cli up
+assert_rc 0 "joidy up must succeed with the deprecated OBSIDIAN_VAULT_PATH name"
+grep -q "^compose up -d" "$STATE/events.log" || fail "joidy up must start the stack via the deprecated env name"
+
+# 17b. Zero-config vault (#2491): with no vault path env var set `joidy up`
+#      materializes the Joidy-managed internal vault under JOIDY_DATA_DIR
+#      (host-user ownership, never a Docker-fabricated root-owned dir) and
+#      pins it explicitly so the mount does not resolve inside the install
+#      dir on system installs.
+reset_state
+rm -rf "$PROJECT/data/vault"
+cat >"$PROJECT/.env" <<'ENV'
+POSTGRES_PASSWORD=test-pg-password-0123456789abcdef
+SECRET_KEY=test-secret-key-0123456789abcdef
+INTERNAL_SECRET=test-internal-secret
+INTERNAL_API_TOKEN=test-internal-api-token
+GRAFANA_ADMIN_PASSWORD=test-grafana-password
+BACKUP_ENABLED=false
+AI_SERVICE_ENABLED=false
+ENV
+chmod 600 "$PROJECT/.env"
+run_cli up
+assert_rc 0 "joidy up must succeed with no vault path env var"
+assert_contains "built-in Joidy vault" "joidy up must announce the internal vault"
+[ -d "$PROJECT/data/vault" ] || fail "joidy up must materialize JOIDY_DATA_DIR/vault before compose up"
+grep -q "^compose up -d" "$STATE/events.log" || fail "joidy up must start the stack with the internal vault"
 
 # Restore the vault-less .env for any later additions.
 cat >"$PROJECT/.env" <<'ENV'
@@ -854,7 +897,8 @@ if grep -q -- "--profile ai" "$STATE/events.log"; then
   fail "last-wins AI_SERVICE_ENABLED=false must keep the ai profile off"
 fi
 
-# 37. OBSIDIAN_VAULT_PATH duplicated: the last line wins — a missing final
+# 37. OBSIDIAN_VAULT_PATH (deprecated name, still read as fallback #2492)
+#     duplicated: the last line wins — a missing final
 #     value must trip the bind-mount guard even though the first line was a
 #     valid vault (first-wins would have started the stack).
 reset_state
@@ -872,7 +916,7 @@ OBSIDIAN_VAULT_PATH=~/missing-vault-xyz
 ENV
 chmod 600 "$PROJECT/.env"
 run_cli up
-assert_rc 1 "joidy up must fail on the missing LAST OBSIDIAN_VAULT_PATH"
+assert_rc 1 "joidy up must fail on the missing LAST vault path env value"
 assert_contains "does not exist" "joidy up must report the missing last vault path"
 if grep -q "^compose up" "$STATE/events.log"; then
   fail "joidy up must not reach compose up — the last vault path is missing"

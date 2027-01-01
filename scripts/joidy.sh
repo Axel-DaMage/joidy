@@ -323,6 +323,18 @@ if [ -z "$POWER_MGMT_ENABLED" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; the
 fi
 [ "$POWER_MGMT_ENABLED" = "true" ] || POWER_MGMT_ENABLED="false"
 
+# ─── Share tunnel flag (#2572, DEPRECATED since #2641) ────────────
+# DEPRECATED: the tunnel is toggled at runtime from Settings → Servicios
+# (DB-backed flag); both sidecars are always part of the stack now. The
+# env var is still read only to warn operators who have it set — the API
+# treats env=true as a one-time back-compat seed until the DB flag is
+# written (see api/services/share_tunnel.py). Resolved: env var → .env.
+SHARE_TUNNEL_ENABLED="${SHARE_TUNNEL_ENABLED:-}"
+if [ -z "$SHARE_TUNNEL_ENABLED" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; then
+  SHARE_TUNNEL_ENABLED=$(grep -E '^SHARE_TUNNEL_ENABLED=' "$ENV_FILE" | tail -1 | cut -d'=' -f2-)
+fi
+[ "$SHARE_TUNNEL_ENABLED" = "true" ] || SHARE_TUNNEL_ENABLED="false"
+
 # Auto-generate required secrets if empty or placeholder
 generate_secret() {
   local len="$1"
@@ -417,7 +429,7 @@ if [ "$BOOTSTRAP_MODE" = "full" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; t
   fi
   if [ "$CHANGED" = "1" ]; then
     print_warn "Auto-generated required secrets in $ENV_FILE"
-    print_warn "Edit $ENV_FILE to add: GEMINI_API_KEY, OBSIDIAN_VAULT_PATH, etc."
+    print_warn "Edit $ENV_FILE to add: GEMINI_API_KEY, JOIDY_VAULT_PATH, etc."
   fi
 
   # ─── Escape literal $ in secrets for compose interpolation (#1490) ────
@@ -433,7 +445,7 @@ if [ "$BOOTSTRAP_MODE" = "full" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; t
   #     pydantic-settings fallback is normalized by _normalize_stored_password.
   # Only keys whose consumers are all escape-aware belong in this list —
   # most .env values are read RAW somewhere (settings UI, read_setting
-  # greps, the OBSIDIAN_VAULT_PATH expansion below), so blanket-escaping the
+  # greps, the JOIDY_VAULT_PATH expansion below), so blanket-escaping the
   # file would corrupt them. AUTH_PASSWORD is the canonical offender:
   # bcrypt hashes always carry three literal $.
   ENV_DOLLAR_ESCAPE_KEYS=(AUTH_PASSWORD)
@@ -490,14 +502,17 @@ if [ "$BOOTSTRAP_MODE" = "full" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; t
   fi
 fi
 
-# ─── Expand ~ in OBSIDIAN_VAULT_PATH ───────────────────────────────
+# ─── Expand ~ in JOIDY_VAULT_PATH ───────────────────────────────
 # Docker bind mounts do NOT expand `~` — they require absolute host paths.
 # The settings UI and Setup Wizard let users enter home-relative paths
 # (e.g. ~/Documentos/notas/mi-vault). Expand `~` to $HOME here and export it
 # so compose receives an absolute path. The raw value is kept in .env so the
 # UI always shows the clean ~/... form the user typed.
+# JOIDY_VAULT_PATH is canonical; OBSIDIAN_VAULT_PATH is the deprecated
+# fallback name pre-#2492 .env files still carry — prefer the new one.
 if [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; then
-  VAULT_RAW=$(grep -E '^OBSIDIAN_VAULT_PATH=' "$ENV_FILE" | tail -1 | cut -d'=' -f2-)
+  VAULT_RAW=$(grep -E '^JOIDY_VAULT_PATH=' "$ENV_FILE" | tail -1 | cut -d'=' -f2-)
+  [ -n "$VAULT_RAW" ] || VAULT_RAW=$(grep -E '^OBSIDIAN_VAULT_PATH=' "$ENV_FILE" | tail -1 | cut -d'=' -f2-)
   if [ -n "$VAULT_RAW" ]; then
     VAULT_EXPANDED="$VAULT_RAW"
     # Expand leading ~/ or bare ~ to $HOME. The strip pattern must escape the
@@ -508,10 +523,12 @@ if [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; then
       \~)   VAULT_EXPANDED="$HOME" ;;
     esac
     if [ "$VAULT_EXPANDED" != "$VAULT_RAW" ]; then
-      print_ok "Expanded OBSIDIAN_VAULT_PATH: ${VAULT_RAW} → ${VAULT_EXPANDED}"
+      print_ok "Expanded JOIDY_VAULT_PATH: ${VAULT_RAW} → ${VAULT_EXPANDED}"
     fi
-    # Export so compose uses the expanded value (overrides .env for this run)
-    export OBSIDIAN_VAULT_PATH="$VAULT_EXPANDED"
+    # Export so compose uses the expanded value (overrides .env for this run).
+    # The deprecated name is exported too so compose overrides that still
+    # reference ${OBSIDIAN_VAULT_PATH} keep working (#2492).
+    export JOIDY_VAULT_PATH="$VAULT_EXPANDED" OBSIDIAN_VAULT_PATH="$VAULT_EXPANDED"
   fi
 fi
 
@@ -682,6 +699,19 @@ power_compose_args() {
   POWER_ARGS=()
   if [ "$POWER_MGMT_ENABLED" = "true" ] && [ -f "$PROJECT_DIR/docker-compose.power.yml" ]; then
     POWER_ARGS=(-f docker-compose.power.yml)
+  fi
+}
+
+# docker-compose.share-tunnel.yml — share-only public ingress (#2572); since
+# #2641 the overlay is ALWAYS included when present: both sidecars are
+# internal-only and near-idle, and the share-tunnel supervisor gates
+# cloudflared on the DB flag toggled in Settings → Servicios. Fills the
+# global TUNNEL_ARGS argv.
+TUNNEL_ARGS=()
+tunnel_compose_args() {
+  TUNNEL_ARGS=()
+  if [ -f "$PROJECT_DIR/docker-compose.share-tunnel.yml" ]; then
+    TUNNEL_ARGS=(-f docker-compose.share-tunnel.yml)
   fi
 }
 
@@ -869,7 +899,8 @@ maybe_update_images() {
   local images_raw images image local_digest
   profile_args
   power_compose_args
-  images_raw=$(dc "${POWER_ARGS[@]}" "${PROFILE_ARGS[@]}" config --images 2>/dev/null || true)
+  tunnel_compose_args
+  images_raw=$(dc "${POWER_ARGS[@]}" "${TUNNEL_ARGS[@]}" "${PROFILE_ARGS[@]}" config --images 2>/dev/null || true)
   [ -n "$images_raw" ] || return 0
   # Deduplicate; skip digest-pinned images (compose already pins the exact
   # digest, so they can never drift to a "newer" tag).
@@ -1036,14 +1067,19 @@ compose_up_stack() {
   resolve_ports
   profile_args
   power_compose_args
+  tunnel_compose_args
   if [ "${#POWER_ARGS[@]}" -gt 0 ]; then
     print_warn "Power management enabled — mounting the engine socket into api (docker-compose.power.yml)"
   elif [ "$POWER_MGMT_ENABLED" = "true" ]; then
     print_warn "POWER_MANAGEMENT_ENABLED=true but docker-compose.power.yml not found in $PROJECT_DIR"
     print_warn "The socket will NOT be mounted and Settings → Servicios will show Docker as unavailable."
   fi
+  if [ "$SHARE_TUNNEL_ENABLED" = "true" ]; then
+    print_warn "SHARE_TUNNEL_ENABLED is deprecated (#2641) — toggle the share tunnel at runtime in Settings → Servicios."
+    print_warn "The DB flag wins; the env value only seeds installs that never touched the toggle."
+  fi
   # Vault bind-mount guard (#2260): Docker auto-creates missing host paths as
-  # root-owned directory trees — a typo'd OBSIDIAN_VAULT_PATH would fabricate
+  # root-owned directory trees — a typo'd JOIDY_VAULT_PATH would fabricate
   # e.g. ~/Documentos/... instead of using the real vault. The guard resolves
   # ~, falls back to the internal vault for placeholder values (including a
   # placeholder pointing at an empty dir Docker already fabricated), and
@@ -1052,16 +1088,26 @@ compose_up_stack() {
   local vault_guard="$SCRIPT_DIR/vault_path_guard.sh"
   if [ -f "$vault_guard" ]; then
     local vault_host_path
-    if ! vault_host_path=$(bash "$vault_guard" "${VAULT_RAW:-${OBSIDIAN_VAULT_PATH:-}}" "$JOIDY_DATA_DIR/vault"); then
+    if ! vault_host_path=$(bash "$vault_guard" "${VAULT_RAW:-${JOIDY_VAULT_PATH:-${OBSIDIAN_VAULT_PATH:-}}}" "$JOIDY_DATA_DIR/vault"); then
       return 1
     fi
     if [ -n "$vault_host_path" ]; then
-      export OBSIDIAN_VAULT_PATH="$vault_host_path"
+      export JOIDY_VAULT_PATH="$vault_host_path" OBSIDIAN_VAULT_PATH="$vault_host_path"
+    else
+      # Zero-config vault (#2491): JOIDY_VAULT_PATH unset → the Joidy-managed
+      # internal vault. Materialize it under JOIDY_DATA_DIR (host-user
+      # ownership — never let Docker fabricate a root-owned dir) and pin the
+      # mount explicitly: the compose fallback ./data/vault resolves against
+      # the compose file's directory, which is read-only on system installs
+      # (AUR, /usr/share/joidy). The API seeds the folder skeleton on boot.
+      mkdir -p -- "$JOIDY_DATA_DIR/vault"
+      export JOIDY_VAULT_PATH="$JOIDY_DATA_DIR/vault" OBSIDIAN_VAULT_PATH="$JOIDY_DATA_DIR/vault"
+      print_status "Using the built-in Joidy vault at $JOIDY_DATA_DIR/vault (set JOIDY_VAULT_PATH in $ENV_FILE to sync an existing folder)"
     fi
   else
     print_warn "vault_path_guard.sh not found next to joidy.sh — skipping vault path check"
   fi
-  dc "${POWER_ARGS[@]}" "${PROFILE_ARGS[@]}" up -d "$@"
+  dc "${POWER_ARGS[@]}" "${TUNNEL_ARGS[@]}" "${PROFILE_ARGS[@]}" up -d "$@"
   heal_postgres_auth
 }
 
@@ -1106,7 +1152,10 @@ cmd_update() {
 
 cmd_down() {
   print_status "Stopping all Joidy services..."
-  dc down
+  # The share-tunnel overlay is always part of the stack (#2641): include it
+  # so down removes the sidecars instead of leaving them as orphans.
+  tunnel_compose_args
+  dc "${TUNNEL_ARGS[@]}" down
   print_ok "All services stopped."
 }
 
@@ -1175,18 +1224,21 @@ cmd_status() {
       *) die_usage "Unknown option: $arg" "joidy status [--json]" ;;
     esac
   done
+  # Always include the share-tunnel overlay (#2641) so share-proxy /
+  # share-tunnel show up in status like every other service.
+  tunnel_compose_args
   if [ "$json" = "1" ]; then
     # One JSON object per line, matching `docker compose ps --format json`;
     # the joidy CLI wrapper collects these into a JSON array for agents.
     # Bounded: a wedged daemon must fail, not hang the caller (#2349).
-    dc_probe ps --format json || return 1
+    dc_probe "${TUNNEL_ARGS[@]}" ps --format json || return 1
     return 0
   fi
   print_status "Joidy service status:"
   echo ""
   # Both the --format listing and the plain-ps fallback are bounded — a wedged
   # daemon fails fast instead of hanging `joidy status` forever (#2349).
-  dc_probe ps --format "table {{.Name}}\t{{.Status}}\t{{.Ports}}" 2>/dev/null || dc_probe ps
+  dc_probe "${TUNNEL_ARGS[@]}" ps --format "table {{.Name}}\t{{.Status}}\t{{.Ports}}" 2>/dev/null || dc_probe "${TUNNEL_ARGS[@]}" ps
 }
 
 cmd_logs() {
@@ -1198,10 +1250,14 @@ cmd_logs() {
       -*) die_usage "Unknown option: $arg" "joidy logs [service ...]" ;;
     esac
   done
+  # Include the share-tunnel overlay (always part of the stack since #2641)
+  # so `joidy logs share-tunnel`/`share-proxy` resolve — compose validates
+  # named services against the loaded files.
+  tunnel_compose_args
   if [ "$#" -gt 0 ]; then
-    dc logs -f -- "$@"
+    dc "${TUNNEL_ARGS[@]}" logs -f -- "$@"
   else
-    dc logs -f
+    dc "${TUNNEL_ARGS[@]}" logs -f
   fi
 }
 
@@ -1214,7 +1270,7 @@ cmd_logs() {
 #     healthchecks hit loopback and never appear on the host socket table
 #   - active PostgreSQL sessions (pg_stat_activity state='active' — also
 #     covers worker job runs, which hold active queries)
-#   - file changes under the Obsidian vault
+#   - file changes under the vault
 # After JOIDY_IDLE_TIMEOUT minutes (default 15, from .env) with no signal the
 # watcher snapshots the running services into pre_sleep_services, runs the
 # existing `joidy sleep` path, and additionally stops the frontend (the
@@ -1311,7 +1367,7 @@ idle_db_activity() {
 # Signal 3: a file under the vault changed since the previous poll
 # (`find -newer` + a marker file — portable to BSD find on macOS).
 idle_vault_activity() {
-  local vault="${OBSIDIAN_VAULT_PATH:-$JOIDY_DATA_DIR/vault}"
+  local vault="${JOIDY_VAULT_PATH:-${OBSIDIAN_VAULT_PATH:-$JOIDY_DATA_DIR/vault}}"
   local marker="$IDLE_STATE_DIR/vault.marker"
   local hit=""
   if [ -d "$vault" ] && [ -f "$marker" ]; then
@@ -2013,7 +2069,7 @@ On first run, .env is auto-created from .env.example with generated
 POSTGRES_PASSWORD, SECRET_KEY, INTERNAL_SECRET, INTERNAL_API_TOKEN, and
 GRAFANA_ADMIN_PASSWORD.
 For AUR installs (read-only /usr/share/joidy), .env is stored in
-~/.config/joidy/.env. Edit it to add GEMINI_API_KEY, OBSIDIAN_VAULT_PATH, etc.
+~/.config/joidy/.env. Edit it to add GEMINI_API_KEY, JOIDY_VAULT_PATH, etc.
 
 The project directory is auto-detected from the script location.
 

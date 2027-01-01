@@ -1,6 +1,7 @@
 import os
 from typing import Literal
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,8 +23,11 @@ class Settings(BaseSettings):
     # on `== "production"`, so an unconstrained value (APP_ENV=prod, a typo)
     # would silently enable wildcard CORS, /docs+/openapi.json, /debug and the
     # loopback auth bypass. Unknown values must fail settings validation at
-    # startup instead.
-    app_env: Literal["development", "production", "test"] = "development"
+    # startup instead. "desktop" (#2315) is the bundled Tauri runtime env:
+    # production-hardened fallbacks (no wildcard CORS, no /docs, no /debug,
+    # fail-closed internal auth) but the loopback user-auth bypass stays —
+    # the single-user bundle runs without AUTH_PASSWORD by design.
+    app_env: Literal["development", "production", "test", "desktop"] = "development"
     cors_allowed_origins: str = (
         ""  # Comma-separated origins for production (e.g. "https://joidy.app,https://www.joidy.app")
     )
@@ -73,6 +77,11 @@ class Settings(BaseSettings):
 
     # Logging
     log_dir: str = "data/logs"
+    # Backend log verbosity (Settings → Developer, #2553). Applied to the
+    # root logger at startup by logging_config.setup_logging and mutable at
+    # runtime via POST /diagnostics/log-level; unknown values fall back to
+    # INFO rather than failing boot.
+    log_level: str = "INFO"
 
     # Web Push (VAPID) for real push notifications
     vapid_private_key: str = ""
@@ -90,12 +99,31 @@ class Settings(BaseSettings):
     # there and bcrypt was the slowest single test in the suite (#996).
     bcrypt_rounds: int | None = None
 
-    # Obsidian
-    obsidian_webhook_secret: str | None = None  # Optional secret for /webhook/obsidian
-    obsidian_vault_path: str = "/vault"  # Container-internal mount path of the Obsidian vault
+    # Vault
+    # Canonical env var: VAULT_WEBHOOK_SECRET. OBSIDIAN_WEBHOOK_SECRET remains
+    # a deprecated read-fallback for one release (#2492).
+    vault_webhook_secret: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("VAULT_WEBHOOK_SECRET", "OBSIDIAN_WEBHOOK_SECRET"),
+    )  # Optional secret for /webhook/vault
+    # Canonical env var: JOIDY_VAULT_PATH. OBSIDIAN_VAULT_PATH remains a
+    # deprecated read-fallback for one release (#2492). Inside the containers
+    # compose pins this to the /vault mount point.
+    vault_path: str = Field(
+        default="/vault",
+        validation_alias=AliasChoices("JOIDY_VAULT_PATH", "OBSIDIAN_VAULT_PATH"),
+    )  # Container-internal mount path of the vault
     daily_notes_folder: str = "Diario"  # Vault-relative folder for generated daily notes
+    # Daily-note filename/H1 date format preset (#2482). One of
+    # YYYY-MM-DD, DD-MM-YYYY, MM-DD-YYYY, DD/MM/YYYY, YYYYMMDD — never raw
+    # strftime input (services.joidy_vault_writer.DAILY_NOTE_DATE_FORMATS).
+    daily_notes_date_format: str = "YYYY-MM-DD"
     vault_objectives_folder: str = "Objetivos"  # Vault-relative folder for managed goal files
     vault_skills_folder: str = "Habilidades"  # Vault-relative folder for the generated skills overview
+    # Vault-native note attachments (#2495): uploaded images/files land in this
+    # vault-relative folder so they travel with vault git sync (#768) and stay
+    # portable plain-markdown references (![](attachments/x.png), ![[x.png]]).
+    vault_attachments_folder: str = "attachments"
 
     # Google OAuth (Calendar, Tasks, Gmail, Contacts)
     google_client_id: str = ""

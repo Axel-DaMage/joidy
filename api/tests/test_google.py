@@ -163,6 +163,31 @@ def test_google_status_false_when_expired_grant_cannot_refresh(client, db_sessio
     assert resp.json()["connected"] is False
 
 
+def test_google_status_reports_reauth_on_invalid_grant(client, db_session, monkeypatch):
+    """#2483: when Google answers ``invalid_grant`` on refresh, status must
+    surface ``reauth_required`` — a dead grant needs a new consent flow, not
+    a silent retry loop."""
+    _configure_secret(monkeypatch)
+    monkeypatch.setattr("services.google_service.settings.google_client_id", "google-client-id")
+    monkeypatch.setattr(gts, "_grant_revoked", set())
+    gts.store_tokens(
+        db_session,
+        access_token="EXPIRED_ACCESS",
+        refresh_token="REVOKED_REFRESH",
+        expires_in=-100,
+        token_type="Bearer",
+        scope="calendar tasks",
+    )
+
+    dead_grant = AsyncMock(return_value=(None, "invalid_grant"))
+    with patch("services.google_token_service._refresh_grant", new=dead_grant):
+        resp = client.get("/integrations/google/status")
+
+    assert resp.status_code == 200
+    assert resp.json() == {"connected": False, "reauth_required": True}
+    dead_grant.assert_awaited_once()
+
+
 def test_google_disconnect_clears_tokens(client, db_session, monkeypatch):
     # Seed a stored connection directly — the legacy POST /connect endpoint
     # was removed; /callback is the only token-persisting path now.

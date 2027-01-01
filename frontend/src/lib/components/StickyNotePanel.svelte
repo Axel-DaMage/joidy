@@ -5,10 +5,15 @@
   // on narrow viewports where the statusbar itself is hidden. Saves go
   // through createNote() — offline queueing, dedup, XP float and toasts come
   // for free, exactly like QuickCaptureWidget.
+  //
+  // Since #2498 the closed state is not invisible: while a draft is parked a
+  // "post-it" chip shows a live text preview in the same corner and expands
+  // back on click. Save is save-and-keep — the pad retains its text until the
+  // explicit footer clear action (ConfirmDialog) empties it.
   import { get } from 'svelte/store';
   import { t } from 'svelte-i18n';
   import { enter, MOTION_DURATION } from '$lib/utils/motion';
-  import { ChevronDown, NotebookPen, Send } from '$lib/icons';
+  import { ChevronDown, ChevronUp, NotebookPen, Send, Trash2 } from '$lib/icons';
   import { createNote } from '$lib/stores/notes';
   import { showNotification } from '$lib/stores/notifications';
   import { setupWizardOpen } from '$lib/stores/setupWizard';
@@ -20,11 +25,24 @@
     stickyNoteOpen,
     toggleStickyNote,
   } from '$lib/stores/stickyNote';
+  import ConfirmDialog from './ConfirmDialog.svelte';
 
   let textareaEl: HTMLTextAreaElement | null = $state(null);
   let saving = $state(false);
+  let clearConfirmOpen = $state(false);
 
   const hasText = $derived($stickyNoteDraft.trim().length > 0);
+
+  // Post-it preview for the collapsed chip: trimmed draft capped at a char
+  // budget; plain text (Svelte escapes it), no markdown render. The visual
+  // 2-line truncation is CSS line-clamp on .sticky-note-chip-text.
+  const CHIP_PREVIEW_MAX = 140;
+  const chipPreview = $derived.by(() => {
+    const text = $stickyNoteDraft.trim();
+    return text.length > CHIP_PREVIEW_MAX
+      ? `${text.slice(0, CHIP_PREVIEW_MAX).trimEnd()}…`
+      : text;
+  });
 
   // (Re)opening mounts the textarea: focus it and size it to a restored
   // draft. Runs only when open/textareaEl change — never mid-typing.
@@ -69,8 +87,8 @@
     const note = await createNote(title, trimmed, ['inbox'], null, xpAnchor);
     saving = false;
     if (note) {
-      clearStickyNoteDraft();
-      autosize();
+      // Save-and-keep (#2498): the text becomes a real note but the pad
+      // retains it — emptying is the explicit footer clear action below.
       textareaEl?.focus();
       showNotification($t('stickyNote.created'), 'success');
     } else {
@@ -78,11 +96,21 @@
     }
   }
 
+  // Deliberate clear: gated behind ConfirmDialog so the parked draft can't
+  // be lost to a stray click.
+  function confirmClear() {
+    clearStickyNoteDraft();
+    autosize();
+    textareaEl?.focus();
+  }
+
   // Panel-scoped keys: Escape minimizes, Cmd/Ctrl+Enter saves. stopPropagation
   // keeps the window-level handler from double-acting (input blur /
   // `joidy:escape` broadcast to unrelated overlays).
   function handlePanelKeydown(e: KeyboardEvent) {
     if (e.key === 'Escape') {
+      // While the clear-confirmation dialog is open, Escape belongs to it.
+      if (clearConfirmOpen) return;
       e.preventDefault();
       e.stopPropagation();
       minimize();
@@ -96,10 +124,10 @@
   // modified shortcut is Cmd/Ctrl+K (command palette). Some browsers reserve
   // it (Chrome incognito, Firefox undo-close-window); in those the footer
   // button remains the guaranteed affordance. Inert while the setup wizard
-  // owns the screen, mirroring the Cmd/Ctrl+K guard; the ritual takeover
-  // unmounts this component entirely.
+  // or the clear-confirmation dialog owns the screen, mirroring the
+  // Cmd/Ctrl+K guard; the ritual takeover unmounts this component entirely.
   function handleGlobalKeydown(e: KeyboardEvent) {
-    if (get(setupWizardOpen)) return;
+    if (get(setupWizardOpen) || clearConfirmOpen) return;
     if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'n' || e.key === 'N')) {
       e.preventDefault();
       toggleStickyNote();
@@ -146,7 +174,16 @@
       rows="3"
     ></textarea>
     <div class="sticky-note-foot">
-      <span class="sticky-note-hint">{$t('stickyNote.hint')}</span>
+      <button
+        type="button"
+        class="sticky-note-clear"
+        onclick={() => (clearConfirmOpen = true)}
+        disabled={!hasText}
+        aria-label={$t('stickyNote.clear')}
+        title={$t('stickyNote.clear')}
+      >
+        <Trash2 size={13} />
+      </button>
       <button
         type="button"
         class="sticky-note-save"
@@ -163,7 +200,36 @@
       </button>
     </div>
   </div>
+{:else if hasText}
+  <!-- Collapsed "post-it" chip (#2498): the minimized pad stays on screen as
+       a live draft preview; click re-expands the panel. Survives SPA
+       navigation because this component is mounted in +layout. -->
+  <button
+    type="button"
+    class="sticky-note-chip"
+    onclick={() => setStickyNoteOpen(true)}
+    aria-expanded={$stickyNoteOpen}
+    aria-controls="sticky-note-panel"
+    aria-label={$t('stickyNote.expandPreview', { values: { preview: chipPreview } })}
+    title={$t('stickyNote.expand')}
+    transition:enter={{ y: 6, duration: MOTION_DURATION.fade }}
+  >
+    <span class="sticky-note-chip-ico"><NotebookPen size={12} /></span>
+    <span class="sticky-note-chip-text">{chipPreview}</span>
+    <span class="sticky-note-chip-ico"><ChevronUp size={12} /></span>
+  </button>
 {/if}
+
+<ConfirmDialog
+  open={clearConfirmOpen}
+  title={$t('stickyNote.clearConfirmTitle')}
+  message={$t('stickyNote.clearConfirmMessage')}
+  confirmLabel={$t('stickyNote.clear')}
+  danger
+  portal
+  onConfirm={confirmClear}
+  onClose={() => (clearConfirmOpen = false)}
+/>
 
 <style>
   /* Anchored above the statusbar, bottom-right — the fixed-overlay family of
@@ -185,7 +251,8 @@
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
   }
   /* ≤768px the statusbar is hidden and the nav rail becomes the bottom bar —
-     lift the panel above it and let it span the width (like .update-toast-stack). */
+     lift the panel above it and let it span the width (like .update-toast-stack).
+     The collapsed chip degrades to a bottom strip in the same place. */
   @media (max-width: 768px) {
     .sticky-note-panel {
       left: var(--s3);
@@ -194,12 +261,71 @@
       max-width: none;
       bottom: calc(60px + var(--s3) + env(safe-area-inset-bottom, 0px));
     }
+    .sticky-note-chip {
+      left: var(--s3);
+      right: var(--s3);
+      max-width: none;
+      bottom: calc(60px + var(--s3) + env(safe-area-inset-bottom, 0px));
+    }
   }
   /* Landscape phones keep the left rail — the panel can sit flush at the corner. */
   @media (max-height: 500px) and (orientation: landscape) {
-    .sticky-note-panel {
+    .sticky-note-panel,
+    .sticky-note-chip {
       bottom: var(--s3);
     }
+  }
+
+  /* Collapsed "post-it" chip (#2498): same corner/elevation as the panel —
+     a compact button with the live draft preview. */
+  .sticky-note-chip {
+    position: fixed;
+    right: var(--s4);
+    bottom: calc(var(--statusbar-h) + var(--s3));
+    z-index: var(--z-dropdown);
+    display: flex;
+    align-items: center;
+    gap: var(--s1_5);
+    width: 240px;
+    max-width: calc(100vw - var(--s6));
+    padding: var(--s2) var(--s3);
+    background: var(--elevated);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+    color: var(--text-muted);
+    font-family: inherit;
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+    transition:
+      color var(--t-fast),
+      border-color var(--t-fast);
+  }
+  .sticky-note-chip:hover {
+    color: var(--text-primary);
+    border-color: var(--accent);
+  }
+  .sticky-note-chip:focus-visible {
+    outline: 1px solid var(--xp);
+    outline-offset: 1px;
+  }
+  .sticky-note-chip-ico {
+    display: flex;
+    flex: none;
+    color: var(--accent);
+  }
+  .sticky-note-chip-text {
+    flex: 1;
+    min-width: 0;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    white-space: pre-line;
+    word-break: break-word;
+    line-height: 1.35;
   }
 
   .sticky-note-head {
@@ -272,10 +398,33 @@
     justify-content: space-between;
     gap: var(--s2);
   }
-  .sticky-note-hint {
-    font-size: 10px;
+  /* Explicit draft clear (#2498) — trash mirrors the .sticky-note-min ghost
+     chrome; save keeps the text, so this is the only way to empty the pad. */
+  .sticky-note-clear {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 4px;
+    border: none;
+    border-radius: var(--r);
+    background: transparent;
     color: var(--text-muted);
-    opacity: 0.8;
+    cursor: pointer;
+    transition:
+      color var(--t-fast),
+      background var(--t-fast);
+  }
+  .sticky-note-clear:hover:not(:disabled) {
+    color: var(--error);
+    background: var(--surface-hover);
+  }
+  .sticky-note-clear:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .sticky-note-clear:focus-visible {
+    outline: 1px solid var(--xp);
+    outline-offset: 1px;
   }
   .sticky-note-save {
     display: flex;

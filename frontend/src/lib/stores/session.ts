@@ -2,11 +2,15 @@ import { writable, get } from 'svelte/store';
 import { browser } from '$app/env';
 import { clearUserData } from '$lib/utils/indexedDB';
 
+export type UserRole = 'admin' | 'editor' | 'commenter' | 'viewer';
+
 export interface UserSession {
   id: string;
   username: string;
-  email?: string;
-  avatar?: string;
+  /** Workspace role from the JWT `role` claim / GET /users/me (#2554, #2589). */
+  role?: UserRole | string;
+  /** Admin-created accounts must choose a password on first entry (#2587). */
+  mustSetPassword?: boolean;
   token?: string;
   refreshToken?: string;
   preferences: {
@@ -89,7 +93,9 @@ function createSessionStore() {
         return updated;
       });
     },
-    updateProfile(data: Partial<Pick<UserSession, 'username' | 'email' | 'avatar'>>) {
+    updateProfile(
+      data: Partial<Pick<UserSession, 'username' | 'role' | 'mustSetPassword'>>
+    ) {
       update((s) => {
         if (!s) return null;
         const updated = { ...s, ...data };
@@ -126,6 +132,35 @@ export const isAuthenticated = {
     return session.subscribe((s) => run(!!s));
   },
 };
+
+/** Admin gate (#2589): admin-only UI (e.g. Settings → Users) keys off the
+ *  session role. The API still enforces `require_admin` server-side — this
+ *  flag only decides what the user gets *shown*. */
+export const isAdmin = {
+  // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
+  subscribe: (run: (value: boolean) => void) => {
+    return session.subscribe((s) => run(s?.role === 'admin'));
+  },
+};
+
+/**
+ * Decode a JWT payload without verification — used to bind the session to
+ * the *verified* identity (sub/username/role claims) after login (#2589).
+ * Returns null for malformed tokens. Mirrors the private helper in
+ * `lib/utils/collab.ts`; kept session-scoped so auth code does not import
+ * collab internals.
+ */
+export function decodeJwtClaims(token: string | null): Record<string, unknown> | null {
+  if (!token) return null;
+  const parts = token.split('.');
+  if (parts.length < 2) return null;
+  try {
+    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    return JSON.parse(atob(b64)) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
 
 // The in-memory session store already holds the parsed blob — read from it
 // instead of re-parsing localStorage on every call (the "localStorage
@@ -178,6 +213,8 @@ const USER_DATA_KEYS = [
   // Google grant watch flags (#2237) — per-account connection state.
   'joidy-google-was-connected',
   'joidy-google-reconnect-dismissed',
+  // Integration health episode dedup (#2515) — per-account toast state.
+  'joidy-integration-health-seen',
   // Alarms render cache (#2284) — per-user remote state mirrored to
   // /user-settings/alarms; the in-memory store is reset on
   // SESSION_RESET_EVENT in timers.ts.
@@ -197,6 +234,8 @@ const USER_DATA_KEYS = [
   'joidy_spotify_token',
   'joidy-gh-activity-since',
   'joidy-gh-digest',
+  // GitHub reauth-dismissed flag (#2489) — per-account connection state.
+  'joidy-github-reauth-dismissed',
   // Daily-recap dismissal is per-user (#2284 audit).
   'joidy-daily-recap-dismissed',
 ] as const;

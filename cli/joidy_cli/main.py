@@ -19,6 +19,7 @@ import typer
 
 from . import __version__, interactive, output, stack
 from .commands import meta as meta_mod
+from .commands.agent import agent_app
 from .commands.ai import ai_app
 from .commands.analytics import analytics_app
 from .commands.auth import auth_app
@@ -29,16 +30,24 @@ from .commands.focus import focus_app
 from .commands.folders import folders_app
 from .commands.gamification import gamification_app
 from .commands.goals import goals_app
+from .commands.import_cmd import import_app
 from .commands.inbox import inbox_app
 from .commands.integrations import integrations_app
+from .commands.learn import learn_app
+from .commands.metrics import metrics as metrics_cmd
 from .commands.mood import mood_app
 from .commands.notes import notes_app
 from .commands.planning import planning_app
+from .commands.push import push_app
 from .commands.ritual import ritual_app
+from .commands.share_tunnel import share_tunnel_app
 from .commands.skills import skills_app
 from .commands.streaks import streaks_app
 from .commands.sync import sync_app
+from .commands.system_power import power_app
 from .commands.tags import tags_app
+from .commands.upload import upload_app
+from .commands.users import users_app
 from .commands.vault import vault_app
 
 _PASSTHROUGH = {"allow_extra_args": True, "ignore_unknown_options": True}
@@ -58,12 +67,15 @@ app = typer.Typer(
 )
 
 app.add_typer(auth_app, name="auth")
+app.add_typer(users_app, name="users")
 app.add_typer(notes_app, name="notes")
 app.add_typer(goals_app, name="goals")
 app.add_typer(streaks_app, name="streaks")
 app.add_typer(tags_app, name="tags")
 app.add_typer(skills_app, name="skills")
+app.add_typer(learn_app, name="learn")
 app.add_typer(ai_app, name="ai")
+app.add_typer(agent_app, name="agent")
 app.add_typer(config_app, name="config")
 app.add_typer(sync_app, name="sync")
 app.add_typer(gamification_app, name="gamification")
@@ -76,11 +88,23 @@ app.add_typer(calendar_app, name="calendar")
 app.add_typer(planning_app, name="planning")
 app.add_typer(mood_app, name="mood")
 app.add_typer(folders_app, name="folders")
+app.add_typer(upload_app, name="upload")
+app.add_typer(push_app, name="push")
 app.add_typer(analytics_app, name="analytics")
 app.add_typer(export_app, name="export")
+app.add_typer(import_app, name="import")
+app.command("metrics")(metrics_cmd)
+# Share-only public ingress (#2572, runtime toggle #2641): status +
+# enable/disable against the API's DB-backed flag — the sidecars always run
+# and the supervisor gates cloudflared on it. SHARE_TUNNEL_ENABLED is
+# deprecated (back-compat seed only).
+app.add_typer(share_tunnel_app, name="share-tunnel")
 
 system_app = typer.Typer(help="Manage the Docker stack (delegated to scripts/joidy.sh).", no_args_is_help=True)
 app.add_typer(system_app, name="system")
+# API-side power management (/system/power) — distinct from the `sleep`/`wake`
+# passthroughs below, which drive joidy.sh Docker hibernation.
+system_app.add_typer(power_app, name="power")
 
 # Meta commands live at the top level: `joidy commands`, `joidy completion`.
 app.command("commands")(meta_mod.commands)

@@ -297,6 +297,22 @@
         <span>{$t('common.loadFailed')}</span>
         <button class="btn btn-ghost" onclick={loadStreakHeatmap}>{$t('common.retry')}</button>
       </div>
+    {:else}
+      <!-- Skeleton mirroring the year view (title row + weekday header +
+           6×7 aspect-ratio cells): the card keeps its final height while
+           the lazy chunk downloads, so the trend chart and feed don't
+           jump when the heatmap mounts. -->
+      <div class="hp-activity" aria-hidden="true">
+        <div class="hp-title"></div>
+        <div class="hp-wrap">
+          <div class="hp-weekdays">
+            {#each { length: 7 } as _, i (i)}<span class="hp-weekday"></span>{/each}
+          </div>
+          <div class="hp-grid">
+            {#each { length: 42 } as _, i (i)}<span class="hp-cell"></span>{/each}
+          </div>
+        </div>
+      </div>
     {/if}
   </section>
 
@@ -353,10 +369,10 @@
       {/if}
     </label>
 
-    <div class="hist-seg" role="group" aria-label={$t('goalsPage.history.stateLabel')}>
+    <div class="segctl hist-seg" role="group" aria-label={$t('goalsPage.history.stateLabel')}>
       {#each HISTORY_STATE_FILTERS as s (s)}
         <button
-          class={{ active: historyStateFilter === s }}
+          class={['segctl-btn', { active: historyStateFilter === s }]}
           aria-pressed={historyStateFilter === s}
           onclick={() => (historyStateFilter = s)}
         >
@@ -366,10 +382,10 @@
       {/each}
     </div>
 
-    <div class="hist-seg" role="group" aria-label={$t('goalsPage.history.rangeLabel')}>
+    <div class="segctl hist-seg" role="group" aria-label={$t('goalsPage.history.rangeLabel')}>
       {#each HISTORY_RANGE_OPTIONS as r (r)}
         <button
-          class={{ active: historyRangeDays === r }}
+          class={['segctl-btn', { active: historyRangeDays === r }]}
           aria-pressed={historyRangeDays === r}
           onclick={() => (historyRangeDays = r)}
         >
@@ -552,6 +568,49 @@
     gap: var(--s2);
     padding: var(--s5);
   }
+  /* Chunk-loading skeleton: mirrors StreakHeatmap's year view metrics —
+     .view-title-row (32px), .weekday-row (7 cols, 4px gap, 4px bottom) and
+     .day-grid (7 cols, 4px gap, aspect-ratio cells) — so the calendar card
+     holds its final height at any rail width and nothing below jumps. */
+  .hp-activity {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--s2);
+    width: 100%;
+  }
+  .hp-title {
+    min-height: 32px;
+    width: 100%;
+    margin-bottom: var(--s2);
+  }
+  .hp-wrap {
+    width: 100%;
+    max-width: 560px;
+    margin: 0 auto;
+  }
+  .hp-weekdays {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 4px;
+    margin-bottom: 4px;
+  }
+  .hp-weekday {
+    /* Real .weekday is an empty-height caption span: 11px font on a
+       16.5px line — match it so the skeleton is pixel-exact. */
+    height: 16.5px;
+  }
+  .hp-grid {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 4px;
+  }
+  .hp-cell {
+    aspect-ratio: 1;
+    border: 1px solid var(--border-light);
+    border-radius: calc(var(--r) * 0.6);
+    background: var(--elevated);
+  }
   .hist-trend {
     flex: 1 0 150px;
   }
@@ -629,36 +688,8 @@
     border: none;
     cursor: pointer;
   }
-  .hist-seg {
-    display: flex;
-    height: 32px;
-    padding: 2px;
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-  }
-  .hist-seg button {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--s1_5);
-    padding: 0 var(--s2_5);
-    font-size: 12px;
-    white-space: nowrap;
-    color: var(--text-secondary);
-    background: none;
-    border: none;
-    border-radius: var(--r);
-    cursor: pointer;
-    transition:
-      color var(--t-fast),
-      background var(--t-fast);
-  }
-  .hist-seg button:hover {
-    background: var(--hover);
-  }
-  .hist-seg button.active {
-    color: var(--xp);
-    background: color-mix(in srgb, var(--xp) 14%, transparent);
-  }
+  /* Filter chip groups — shared .segctl chrome; only the count badge
+     stays local. */
   .hist-seg-count {
     font-family: var(--font-mono);
     font-size: 10px;
@@ -832,7 +863,6 @@
     }
     .hist-seg {
       max-width: 100%;
-      overflow-x: auto;
     }
     .hist-ev-time {
       display: none;

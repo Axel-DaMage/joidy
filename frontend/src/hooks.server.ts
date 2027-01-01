@@ -46,6 +46,15 @@ export const handle: Handle = async ({ event, resolve }) => {
         augmentCspWithWsUrl(augmented, process.env.PUBLIC_YJS_URL),
         process.env.PUBLIC_YJS_PORT
       );
+      // Share tunnel (#2572): the share-proxy ingress marks tunneled requests
+      // with X-Share-Ingress. A guest's collab WebSocket is same-origin
+      // (wss://<tunnel-host>/yjs — the proxy path-routes it to yjs), which
+      // CSP3 'self' does not cover on every engine, so whitelist the request
+      // origin's ws scheme explicitly. The header is spoofable on direct
+      // access, but it can only ever widen connect-src for the requester.
+      if (event.request.headers.get('x-share-ingress') === '1') {
+        augmented = augmentCspWithWsUrl(augmented, `wss://${event.url.host}`);
+      }
       response.headers.set('Content-Security-Policy', augmented);
     }
   }

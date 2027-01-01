@@ -381,6 +381,33 @@ body.zen-mode-active .app-shell {
   position: relative;
 }
 
+/* Ritual day actions ("Do Startup" / "Close day"): occasional actions, not
+   primary chrome — hidden until the header is hovered or a header control
+   takes focus. `visibility` (not just opacity) keeps them out of the tab
+   order and pointer path while hidden; :focus-within still reveals them
+   for keyboard users tabbing through the header. Scoped to real hover so
+   touch layouts keep the buttons always visible (same convention as the
+   nav-item hover labels below). */
+@media (hover: hover) and (pointer: fine) {
+  .header-ritual-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s2);
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity var(--t-fast) ease,
+      visibility 0s linear var(--t-fast);
+  }
+
+  .app-header:hover .header-ritual-actions,
+  .app-header:focus-within .header-ritual-actions {
+    opacity: 1;
+    visibility: visible;
+    transition: opacity var(--t-fast) ease;
+  }
+}
+
 
 .app-sidebar {
   grid-area: sidebar;
@@ -757,6 +784,54 @@ textarea.input {
 
 .tag-chip button:hover {
   opacity: 1;
+}
+
+/* ── Segmented controls ────────────────────────────────────────────────────────
+   Shared chip-style toggle pairs: every button carries its own 1px border so
+   active and inactive states have identical box metrics — only color changes. */
+.segctl {
+  display: inline-flex;
+  gap: var(--s1);
+  flex-wrap: wrap;
+}
+
+.segctl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  font-family: var(--font-mono);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    border-color var(--t-fast),
+    color var(--t-fast),
+    background var(--t-fast);
+}
+
+.segctl-btn:hover {
+  color: var(--text-primary);
+  border-color: var(--text-muted);
+}
+
+.segctl-btn.active,
+.segctl-btn[aria-pressed='true'] {
+  border-color: var(--xp);
+  color: var(--xp);
+  background: color-mix(in srgb, var(--xp) 10%, transparent);
+}
+
+.segctl-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 /* ── Progress bars ───────────────────────────────────────────────────────────── */

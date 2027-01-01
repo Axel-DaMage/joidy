@@ -7,8 +7,9 @@ from typing import Any
 from config import settings
 from database import get_db
 from fastapi import APIRouter, Depends, HTTPException, Request
+from models.user import User, UserRole
 from pydantic import BaseModel
-from services import collab_service, inbox_service
+from services import collab_service, inbox_service, learn_vault_service, template_service
 from services.auth_service import get_current_user, hash_password
 from services.env_file import (  # noqa: F401  (ENV_FILE re-exported)
     ENV_FILE,
@@ -19,11 +20,16 @@ from services.env_file import (  # noqa: F401  (ENV_FILE re-exported)
 )
 from services.inbox_service import InboxConflictError, InboxValidationError
 from services.joidy_vault_writer import (
+    DAILY_NOTE_DATE_FORMATS,
     get_daily_dir,
     get_objectives_dir,
     get_skills_dir,
     validate_managed_folder,
 )
+from services.template_service import TemplatesValidationError
+from services.vault_paths import user_vault_subdir
+from services.vault_provision import provision_vault
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -32,10 +38,12 @@ router = APIRouter(prefix="/config", tags=["config"])
 
 CONFIG_KEYS = {
     "gemini_api_key": "GEMINI_API_KEY",
-    "obsidian_vault_path": "OBSIDIAN_VAULT_PATH",
+    "vault_path": "JOIDY_VAULT_PATH",
     "daily_notes_folder": "DAILY_NOTES_FOLDER",
+    "daily_notes_date_format": "DAILY_NOTES_DATE_FORMAT",
     "vault_objectives_folder": "VAULT_OBJECTIVES_FOLDER",
     "vault_skills_folder": "VAULT_SKILLS_FOLDER",
+    "vault_attachments_folder": "VAULT_ATTACHMENTS_FOLDER",
     "github_token": "GITHUB_TOKEN",
     "github_username": "GITHUB_USERNAME",
     "github_client_id": "GITHUB_CLIENT_ID",
@@ -62,6 +70,19 @@ CONFIG_KEYS = {
     "git_sync_merge_strategy": "GIT_SYNC_MERGE_STRATEGY",
 }
 
+# Deprecated config keys kept working during the transition (#2492): GET
+# mirrors the canonical value onto them, POST accepts them and writes the
+# canonical env var. The canonical key wins when both are sent.
+DEPRECATED_CONFIG_KEY_ALIASES = {
+    "obsidian_vault_path": "vault_path",
+}
+
+# Deprecated env vars still honored as read fallbacks when the canonical
+# key is absent from .env (existing installs, #2492).
+DEPRECATED_ENV_FALLBACKS = {
+    "JOIDY_VAULT_PATH": "OBSIDIAN_VAULT_PATH",
+}
+
 # Keys where an empty string is a deliberate "clear" request (e.g. the GitHub
 # disconnect flow sends ``github_token: ""`` to wipe the stored token). For
 # every other key an empty value means "not provided": writing it into .env
@@ -72,11 +93,17 @@ CONFIG_KEYS = {
 # (#1811); "" resets it to the default managed inbox folder.
 # ``public_url`` is also DB-backed (``system_config``, #771); "" un-configures
 # the public base URL used for share links and guest collab WebSockets.
+# ``vault_templates_folder`` is DB-backed too (#2530); "" resets it to the
+# default templates folder.
+# ``vault_learn_folder`` is DB-backed as well (#2717); "" resets it to
+# ``Aprendizaje``.
 CLEARABLE_KEYS = {
     "github_token",
     "github_username",
     "daily_notes_folder",
     "vault_inbox_folder",
+    "vault_templates_folder",
+    "vault_learn_folder",
     "public_url",
     # Public (non-secret) value, so "" is an unambiguous "clear the topic"
     # request — the Gmail push-watch settings row uses it to un-configure
@@ -86,10 +113,12 @@ CLEARABLE_KEYS = {
 
 PUBLIC_KEYS = {
     "gemini_api_key": False,
-    "obsidian_vault_path": True,
+    "vault_path": True,
     "daily_notes_folder": True,
+    "daily_notes_date_format": True,
     "vault_objectives_folder": True,
     "vault_skills_folder": True,
+    "vault_attachments_folder": True,
     "github_token": False,
     "github_username": True,
     "github_client_id": False,
@@ -119,6 +148,30 @@ PUBLIC_KEYS = {
 }
 
 
+# DB-backed keys any authenticated user may write (#2595): they scope to the
+# caller's own tenancy root via ``scoped_config_key``. Everything else —
+# ``.env`` keys (vault path, managed folder names, git sync, secrets) and the
+# deployment-wide ``public_url`` — is global and admin-only for non-bootstrap
+# users.
+_PER_USER_CONFIG_KEYS = {"vault_inbox_folder", "vault_templates_folder", "vault_learn_folder"}
+
+
+def _require_global_config_rights(db: Session, user_id: int | None, keys: list[str]) -> None:
+    """Fail a global config write for a non-admin non-bootstrap user (#2595).
+
+    Per-user vault preferences are always allowed; env-backed and
+    deployment-wide keys need an ``admin`` role. The bootstrap owner
+    (``user_id == 1``) is the deployment owner — never gated.
+    """
+    if not user_id or int(user_id) <= 1:
+        return
+    if set(keys) <= _PER_USER_CONFIG_KEYS:
+        return
+    user = db.get(User, user_id)
+    if user is None or user.role != UserRole.ADMIN:
+        raise HTTPException(status_code=403, detail="Requires an admin account")
+
+
 def _configured(value: str | None) -> bool:
     """True when a value is present and not a shipped placeholder.
 
@@ -132,10 +185,14 @@ def _configured(value: str | None) -> bool:
 
 class ConfigResponse(BaseModel):
     gemini_api_key: str | None = None
+    vault_path: str | None = None
+    # Deprecated mirror of vault_path — returned during the transition (#2492).
     obsidian_vault_path: str | None = None
     daily_notes_folder: str | None = None
+    daily_notes_date_format: str | None = None
     vault_objectives_folder: str | None = None
     vault_skills_folder: str | None = None
+    vault_attachments_folder: str | None = None
     github_username: str | None = None
     github_token: str | None = None
     github_client_id: str | None = None
@@ -150,6 +207,8 @@ class ConfigResponse(BaseModel):
     app_env: str | None = None
     ritual_day_cutoff_hour: str | None = None
     vault_inbox_folder: str | None = None
+    vault_templates_folder: str | None = None
+    vault_learn_folder: str | None = None
     public_url: str | None = None
     git_sync_enabled: str | None = None
     git_sync_commit_interval: str | None = None
@@ -160,11 +219,18 @@ class ConfigResponse(BaseModel):
 
 class ConfigUpdate(BaseModel):
     gemini_api_key: str | None = None
+    vault_path: str | None = None
+    # Deprecated alias accepted during the transition — writes go to
+    # vault_path / JOIDY_VAULT_PATH (#2492).
     obsidian_vault_path: str | None = None
     daily_notes_folder: str | None = None
+    daily_notes_date_format: str | None = None
     vault_objectives_folder: str | None = None
     vault_skills_folder: str | None = None
+    vault_attachments_folder: str | None = None
     vault_inbox_folder: str | None = None
+    vault_templates_folder: str | None = None
+    vault_learn_folder: str | None = None
     public_url: str | None = None
     github_token: str | None = None
     github_username: str | None = None
@@ -191,13 +257,19 @@ class ConfigUpdate(BaseModel):
 
 
 @router.get("", response_model=ConfigResponse, dependencies=[Depends(get_current_user)])
-def get_config(db: Session = Depends(get_db)) -> Any:
+def get_config(db: Session = Depends(get_db), user_id: int = Depends(get_current_user)) -> Any:
     env_vars = read_env()
     configured = []
     response_data = {}
 
     for short_key, env_key in CONFIG_KEYS.items():
         value = env_vars.get(env_key, "")
+        if not value:
+            # Deprecated env var fallback: an existing .env that only carries
+            # the old name still reports its value under the canonical key.
+            legacy_env = DEPRECATED_ENV_FALLBACKS.get(env_key)
+            if legacy_env:
+                value = env_vars.get(legacy_env, "")
         is_public = PUBLIC_KEYS.get(short_key, False)
 
         if _configured(value):
@@ -208,15 +280,39 @@ def get_config(db: Session = Depends(get_db)) -> Any:
         else:
             response_data[short_key] = None
 
+    # Per-user vault root (#2595): non-bootstrap users see their own tenancy
+    # root — ``{host_vault}/.users/{id}`` — so client-side source_path
+    # construction lands inside their subtree and ``normalize_source_path``
+    # maps it back under the right confinement boundary.
+    subdir = user_vault_subdir(user_id)
+    if subdir and response_data.get("vault_path"):
+        response_data["vault_path"] = f"{str(response_data['vault_path']).rstrip('/')}/{subdir}"
+
     # Managed vault inbox folder (#1811): DB-backed setting — the effective
     # value is always present (default "0 - Inbox"); it only counts as
     # "configured" when the user stored a custom name.
     from repositories import ConfigRepository
 
-    stored_inbox = ConfigRepository(db).get(inbox_service.INBOX_FOLDER_CONFIG_KEY)
-    response_data["vault_inbox_folder"] = inbox_service.get_inbox_folder(db)
+    stored_inbox = ConfigRepository(db).get(inbox_service._inbox_config_key(user_id))
+    response_data["vault_inbox_folder"] = inbox_service.get_inbox_folder(db, user_id)
     if stored_inbox is not None and stored_inbox.strip():
         configured.append("vault_inbox_folder")
+
+    # Templates folder (#2530): DB-backed like the inbox folder — effective
+    # value always present (default "Templates"); "configured" only when the
+    # user stored a custom name.
+    stored_templates = ConfigRepository(db).get(template_service._templates_config_key(user_id))
+    response_data["vault_templates_folder"] = template_service.get_templates_folder(db, user_id)
+    if stored_templates is not None and stored_templates.strip():
+        configured.append("vault_templates_folder")
+
+    # Learning-notes folder (#2717): DB-backed like the templates folder —
+    # effective value always present (default "Aprendizaje"); "configured"
+    # only when the user stored a custom name.
+    stored_learn = ConfigRepository(db).get(learn_vault_service._learn_config_key(user_id))
+    response_data["vault_learn_folder"] = learn_vault_service.get_learn_folder(db, user_id)
+    if stored_learn is not None and stored_learn.strip():
+        configured.append("vault_learn_folder")
 
     # Public base URL (#771): DB-backed setting used to build absolute share
     # links and the guest collab WebSocket URL. Absent by default — share
@@ -225,11 +321,18 @@ def get_config(db: Session = Depends(get_db)) -> Any:
     if response_data["public_url"]:
         configured.append("public_url")
 
+    # Deprecated aliases mirror their canonical key during the transition
+    # (#2492): old clients keep reading the value they look for.
+    for alias, canonical in DEPRECATED_CONFIG_KEY_ALIASES.items():
+        response_data[alias] = response_data.get(canonical)
+        if canonical in configured:
+            configured.append(alias)
+
     return ConfigResponse(**response_data, configured_keys=configured)
 
 
 @router.post("", dependencies=[Depends(get_current_user)])
-def update_config(update: ConfigUpdate, db: Session = Depends(get_db)) -> Any:
+def update_config(update: ConfigUpdate, db: Session = Depends(get_db), user_id: int = Depends(get_current_user)) -> Any:
     env_vars = read_env()
 
     update_data = update.model_dump(exclude_none=True)
@@ -239,6 +342,19 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)) -> Any:
     # setting (pydantic reads "" as set). Only CLEARABLE_KEYS accept "" as a
     # deliberate clear (#1304).
     update_data = {k: v for k, v in update_data.items() if k in CLEARABLE_KEYS or (v or "").strip()}
+
+    # Tenancy boundary (#2595): non-admin users may only write the per-user
+    # system_config keys — the .env vault path / managed folder names / git
+    # sync / secrets and ``public_url`` are deployment-global.
+    _require_global_config_rights(db, user_id, list(update_data.keys()))
+
+    # Deprecated config keys fold onto their canonical key (#2492): the
+    # canonical key wins when both are provided; the write below persists
+    # the canonical env var either way.
+    for alias, canonical in DEPRECATED_CONFIG_KEY_ALIASES.items():
+        if alias in update_data:
+            alias_value = update_data.pop(alias)
+            update_data.setdefault(canonical, alias_value)
 
     # Validate git_sync_* settings before any side-effecting updates (such as
     # vault_inbox_folder rename) so invalid values fail the whole request cleanly.
@@ -264,6 +380,19 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)) -> Any:
                 status_code=400,
                 detail="Invalid value for 'git_sync_enabled': must be a boolean ('true' or 'false')",
             )
+    # Daily-note date format (#2482): preset enum only — raw strftime input
+    # is never honored (joidy_vault_writer maps the preset to fixed patterns).
+    if "daily_notes_date_format" in update_data:
+        fmt = update_data["daily_notes_date_format"].strip()
+        if fmt not in DAILY_NOTE_DATE_FORMATS:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Invalid value for 'daily_notes_date_format': must be one of {', '.join(DAILY_NOTE_DATE_FORMATS)}"
+                ),
+            )
+        update_data["daily_notes_date_format"] = fmt
+
     if "git_sync_merge_strategy" in update_data:
         normalized = update_data["git_sync_merge_strategy"].strip().strip("'\"").lower()
         if normalized not in ("merge", "rebase"):
@@ -280,11 +409,32 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)) -> Any:
     if "vault_inbox_folder" in update_data:
         raw_inbox = update_data.pop("vault_inbox_folder")
         try:
-            inbox_folder_result = inbox_service.set_inbox_folder(db, raw_inbox)
+            inbox_folder_result = inbox_service.set_inbox_folder(db, raw_inbox, user_id)
         except InboxValidationError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except InboxConflictError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    # Vault templates folder (#2530): DB-backed like vault_inbox_folder, but
+    # read-only — setting it never creates/renames vault folders.
+    templates_folder_result: dict | None = None
+    if "vault_templates_folder" in update_data:
+        raw_templates = update_data.pop("vault_templates_folder")
+        try:
+            templates_folder_result = template_service.set_templates_folder(db, raw_templates, user_id)
+        except TemplatesValidationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    # Learning-notes folder (#2717): DB-backed like vault_templates_folder.
+    # Notes re-derive (and physically move to) their location on the next
+    # sync, so a rename never requires the user to move files by hand.
+    learn_folder_result: dict | None = None
+    if "vault_learn_folder" in update_data:
+        raw_learn = update_data.pop("vault_learn_folder")
+        try:
+            learn_folder_result = learn_vault_service.set_learn_folder(db, raw_learn, user_id)
+        except learn_vault_service.LearnFolderValidationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     # Public base URL for share links / guest collab (#771): DB-backed like
     # vault_inbox_folder — changing it must not require a container restart.
@@ -296,16 +446,38 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)) -> Any:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     # Detect vault path change — Docker bind mounts are immutable, so changing
-    # OBSIDIAN_VAULT_PATH requires recreating the worker/api containers for the
-    # new path to take effect (#784).
-    old_vault = env_vars.get("OBSIDIAN_VAULT_PATH", "")
-    new_vault = update_data.get("obsidian_vault_path", "")
+    # JOIDY_VAULT_PATH requires recreating the worker/api containers for the
+    # new path to take effect (#784). The deprecated OBSIDIAN_VAULT_PATH
+    # counts as the current value on installs that never migrated (#2492).
+    old_vault = env_vars.get("JOIDY_VAULT_PATH") or env_vars.get("OBSIDIAN_VAULT_PATH", "")
+    new_vault = update_data.get("vault_path", "")
     vault_changed = bool(new_vault) and new_vault != old_vault
+
+    # Restart-notice baselines: the AI and vault-git-sync settings are
+    # consumed by the ai-service / worker processes (not the API), so a
+    # change flags requires_restart for the panel (#42 pattern). Snapshot the
+    # pre-save .env values BEFORE the persistence loop mutates env_vars —
+    # the settings panel posts its whole config object on every save, so
+    # key presence alone used to flag a restart on every save (false
+    # positive); only an actual value change may trigger the notice.
+    ai_keys = {"openai_api_key", "openai_base_url", "llm_model", "embedding_model", "gemini_api_key"}
+    git_sync_keys = {
+        "git_sync_enabled",
+        "git_sync_commit_interval",
+        "git_sync_push_interval",
+        "git_sync_merge_strategy",
+    }
+    old_restart_values = {
+        short_key: env_vars.get(env_key, "")
+        for short_key, env_key in CONFIG_KEYS.items()
+        if short_key in ai_keys | git_sync_keys
+    }
 
     managed_folder_defaults = {
         "daily_notes_folder": "Diario",
         "vault_objectives_folder": "Objetivos",
         "vault_skills_folder": "Habilidades",
+        "vault_attachments_folder": "attachments",
     }
     # Only the keys actually being changed go to write_env (#2142): it
     # re-reads the file under an exclusive lock and preserves every line it
@@ -352,7 +524,7 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)) -> Any:
     # new vault too (best-effort — a not-yet-mounted path simply no-ops; the
     # startup pass retries once the stack is recreated, #784).
     if vault_changed:
-        inbox_service.ensure_inbox_folder(db)
+        inbox_service.ensure_inbox_folder(db, user_id)
 
     # Eagerly materialize the configured managed folders (#1819): before this
     # they appeared only on first lazy write, so a folder renamed via
@@ -362,13 +534,17 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)) -> Any:
     # reachable. On-disk rename/adopt of a previous folder is deliberately
     # out of scope — only the inbox owns that matrix (#1811).
     if vault_changed or (managed_folder_defaults.keys() & update_data.keys()):
-        get_daily_dir()
-        get_objectives_dir()
-        get_skills_dir()
+        get_daily_dir(user_id)
+        get_objectives_dir(user_id)
+        get_skills_dir(user_id)
 
     result: dict = {"status": "ok", "message": "Configuration updated."}
     if inbox_folder_result is not None:
         result["vault_inbox_folder"] = inbox_folder_result
+    if templates_folder_result is not None:
+        result["vault_templates_folder"] = templates_folder_result
+    if learn_folder_result is not None:
+        result["vault_learn_folder"] = learn_folder_result
     if vault_changed:
         result["requires_restart"] = True
         result["restart_reason"] = (
@@ -376,22 +552,24 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)) -> Any:
             "recreate the stack for the new path to take effect: "
             "docker compose up -d --force-recreate worker api"
         )
-    # AI provider settings are consumed by the ai-service process (not the API):
-    # flag a restart so the panel can prompt the user (#42 pattern).
-    ai_keys = {"openai_api_key", "openai_base_url", "llm_model", "embedding_model", "gemini_api_key"}
-    if ai_keys & update_data.keys():
+
+    # AI provider / git-sync settings are consumed by the ai-service and
+    # worker processes (not the API): flag a restart so the panel can prompt
+    # the user (#42 pattern) — but only when a submitted value actually
+    # differs from the pre-save .env value captured above.
+    def _restart_value_changed(keys: set[str]) -> bool:
+        return any(
+            key in update_data and str(update_data[key]).strip() != str(old_restart_values.get(key, "")).strip()
+            for key in keys
+        )
+
+    if _restart_value_changed(ai_keys):
         result["requires_restart"] = True
         result["restart_reason"] = (
             "Cambios en la IA: reinicia el servicio de IA para aplicarlos "
             "(docker compose restart ai-service o el botón de Servicios)."
         )
-    git_sync_keys = {
-        "git_sync_enabled",
-        "git_sync_commit_interval",
-        "git_sync_push_interval",
-        "git_sync_merge_strategy",
-    }
-    if git_sync_keys & update_data.keys():
+    if _restart_value_changed(git_sync_keys):
         result["requires_restart"] = True
         git_sync_notice = (
             "Vault Git Sync settings updated: restart the worker service to apply them (docker compose restart worker)."
@@ -401,28 +579,64 @@ def update_config(update: ConfigUpdate, db: Session = Depends(get_db)) -> Any:
     return result
 
 
+# DB-backed keys (``system_config``, not .env) accepted by POST /config.
+# Listed by GET /config/keys so `joidy config set` accepts them (#1825).
+SYSTEM_CONFIG_KEYS = (
+    "vault_inbox_folder",
+    "vault_templates_folder",
+    "vault_learn_folder",
+    "public_url",
+)
+
+
 @router.get("/keys", dependencies=[Depends(get_current_user)])
 def get_available_keys() -> Any:
-    return {
-        "keys": [
-            {
-                "key": short_key,
-                "env_key": env_key,
-                "public": PUBLIC_KEYS.get(short_key, False),
-                "description": get_key_description(short_key),
-            }
-            for short_key, env_key in CONFIG_KEYS.items()
-        ]
-    }
+    keys = [
+        {
+            "key": short_key,
+            "env_key": env_key,
+            "public": PUBLIC_KEYS.get(short_key, False),
+            "description": get_key_description(short_key),
+        }
+        for short_key, env_key in CONFIG_KEYS.items()
+    ]
+    keys.extend(
+        {
+            "key": key,
+            "env_key": None,
+            "public": True,
+            "description": get_key_description(key),
+        }
+        for key in SYSTEM_CONFIG_KEYS
+    )
+    keys.extend(
+        {
+            "key": alias,
+            "env_key": None,
+            "public": PUBLIC_KEYS.get(canonical, False),
+            "description": get_key_description(alias),
+            "deprecated": True,
+            "alias_of": canonical,
+        }
+        for alias, canonical in DEPRECATED_CONFIG_KEY_ALIASES.items()
+    )
+    return {"keys": keys}
 
 
 def get_key_description(key: str) -> str:
     descriptions = {
         "gemini_api_key": "API key for Google Gemini AI",
-        "obsidian_vault_path": "Path to your Obsidian vault (supports ~ for home-relative, expanded by `joidy up`)",
+        "vault_path": "Path to your vault (supports ~ for home-relative, expanded by `joidy up`)",
+        "obsidian_vault_path": "Deprecated alias for vault_path — writes go to JOIDY_VAULT_PATH",
         "daily_notes_folder": "Relative folder inside your vault for daily notes",
+        "daily_notes_date_format": "Date format preset for daily-note filenames and titles",
         "vault_objectives_folder": "Relative folder inside your vault for managed goal files",
         "vault_skills_folder": "Relative folder inside your vault for the generated skills overview",
+        "vault_attachments_folder": "Relative folder inside your vault for note attachments (images/files, #2495)",
+        "vault_inbox_folder": "Relative folder inside your vault for unified inbox captures",
+        "vault_templates_folder": "Relative folder inside your vault for note templates",
+        "vault_learn_folder": "Relative folder inside your vault for managed learning-path notes",
+        "public_url": "Public base URL for share links and guest collaboration",
         "github_token": "GitHub Personal Access Token",
         "github_username": "GitHub username",
         "github_client_id": "GitHub OAuth App client ID",
@@ -433,7 +647,7 @@ def get_key_description(key: str) -> str:
         "telegram_allowed_user_id": "Your Telegram user ID",
         "telegram_webhook_secret": "Secret token Telegram sends on each webhook call",
         "secret_key": "Session signing secret key",
-        "app_env": "Application environment (development/production)",
+        "app_env": "Application environment (development/production/test/desktop)",
         "ritual_day_cutoff_hour": "Local hour (0-23) at which the ritual day rolls over (default 4)",
         "git_sync_enabled": "Enable automated vault git sync in the worker (true/false)",
         "git_sync_commit_interval": "Seconds between automatic vault git commits (default 30)",
@@ -467,6 +681,8 @@ def get_gamification_config() -> Any:
 
 class SetupRequest(BaseModel):
     auth_password: str
+    vault_path: str | None = None
+    # Deprecated alias for vault_path — still accepted (#2492).
     obsidian_vault_path: str | None = None
 
 
@@ -634,16 +850,17 @@ def perform_setup(request: Request, req: SetupRequest, db: Session = Depends(get
     # path used to persist verbatim — newlines forged extra KEY= lines and
     # $(...) executed on the next `make` invocation that sourced the file.
     vault_path: str | None = None
-    if req.obsidian_vault_path:
+    raw_vault_path = req.vault_path or req.obsidian_vault_path
+    if raw_vault_path:
         try:
-            vault_path = validate_env_value("OBSIDIAN_VAULT_PATH", req.obsidian_vault_path)
+            vault_path = validate_env_value("JOIDY_VAULT_PATH", raw_vault_path)
         except ValueError as exc:
-            logger.warning("Invalid obsidian_vault_path rejected during setup")
-            raise HTTPException(status_code=400, detail="Invalid obsidian_vault_path") from exc
+            logger.warning("Invalid vault_path rejected during setup")
+            raise HTTPException(status_code=400, detail="Invalid vault_path") from exc
 
     env_vars["AUTH_PASSWORD"] = hash_password(req.auth_password)
     if vault_path:
-        env_vars["OBSIDIAN_VAULT_PATH"] = vault_path
+        env_vars["JOIDY_VAULT_PATH"] = vault_path
 
     # Always mint a fresh SECRET_KEY on successful setup (#1292): rotating it
     # invalidates any tokens signed before setup completed (e.g. under a
@@ -659,7 +876,7 @@ def perform_setup(request: Request, req: SetupRequest, db: Session = Depends(get
     # longer gets clobbered by this snapshot.
     persisted = {
         key: env_vars[key]
-        for key in ("AUTH_PASSWORD", "OBSIDIAN_VAULT_PATH", "SECRET_KEY", "INTERNAL_API_TOKEN")
+        for key in ("AUTH_PASSWORD", "JOIDY_VAULT_PATH", "SECRET_KEY", "INTERNAL_API_TOKEN")
         if key in env_vars
     }
 
@@ -675,8 +892,60 @@ def perform_setup(request: Request, req: SetupRequest, db: Session = Depends(get
     settings.secret_key = env_vars["SECRET_KEY"]
     settings.internal_api_token = env_vars["INTERNAL_API_TOKEN"]
     if vault_path:
-        os.environ["OBSIDIAN_VAULT_PATH"] = vault_path
-        settings.obsidian_vault_path = vault_path
+        os.environ["JOIDY_VAULT_PATH"] = vault_path
+        settings.vault_path = vault_path
+
+    # First-boot admin identity (#2586): bind the users row to the credential
+    # just persisted. The users-table migration seeds id=1 at API boot —
+    # possibly with an empty password_hash when AUTH_PASSWORD was unset — so
+    # update an existing row rather than blindly inserting; insert when the
+    # table is empty (e.g. a database provisioned before the migration ran).
+    # ``username="user"`` matches the default the login form and CLI already
+    # send. Best-effort like provision_vault: AUTH_PASSWORD remains the
+    # fallback credential, so a missing/failed row must not fail setup.
+    try:
+        user = db.get(User, 1)
+        if user is None:
+            db.add(
+                User(
+                    id=1,
+                    username="user",
+                    password_hash=env_vars["AUTH_PASSWORD"],
+                    role=UserRole.ADMIN,
+                )
+            )
+        else:
+            user.password_hash = env_vars["AUTH_PASSWORD"]
+            user.role = UserRole.ADMIN
+            user.must_set_password = False
+        db.commit()
+        # An explicit ``id=1`` insert leaves the ``users.id`` serial sequence at
+        # its start on PostgreSQL — the next auto-assigned id would collide with
+        # the seeded admin. Advance it past the live MAX(id), mirroring the
+        # migration's ``_sync_serial_sequence`` (PG-only; SQLite autoincrements
+        # from MAX(rowid) on its own).
+        if db.get_bind().dialect.name == "postgresql":
+            db.execute(
+                text(
+                    "SELECT setval(pg_get_serial_sequence('users', 'id'), "
+                    "COALESCE((SELECT MAX(id) FROM users), 0) + 1, false)"
+                )
+            )
+            db.commit()
+    except Exception:
+        logger.exception("Failed to seed the admin user row during setup")
+
+    # Zero-config vault (#2491): materialize + seed the vault when it is
+    # missing or empty — covers both the built-in internal vault (no
+    # JOIDY_VAULT_PATH configured) and a fresh user-provided path. A
+    # non-empty vault is an existing user vault and is never touched.
+    # Best-effort: an unwritable path no-ops.
+    try:
+        provision_vault(db)
+    except Exception:
+        logger.exception("Vault provisioning failed during setup")
+
+    if vault_path:
         # Fresh vault → the managed inbox folder exists after setup without
         # any manual action (#1811). Best-effort: an unwritable path no-ops.
         inbox_service.ensure_inbox_folder(db)

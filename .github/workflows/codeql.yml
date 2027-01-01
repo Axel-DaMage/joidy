@@ -42,15 +42,59 @@ jobs:
         id: scope
         uses: ./.github/actions/detect-docs-only
 
+      # Per-language path scoping (#perf-overhaul): each matrix leg only pays
+      # for the CodeQL run its language can actually be affected by — a
+      # frontend-only diff skips the ~50s python extraction, a Python-only
+      # diff skips javascript-typescript. The diff base comes from
+      # detect-docs-only (PR base SHA / last green push SHA), the same
+      # cumulative-diff rule ci.yml uses; empty base, API failure, truncated
+      # diff, or the weekly schedule all keep the full scan (fail-open).
+      # `.github/workflows|actions` changes match BOTH languages — CI
+      # self-tests everything (#2031).
+      - name: Scope analysis to changed paths
+        id: langscope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DOCS_ONLY: ${{ steps.scope.outputs.docs_only }}
+          SCOPE_BASE: ${{ steps.scope.outputs.base }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          LANGUAGE: ${{ matrix.language }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          run=true
+          if [ "$DOCS_ONLY" = "true" ]; then
+            run=false
+          elif [ "$EVENT_NAME" != "schedule" ] && [ -n "$SCOPE_BASE" ]; then
+            CHANGED="$(gh api "repos/${GITHUB_REPOSITORY}/compare/${SCOPE_BASE}...${HEAD_SHA}" \
+              --jq 'if ((.files | length) >= 300) then "" else ([.files[] | .filename, (.previous_filename // empty)] | join("\n")) end' \
+              2>/dev/null || true)"
+            if [ -n "$CHANGED" ]; then
+              case "$LANGUAGE" in
+                python)
+                  PATTERN='\.pyi?$|(^|/)(pyproject\.toml|requirements[^/]*\.txt|Pipfile(\.lock)?|setup\.(py|cfg)|\.python-version)$|^\.github/(workflows|actions)/'
+                  ;;
+                javascript-typescript)
+                  PATTERN='\.(jsx?|tsx?|mjs|cjs|mts|cts)$|(^|/)(package(-lock)?\.json|tsconfig[^/]*\.json)$|^\.github/(workflows|actions)/'
+                  ;;
+                *)
+                  PATTERN='.'
+                  ;;
+              esac
+              printf '%s\n' "$CHANGED" | grep -qE "$PATTERN" || run=false
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "CodeQL $LANGUAGE: run=$run (event=$EVENT_NAME docs_only=$DOCS_ONLY base=${SCOPE_BASE:-none})"
+
       - name: Initialize CodeQL
-        if: steps.scope.outputs.docs_only != 'true'
+        if: steps.langscope.outputs.run == 'true'
         uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: ${{ matrix.language }}
           build-mode: none
 
       - name: Perform CodeQL analysis
-        if: steps.scope.outputs.docs_only != 'true'
+        if: steps.langscope.outputs.run == 'true'
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:${{ matrix.language }}

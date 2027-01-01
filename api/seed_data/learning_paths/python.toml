@@ -1,0 +1,169 @@
+# SPDX-FileCopyrightText: 2025 D4MAG3_WIZ4RD and contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Learning-path seed (#2715, epic #2713) — Python desde cero.
+# Estructura de referencia: tutorial oficial de docs.python.org (licencia
+# PSF, referencia estructural), ossu/computer-science (MIT) y
+# TheAlgorithms/Python (MIT).
+slug = "python"
+title = "Python"
+domain = "software-development"
+description = "Fundamentos de Python: sintaxis, estructuras de datos, funciones, módulos, errores y programación orientada a objetos."
+icon = "file-code"
+sort_order = 20
+
+[[concepts]]
+slug = "py-variables-types"
+title = "Variables y tipos básicos"
+summary = "Asignación dinámica, int/float/str/bool/NoneType y conversión entre tipos — la base de todo programa Python."
+source_url = "https://docs.python.org/3/tutorial/introduction.html"
+study_items = [
+  "Asignar variables y comprobar su tipo con type()",
+  "Convertir entre int, float, str y bool",
+  "Explicar qué es None y cuándo aparece",
+  "Distinguir tipos mutables e inmutables a alto nivel",
+]
+requires = []
+
+[[concepts]]
+slug = "py-operators"
+title = "Operadores y expresiones"
+summary = "Operadores aritméticos (incluidos // y %), comparación, lógicos (and/or/not) y precedencia."
+source_url = "https://docs.python.org/3/reference/expressions.html"
+study_items = [
+  "Usar +, -, *, /, //, % y ** con números",
+  "Comparar valores con ==, !=, <, <=, >, >=",
+  "Componer condiciones con and, or y not",
+  "Predecir resultados según precedencia de operadores",
+]
+requires = ["py-variables-types"]
+
+[[concepts]]
+slug = "py-strings"
+title = "Strings y f-strings"
+summary = "Indexación y slicing de cadenas, métodos comunes y formato de salida con f-strings."
+source_url = "https://docs.python.org/3/tutorial/introduction.html#strings"
+study_items = [
+  "Indexar y hacer slicing de strings (s[0], s[1:4], s[::-1])",
+  "Usar upper, lower, strip, split, join y replace",
+  "Formatear salida con f-strings y especificadores ({x:.2f})",
+  "Verificar pertenencia con in y buscar con find",
+]
+requires = ["py-variables-types"]
+
+[[concepts]]
+slug = "py-control-flow"
+title = "Control de flujo e indentación"
+summary = "if/elif/else, bucles for y while, break/continue y el papel de la indentación como sintaxis."
+source_url = "https://docs.python.org/3/tutorial/controlflow.html"
+study_items = [
+  "Escribir ramas con if/elif/else respetando la indentación",
+  "Iterar con for + range() y sobre colecciones",
+  "Usar while, break y continue correctamente",
+  "Aplicar else en bucles y expresiones ternarias (x if c else y)",
+]
+requires = ["py-operators"]
+
+[[concepts]]
+slug = "py-data-structures"
+title = "Estructuras de datos"
+summary = "list, tuple, dict y set: creación, acceso, mutación y cuándo elegir cada una."
+source_url = "https://docs.python.org/3/tutorial/datastructures.html"
+study_items = [
+  "Crear y mutar listas (append, insert, remove, sort)",
+  "Usar tuplas para datos fijos y desempaquetado",
+  "Modelar datos con diccionarios (claves, get, items)",
+  "Usar sets para unicidad y operaciones de conjunto",
+]
+requires = ["py-variables-types"]
+
+[[concepts]]
+slug = "py-comprehensions"
+title = "Comprehensions"
+summary = "List/dict/set comprehensions y expresiones generadoras: transformar colecciones en una sola expresión."
+source_url = "https://docs.python.org/3/tutorial/datastructures.html#list-comprehensions"
+study_items = [
+  "Reescribir bucles de transformación como list comprehensions",
+  "Filtrar elementos con la cláusula if de una comprehension",
+  "Crear dicts y sets con comprehensions",
+  "Reconocer cuándo una comprehension daña la legibilidad",
+]
+requires = ["py-data-structures", "py-control-flow"]
+
+[[concepts]]
+slug = "py-functions"
+title = "Funciones"
+summary = "def, argumentos posicionales y con nombre, *args/**kwargs, valores por defecto y return."
+source_url = "https://docs.python.org/3/tutorial/controlflow.html#defining-functions"
+study_items = [
+  "Definir funciones con def, parámetros y return",
+  "Usar argumentos por defecto y keyword arguments",
+  "Capturar argumentos variables con *args y **kwargs",
+  "Entender el scope local vs global y la docstring",
+]
+requires = ["py-control-flow"]
+
+[[concepts]]
+slug = "py-errors-exceptions"
+title = "Errores y excepciones"
+summary = "try/except/else/finally, capturar excepciones específicas y lanzar errores propios con raise."
+source_url = "https://docs.python.org/3/tutorial/errors.html"
+study_items = [
+  "Capturar excepciones específicas con try/except",
+  "Usar else y finally en bloques try",
+  "Lanzar errores con raise y mensajes descriptivos",
+  "Leer un traceback para localizar la causa",
+]
+requires = ["py-control-flow"]
+
+[[concepts]]
+slug = "py-files-io"
+title = "Archivos y rutas"
+summary = "Leer y escribir archivos con open + with, modos de apertura y manejo de rutas con pathlib."
+source_url = "https://docs.python.org/3/tutorial/inputoutput.html#reading-and-writing-files"
+study_items = [
+  "Leer un archivo completo con open() dentro de with",
+  "Escribir y agregar contenido con modos 'w' y 'a'",
+  "Construir rutas portables con pathlib.Path",
+  "Manejar FileNotFoundError al leer archivos",
+]
+requires = ["py-strings", "py-control-flow"]
+
+[[concepts]]
+slug = "py-modules-imports"
+title = "Módulos e imports"
+summary = "Organizar código en módulos, las formas de import, la stdlib y el patrón __name__ == '__main__'."
+source_url = "https://docs.python.org/3/tutorial/modules.html"
+study_items = [
+  "Importar módulos con import, from...import y alias",
+  "Usar módulos de la stdlib (math, json, datetime, os)",
+  "Proteger el punto de entrada con if __name__ == '__main__'",
+  "Separar un script en varios módulos propios",
+]
+requires = ["py-functions"]
+
+[[concepts]]
+slug = "py-classes-oop"
+title = "Clases y OOP básica"
+summary = "Definir clases con __init__, atributos y métodos; instancias, self y una introducción a herencia."
+source_url = "https://docs.python.org/3/tutorial/classes.html"
+study_items = [
+  "Definir una clase con __init__, atributos y métodos",
+  "Crear instancias y entender el papel de self",
+  "Usar herencia simple y super() para extender comportamiento",
+  "Implementar __repr__ para representaciones legibles",
+]
+requires = ["py-functions", "py-data-structures"]
+
+[[concepts]]
+slug = "py-venv-packages"
+title = "Entornos virtuales y pip"
+summary = "Aislar dependencias con venv e instalar paquetes con pip; requirements.txt para reproducibilidad."
+source_url = "https://docs.python.org/3/tutorial/venv.html"
+study_items = [
+  "Crear y activar un entorno virtual con python -m venv",
+  "Instalar y desinstalar paquetes con pip",
+  "Congelar dependencias con pip freeze > requirements.txt",
+  "Recrear un entorno desde requirements.txt",
+]
+requires = ["py-modules-imports"]

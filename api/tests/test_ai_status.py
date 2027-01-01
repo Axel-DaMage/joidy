@@ -82,6 +82,29 @@ def test_health_probe_caches_result(monkeypatch):
     assert mock_http.call_count == 1
 
 
+def test_health_probe_coalesces_concurrent_misses(monkeypatch):
+    """Concurrent TTL misses share a single /health request (#2276)."""
+    client = _health_client({"ai_enabled": True})
+
+    async def slow_get(*args, **kwargs):
+        await asyncio.sleep(0.05)  # keep the probe open so callers overlap
+        return await client.get(*args, **kwargs)
+
+    inst = MagicMock()
+    inst.get = slow_get
+    inst.__aenter__ = AsyncMock(return_value=inst)
+    inst.__aexit__ = AsyncMock(return_value=None)
+
+    with patch("services.ai_status.http_client", return_value=inst) as mock_http:
+
+        async def _run():
+            return await asyncio.gather(*(ai_service_health() for _ in range(4)))
+
+        results = asyncio.run(_run())
+    assert mock_http.call_count == 1
+    assert all(r == {"ai_enabled": True} for r in results)
+
+
 def test_trigger_embedding_noop_when_module_disabled(monkeypatch):
     """With no provider the task must exit before touching the DB or the
     ai-service — no session is ever opened, so the pool cannot be starved."""

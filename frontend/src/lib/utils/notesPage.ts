@@ -8,7 +8,12 @@ import { page } from '$app/state';
 import { api, type Note } from '$lib/api';
 import { logger } from '$lib/utils/logger';
 import { DEFAULT_GOAL_COLOR } from '$lib/utils/goalColors';
-import { getTodayKey } from '$lib/utils/clock';
+import {
+  getTodayKey,
+  isDailyNoteDateFormat,
+  DEFAULT_DAILY_NOTE_DATE_FORMAT,
+} from '$lib/utils/clock';
+import { isValidFolderPath } from '$lib/utils/onboardingPrefs';
 import {
   extractFrontmatter,
   getFileIcon,
@@ -16,6 +21,7 @@ import {
   type SortMode,
 } from '$lib/utils/fileTree';
 import { showNotification } from '$lib/stores/notifications';
+import { renameFolderMeta } from '$lib/stores/settings';
 import { patchUserSettings } from '$lib/utils/userSettings';
 import { savePref } from '$lib/utils/persistedState';
 import { captureSnapshot } from '$lib/stores/pageSnapshots';
@@ -27,9 +33,6 @@ import {
   deleteNote,
   deleteSelectedNotes,
   aiSuggestions,
-  hasMoreNotes,
-  loadingMore,
-  loadMore,
 } from '$lib/stores/notes';
 import * as ui from '$lib/stores/notesUi';
 
@@ -62,6 +65,17 @@ export function getNoteVisual(note: Note) {
 
 export function normalizeVaultFolder(path: string): string {
   return path.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+}
+
+/**
+ * Mirrors api/services/joidy_vault_writer.py::validate_managed_folder — the
+ * UI resolves the persisted folder through the same safe-default policy so a
+ * note created from the UI and a note written by POST /vault/write-daily
+ * can never land in different folders (#2481).
+ */
+export function resolveManagedFolder(value: string | null | undefined, fallback: string): string {
+  const clean = (value || '').trim();
+  return isValidFolderPath(clean) ? clean : fallback;
 }
 
 export function buildDailySourcePath(vaultPath: string, folder: string, fileName: string): string {
@@ -180,12 +194,23 @@ export async function openDaily() {
 
   const config = await api.config.get();
 
-  const vaultPathVal = (config.obsidian_vault_path || '').trim();
-  const dailyFolder = (config.daily_notes_folder || '').trim();
+  const vaultPathVal = (config.vault_path || '').trim();
+  const rawFolder = (config.daily_notes_folder || '').trim();
 
-  if (!vaultPathVal || !dailyFolder) return;
+  if (!vaultPathVal || !rawFolder) return;
 
-  const today = getTodayKey();
+  // Resolve the persisted folder through the same safe-default policy the
+  // backend applies (validate_managed_folder) — an invalid hand-edited .env
+  // value must point the UI at the same Diario/ fallback, not a divergent
+  // path (#2481).
+  const dailyFolder = resolveManagedFolder(rawFolder, 'Diario');
+  // The filename must match what POST /vault/write-daily produces for the
+  // configured preset (#2482); unknown persisted values fall back to ISO.
+  const dateFormat = isDailyNoteDateFormat(config.daily_notes_date_format)
+    ? config.daily_notes_date_format
+    : DEFAULT_DAILY_NOTE_DATE_FORMAT;
+
+  const today = getTodayKey(undefined, undefined, dateFormat);
   ui.selectedNote.set(null);
   ui.showEditor.set(true);
   ui.editingNew.set(true);
@@ -321,8 +346,49 @@ export async function confirmRename() {
     return;
   }
   ui.renamingNode.set(null);
+  const trimmed = value.trim();
   if (node.type === 'file' && node.note) {
-    await updateNote(node.note.id, { title: value.trim() });
+    await updateNote(node.note.id, { title: trimmed });
+    return;
+  }
+  if (node.type === 'folder') {
+    // A '/' in the input means "full vault-relative path" (nested move);
+    // otherwise the folder keeps its parent and only its name changes.
+    let newPath: string;
+    if (trimmed.includes('/')) {
+      newPath = trimmed;
+    } else {
+      const idx = node.path.lastIndexOf('/');
+      const parent = idx >= 0 ? node.path.slice(0, idx) : '';
+      newPath = parent ? `${parent}/${trimmed}` : trimmed;
+    }
+    if (!isValidFolderPath(newPath) || newPath === node.path) {
+      if (newPath !== node.path) {
+        showNotification(get(t)('settings.vault.folderInvalid'), 'error');
+      }
+      return;
+    }
+    try {
+      await api.folders.rename(node.path, newPath);
+    } catch (e) {
+      logger.error('[notes] Failed to rename folder:', e);
+      showNotification(get(t)('notesPage.renameFolderError'), 'error');
+      return;
+    }
+    // Retarget client-side per-path state: customized icons/colors are keyed
+    // by tree path and by vault-prefixed source_path (file meta), and the
+    // collapsed set holds tree paths.
+    renameFolderMeta(node.path, newPath, get(ui.vaultPath) || '/vault');
+    const collapsed = new Set(get(ui.collapsed));
+    for (const p of [...collapsed]) {
+      if (p === node.path || p.startsWith(`${node.path}/`)) {
+        collapsed.delete(p);
+        collapsed.add(`${newPath}${p.slice(node.path.length)}`);
+      }
+    }
+    ui.collapsed.set(collapsed);
+    if (get(ui.notesPrefsReady)) persist();
+    await refreshTree();
   }
 }
 
@@ -428,23 +494,16 @@ export function handleCreateFolder() {
 }
 
 // ── Preferences persistence ──
-// itemCount/currentScroll are provided by the caller (the sidebar owns the
-// list's scroll position). Mirrors the original page-local persistNotesPrefs.
+// currentScroll is provided by the caller (the sidebar owns the list's scroll
+// position). Mirrors the original page-local persistNotesPrefs.
 // Pure view prefs live under `joidy.notes.*` (device-level, survives logout,
 // #1673); user-scoped state (search text, selected note, vault folder paths,
 // scroll offsets) stays in userSettings, which logout purges (#1325).
-export function persistNotesPrefs(itemCount: number, currentScroll: number) {
-  const treeTop = get(ui.__treeScrollTop);
-  const listTop = get(ui.__listScrollTop);
-  const vm = get(ui.viewMode);
-  const nextTreeScrollTop = vm === 'tree' ? currentScroll : treeTop;
-  const nextListScrollTop = vm === 'list' ? currentScroll : listTop;
-  ui.__treeScrollTop.set(nextTreeScrollTop);
-  ui.__listScrollTop.set(nextListScrollTop);
+export function persistNotesPrefs(currentScroll: number) {
+  ui.__treeScrollTop.set(currentScroll);
 
   savePref('notes', 'panelWidth', get(ui.panelWidth));
   savePref('notes', 'sortMode', get(ui.sortMode));
-  savePref('notes', 'viewMode', vm);
   savePref('notes', 'allCollapsed', get(ui.allCollapsed));
 
   patchUserSettings({
@@ -452,8 +511,7 @@ export function persistNotesPrefs(itemCount: number, currentScroll: number) {
       collapsedPaths: Array.from(get(ui.collapsed)),
       search: get(ui.search),
       selectedNoteId: get(ui.selectedNote)?.id ?? null,
-      treeScrollTop: nextTreeScrollTop,
-      listScrollTop: nextListScrollTop,
+      treeScrollTop: currentScroll,
     },
   });
 }
@@ -466,7 +524,6 @@ export function captureNotesSnapshot() {
     '/notes',
     {
       search: get(ui.search),
-      viewMode: get(ui.viewMode),
       sortMode: get(ui.sortMode),
       allCollapsed: get(ui.allCollapsed),
       collapsedPaths: Array.from(get(ui.collapsed)),
@@ -493,7 +550,7 @@ export function isSortMode(value: unknown): value is SortMode {
 // registers it via use:registerListScrollEl; listScrollEl is a read-only
 // handle — see notesUi.ts). ──
 export function currentItemCount() {
-  return get(ui.viewMode) === 'tree' ? get(ui.flatNodes).length : get(ui.filtered).length;
+  return get(ui.flatNodes).length;
 }
 
 function currentScroll() {
@@ -503,7 +560,7 @@ function currentScroll() {
 }
 
 export function persist() {
-  persistNotesPrefs(currentItemCount(), currentScroll());
+  persistNotesPrefs(currentScroll());
 }
 
 // Scroll events fire per frame — serializing the whole user-settings blob on
@@ -564,37 +621,14 @@ export function onListScroll() {
   // When VirtualList is used (>50 items), the outer .list-scroll container
   // doesn't scroll — VirtualList has its own internal scroll container.
   if (currentItemCount() > 50) return;
-  if (get(ui.viewMode) === 'tree') ui.__treeScrollTop.set(el.scrollTop);
-  else ui.__listScrollTop.set(el.scrollTop);
+  ui.__treeScrollTop.set(el.scrollTop);
   persistSoon();
-  // Infinite scroll for non-virtualized list mode.
-  maybeLoadMore();
-}
-
-// Infinite scroll: load next page when the user is near the bottom.
-export function maybeLoadMore() {
-  if (get(ui.viewMode) !== 'list' || get(ui.search) || get(loadingMore) || !get(hasMoreNotes))
-    return;
-  const el = get(ui.listScrollEl);
-  if (el) {
-    const { scrollTop, scrollHeight, clientHeight } = el;
-    if (scrollHeight - scrollTop - clientHeight < 300) {
-      loadMore();
-    }
-  }
-}
-
-export function handleNearBottom() {
-  if (get(ui.viewMode) !== 'list' || get(ui.search) || get(loadingMore) || !get(hasMoreNotes))
-    return;
-  loadMore();
 }
 
 // Called by VirtualList when its internal scroll position changes.
 export function onVirtualScrollChange(scrollVal: number) {
   if (!get(ui.notesPrefsReady)) return;
   ui.virtualScrollTop.set(scrollVal);
-  if (get(ui.viewMode) === 'tree') ui.__treeScrollTop.set(scrollVal);
-  else ui.__listScrollTop.set(scrollVal);
+  ui.__treeScrollTop.set(scrollVal);
   persistSoon();
 }

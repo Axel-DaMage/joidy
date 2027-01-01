@@ -116,3 +116,45 @@ async def unregister_webhook(user: dict = Depends(get_current_user)) -> Any:
         raise HTTPException(status_code=400, detail=str(exc))
     except httpx.HTTPError:
         raise HTTPException(status_code=502, detail="Telegram API unreachable")
+
+
+# ── Telegram ↔ joidy user linking (#2594) ─────────────────────────────
+#
+# One bot serves every account: these endpoints manage the caller's link.
+# The flow is two-sided — the user mints a short-lived code here, then
+# claims it inside Telegram with ``/link <code>``; ``handle_update`` routes
+# commands to the linked joidy user from then on.
+
+
+@router.get("/link")
+def get_link_status(db: Session = Depends(get_db), user_id: int = Depends(get_current_user)) -> Any:
+    """Whether the caller has a Telegram account linked."""
+    link = telegram_service.get_link(db, user_id)
+    return {
+        "linked": link is not None,
+        "telegram_user_id": link.telegram_user_id if link else None,
+    }
+
+
+@router.post("/link")
+def create_link_code(db: Session = Depends(get_db), user_id: int = Depends(get_current_user)) -> Any:
+    """Mint a ``/link`` code for the caller.
+
+    One pending code per user; minting replaces the previous unclaimed one.
+    Refuses while a link is already claimed — DELETE first to re-link.
+    """
+    if telegram_service.get_link(db, user_id) is not None:
+        raise HTTPException(status_code=409, detail="Telegram account already linked — unlink first")
+    link = telegram_service.create_link_code(db, user_id)
+    return {
+        "code": link.link_code,
+        "expires_in_seconds": telegram_service.LINK_CODE_TTL_MINUTES * 60,
+    }
+
+
+@router.delete("/link")
+def unlink_telegram(db: Session = Depends(get_db), user_id: int = Depends(get_current_user)) -> Any:
+    """Remove the caller's Telegram link."""
+    if not telegram_service.delete_link(db, user_id):
+        raise HTTPException(status_code=404, detail="No Telegram account linked")
+    return {"linked": False}

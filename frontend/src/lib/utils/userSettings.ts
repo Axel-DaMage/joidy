@@ -11,6 +11,9 @@ export interface UserSettings {
     clockStyle?: ClockStyleId;
     /** Palette preset + dynamic switching preferences (#1820). */
     palette?: PalettePrefs;
+    /** UI locale (full BCP-47 tag, e.g. 'es-CL') — mirrors the `joidy:locale`
+     *  device cache so the language pref syncs across devices (#2568). */
+    locale?: string;
   };
   dashboard?: {
     moduleId?: string;
@@ -28,13 +31,17 @@ export interface UserSettings {
   notesUi?: {
     panelWidth?: number;
     sortMode?: string;
-    viewMode?: 'tree' | 'list';
     allCollapsed?: boolean;
     collapsedPaths?: string[];
     search?: string;
     selectedNoteId?: number | null;
     treeScrollTop?: number;
-    listScrollTop?: number;
+    /** Show the `.trash` vault folder in the note tree — folded in from the
+     *  standalone `joidy-show-trash` key (#2556); default on. */
+    showTrash?: boolean;
+    /** Show hidden `.dot` files in the note tree — folded in from the
+     *  standalone `joidy-show-hidden` key (#2556); default off. */
+    showHiddenFiles?: boolean;
   };
   streaksUi?: {
     panelWidth?: number;
@@ -92,6 +99,40 @@ export interface UserSettings {
   editorUi?: {
     /** Vim-style modal editing in the note editor (#1666); default off. */
     vimMode?: boolean;
+    /** Editing surface applied when a note opens (#2556); default wysiwyg.
+     *  `previewMode`/`zenMode` stay transient per session by design — see
+     *  NoteEditor.svelte. */
+    defaultMode?: 'wysiwyg' | 'raw';
+    /** Show the YAML frontmatter block inline — folded in from the
+     *  standalone `joidy-show-frontmatter` key (#2556); default off. */
+    showFrontmatter?: boolean;
+    /** Hide the `# Tags:` metadata line — folded in from the standalone
+     *  `joidy-hide-tags-line` key (#2556); default on. */
+    hideTagsLine?: boolean;
+    /** Browser spellcheck in the editing surfaces (#2555); default off. */
+    spellcheck?: boolean;
+    /** Font stack for the raw markdown editor (#2555); default mono. */
+    fontFamily?: 'mono' | 'sans' | 'serif';
+    /** Editor font size in px — both surfaces (#2555); default 14. */
+    fontSize?: number;
+    /** Line-number gutter in raw mode (#2555); default on. */
+    lineNumbers?: boolean;
+    /** Soft word-wrap in raw mode (#2555); default on. */
+    wordWrap?: boolean;
+    /** Tab display width in raw mode — 2 | 4 | 8 (#2555); default 2. */
+    tabSize?: number;
+    /** Centered readable column with dimmed margins (#2555); default off. */
+    typewriterMode?: boolean;
+    /** Autosave debounce in ms (#2555); bounded 500–30000, default 2000. */
+    autosaveDelayMs?: number;
+  };
+  keybindings?: {
+    /** commandId → chord list override (#2558). Absent key = registry
+     *  defaults; `[]` = the command is explicitly unbound. */
+    overrides?: Record<string, string[]>;
+    /** Extra per-vim-mode bindings — additive, never replace the primary
+     *  scope's chords. scope → commandId → single chord (#2558). */
+    vim?: Partial<Record<'vim-normal' | 'vim-insert', Record<string, string>>>;
   };
   onboarding?: {
     /** Optional wizard steps already answered or skipped (#1819). */
@@ -121,6 +162,10 @@ export interface UserSettings {
     secondaryGoalLimit?: 'auto' | number;
     /** Whether the mandatory Startup lock is enabled (#1807). */
     startupLock?: boolean;
+    /** Remembered Startup route from the takeover's mode picker (#2511) —
+     * when set, the picker is skipped and the ritual opens straight on this
+     * route. Cleared when the user picks a route without "remember". */
+    startupRoute?: 'focus' | 'admin' | 'light' | 'decide_later';
   };
 }
 
@@ -197,6 +242,7 @@ export function mergeUserSettings(
       layers: { ...base.calendarUi?.layers, ...overlay.calendarUi?.layers },
     },
     editorUi: { ...base.editorUi, ...overlay.editorUi },
+    keybindings: { ...base.keybindings, ...overlay.keybindings },
     onboarding: { ...base.onboarding, ...overlay.onboarding },
     vaultFolders: { ...base.vaultFolders, ...overlay.vaultFolders },
     ritual: { ...base.ritual, ...overlay.ritual },
@@ -265,6 +311,15 @@ function applyRemoteBlob(remote: unknown): void {
   if (remote && typeof remote === 'object' && !Array.isArray(remote)) {
     const merged = mergeUserSettings(loadUserSettings(), remote as Partial<UserSettings>);
     localStorage.setItem(KEY, JSON.stringify(merged));
+    // Notify mirror modules (e.g. stores/locale.ts mirrors
+    // `appearance.locale` → `joidy:locale`) so remote values reach the live
+    // app — a DOM event, not a callback registry, so listeners never need to
+    // import this module (the same decoupled pattern as SESSION_RESET_EVENT).
+    if (browser) {
+      window.dispatchEvent(
+        new CustomEvent<UserSettings>(USER_SETTINGS_APPLIED_EVENT, { detail: merged })
+      );
+    }
   }
 }
 
@@ -381,6 +436,68 @@ export function ensureUserSettingsHydrated(): Promise<void> {
       if (remoteSynced && remotePersistPending) scheduleRemotePersist();
     });
   return hydratePromise;
+}
+
+// ── Applied-blob event (#2568) ──────────────────────────────────────────────
+// Dispatched on `window` (detail = the merged settings) after every remote
+// blob merge — hydrate and reconcile. Modules that mirror a blob field into
+// their own store/cache (e.g. stores/locale.ts mirrors `appearance.locale`
+// → `joidy:locale`) listen for it, so they never need to import this module.
+export const USER_SETTINGS_APPLIED_EVENT = 'joidy:user-settings-applied';
+
+// ── Legacy standalone-key migration (#2556) ───────────────────────────────
+// The pre-blob `joidy-*` UI prefs lived as standalone localStorage keys and
+// never synced. Each key is folded into the synced blob ONCE — read, merged
+// (only when the blob carries no value yet; an already-synced pref wins) and
+// deleted — so the migration is silent, non-destructive and idempotent.
+//
+// Audit of the remaining standalone `joidy-*` localStorage surface: theme,
+// icon pack, accent colors, dev mode, timezone, log level, the `joidy.*`
+// persistedState view-prefs and onboarding/PWA flags are device-level prefs —
+// not editor-adjacent — and stay put; `joidy-draft-*`/`joidy-goal-draft-*`
+// hold user note text (purged with user data, unbounded per-note size) and
+// must never ride the synced prefs blob.
+
+interface LegacyKeyMigration {
+  /** Standalone localStorage key. */
+  key: string;
+  /** Blob section the value folds into. */
+  section: 'editorUi' | 'notesUi';
+  /** Field inside that section. */
+  field: string;
+}
+
+const LEGACY_UI_PREF_KEYS: LegacyKeyMigration[] = [
+  { key: 'joidy-show-frontmatter', section: 'editorUi', field: 'showFrontmatter' },
+  { key: 'joidy-hide-tags-line', section: 'editorUi', field: 'hideTagsLine' },
+  { key: 'joidy-show-trash', section: 'notesUi', field: 'showTrash' },
+  { key: 'joidy-show-hidden', section: 'notesUi', field: 'showHiddenFiles' },
+];
+
+/**
+ * Fold the standalone `joidy-*` UI pref keys into the synced blob once and
+ * delete them. Called lazily by the migrated stores' init path — cheap after
+ * the first run because the deletes make every later pass a no-op.
+ */
+export function migrateLegacyUiPrefs(): void {
+  if (typeof localStorage === 'undefined') return;
+  const blob = loadUserSettings();
+  const patch: {
+    editorUi: Record<string, boolean>;
+    notesUi: Record<string, boolean>;
+  } = { editorUi: {}, notesUi: {} };
+  for (const { key, section, field } of LEGACY_UI_PREF_KEYS) {
+    const raw = localStorage.getItem(key);
+    if (raw === null) continue;
+    const existing = (blob[section] as Record<string, unknown> | undefined)?.[field];
+    // Blob wins when the field is already defined — the standalone key is
+    // only a fallback for installs that predate the sync.
+    if (existing === undefined) patch[section][field] = raw === 'true';
+    localStorage.removeItem(key);
+  }
+  if (Object.keys(patch.editorUi).length || Object.keys(patch.notesUi).length) {
+    patchUserSettings(patch as Partial<UserSettings>);
+  }
 }
 
 // Session reset purges the localStorage blob (USER_DATA_KEYS in session.ts);

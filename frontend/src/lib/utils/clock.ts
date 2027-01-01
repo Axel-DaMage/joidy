@@ -22,8 +22,58 @@ export function getTimezone(): string {
   }
 }
 
+// ── Daily-note date format presets (#2482) ─────────────────────────────────
+// Mirrors api/services/joidy_vault_writer.py::DAILY_NOTE_DATE_FORMATS — the
+// setting only accepts these keys, and the FILENAME rendering is always
+// filesystem-safe ('DD/MM/YYYY' renders with dashes, '/' is not a valid
+// path segment).
+export const DAILY_NOTE_DATE_FORMATS = [
+  'YYYY-MM-DD',
+  'DD-MM-YYYY',
+  'MM-DD-YYYY',
+  'DD/MM/YYYY',
+  'YYYYMMDD',
+] as const;
+
+export type DailyNoteDateFormat = (typeof DAILY_NOTE_DATE_FORMATS)[number];
+
+export const DEFAULT_DAILY_NOTE_DATE_FORMAT: DailyNoteDateFormat = 'YYYY-MM-DD';
+
+export function isDailyNoteDateFormat(value: unknown): value is DailyNoteDateFormat {
+  return (
+    typeof value === 'string' && (DAILY_NOTE_DATE_FORMATS as readonly string[]).includes(value)
+  );
+}
+
 /**
- * Today's date key (YYYY-MM-DD) in the given timezone.
+ * Render an ISO date key ('YYYY-MM-DD') under a daily-note preset. The
+ * result is the filename-safe form — the same string used for the file name
+ * and the note's initial title (#2482). Unknown/malformed input passes
+ * through unchanged (same guard style as the other helpers).
+ */
+export function formatDailyDateKey(
+  isoDate: string,
+  format: DailyNoteDateFormat = DEFAULT_DAILY_NOTE_DATE_FORMAT
+): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
+  if (!m) return isoDate;
+  const [, y, mo, d] = m;
+  switch (format) {
+    case 'DD-MM-YYYY':
+    case 'DD/MM/YYYY':
+      return `${d}-${mo}-${y}`;
+    case 'MM-DD-YYYY':
+      return `${mo}-${d}-${y}`;
+    case 'YYYYMMDD':
+      return `${y}${mo}${d}`;
+    default:
+      return isoDate;
+  }
+}
+
+/**
+ * Today's date key in the given timezone — ISO (YYYY-MM-DD) by default, or
+ * the `format` preset's filename-safe rendering (#2482).
  *
  * `toISOString()` returns the *UTC* date, which drifts one day off the
  * user's local date near midnight — daily notes, streaks and check-ins
@@ -31,17 +81,23 @@ export function getTimezone(): string {
  * Returns '1970-01-01' if the timezone is invalid (same guard style as the
  * other helpers).
  */
-export function getTodayKey(tz: string = getTimezone(), date: Date = new Date()): string {
+export function getTodayKey(
+  tz: string = getTimezone(),
+  date: Date = new Date(),
+  format: DailyNoteDateFormat = DEFAULT_DAILY_NOTE_DATE_FORMAT
+): string {
+  let iso: string;
   try {
-    return new Intl.DateTimeFormat('en-CA', {
+    iso = new Intl.DateTimeFormat('en-CA', {
       timeZone: tz,
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',
     }).format(date);
   } catch {
-    return '1970-01-01';
+    iso = '1970-01-01';
   }
+  return formatDailyDateKey(iso, format);
 }
 
 /**

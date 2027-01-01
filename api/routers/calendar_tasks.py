@@ -37,12 +37,12 @@ router = APIRouter(prefix="/calendar", tags=["calendar"])
 logger = logging.getLogger(__name__)
 
 
-def _refresh_daily_note(db: Session) -> None:
+def _refresh_daily_note(db: Session, user_id: int = 1) -> None:
     """Best-effort daily-note refresh after task completion changes (#1814)."""
     try:
         from services.joidy_vault_writer import write_daily
 
-        write_daily(db)
+        write_daily(db, user_id=user_id)
     except Exception:
         logger.warning("Failed to refresh daily note after calendar task completion", exc_info=True)
 
@@ -59,19 +59,26 @@ _PRIORITY_RANK = case(
 )
 
 
-def _xp_event_recorded(db: Session, event_types: tuple[str, ...], dedup_key: str) -> bool:
+def _xp_event_recorded(db: Session, event_types: tuple[str, ...], dedup_key: str, user_id: int = 1) -> bool:
     """True when an ``xp_events`` row already carries this idempotency key.
 
     Uses the indexed ``dedup_key`` column (#1320) instead of scanning and
-    reparsing ``metadata_json`` blobs.
+    reparsing ``metadata_json`` blobs. Dedup keys are per-owner since #2593:
+    the unique index is ``(user_id, event_type, dedup_key)``.
     """
     return (
-        db.query(XPEvent).filter(XPEvent.event_type.in_(event_types), XPEvent.dedup_key == dedup_key).first()
+        db.query(XPEvent)
+        .filter(
+            XPEvent.user_id == user_id,
+            XPEvent.event_type.in_(event_types),
+            XPEvent.dedup_key == dedup_key,
+        )
+        .first()
         is not None
     )
 
 
-def _award_task_xp(db: Session, task: CalendarTask) -> None:
+def _award_task_xp(db: Session, task: CalendarTask, user_id: int = 1) -> None:
     """Award XP for completing a planned task (#1235).
 
     Anti-double-count: a task linked to a goal only awards XP through one
@@ -84,14 +91,14 @@ def _award_task_xp(db: Session, task: CalendarTask) -> None:
     done → undone → done must not mint XP every cycle, so a task earns its
     completion XP once (checked across both completion event types, so
     adding/removing ``start_time`` between toggles cannot mint the other
-    variant either) and a day earns `day_fully_planned` once.
+    variant either) and a day earns `day_fully_planned` once per user.
     """
     if task.goal_id is not None:
         return
     event = "calendar_task_completed" if task.start_time else "calendar_task_completed_no_time"
     dedup_key = f"calendar_task:{task.id}"
     already_completed = _xp_event_recorded(
-        db, ("calendar_task_completed", "calendar_task_completed_no_time"), dedup_key
+        db, ("calendar_task_completed", "calendar_task_completed_no_time"), dedup_key, user_id
     )
     if not already_completed:
         process_event(
@@ -99,19 +106,36 @@ def _award_task_xp(db: Session, task: CalendarTask) -> None:
             event,
             {"task_id": task.id, "title": task.title, "date": str(task.date)},
             dedup_key=dedup_key,
+            user_id=user_id,
         )
 
     if task.date is None:
         return
-    # Day fully planned bonus: no open tasks left for that date.
+    # Day fully planned bonus: no open tasks left for that date — per user
+    # (#2592): another tenant's open tasks never block this user's award.
     open_left = (
         db.query(CalendarTask)
-        .filter(CalendarTask.date == task.date, CalendarTask.done.is_(False), CalendarTask.id != task.id)
+        .filter(
+            CalendarTask.user_id == task.user_id,
+            CalendarTask.date == task.date,
+            CalendarTask.done.is_(False),
+            CalendarTask.id != task.id,
+        )
         .count()
     )
-    day_dedup_key = f"day_fully_planned:{task.date}"
-    if open_left == 0 and not _xp_event_recorded(db, ("day_fully_planned",), day_dedup_key):
-        process_event(db, "day_fully_planned", {"date": str(task.date)}, dedup_key=day_dedup_key)
+    # The dedup key carries the tenant (#2592): a global
+    # ``day_fully_planned:<date>`` key starves every user after the first
+    # one who fully plans that date. ``user_id`` additionally scopes the
+    # lookup through the composite dedup index (#2593).
+    day_dedup_key = f"day_fully_planned:{task.user_id}:{task.date}"
+    if open_left == 0 and not _xp_event_recorded(db, ("day_fully_planned",), day_dedup_key, user_id):
+        process_event(
+            db,
+            "day_fully_planned",
+            {"date": str(task.date)},
+            dedup_key=day_dedup_key,
+            user_id=user_id,
+        )
 
 
 def _adjust_goal_progress(db: Session, task: CalendarTask, delta: float) -> None:
@@ -128,7 +152,7 @@ def _adjust_goal_progress(db: Session, task: CalendarTask, delta: float) -> None
         return
     # Row lock (#2138): current_value is read-modify-write — concurrent task
     # toggles against the same goal must serialize on the goal row.
-    goal = db.query(Goal).filter(Goal.id == task.goal_id).with_for_update().first()
+    goal = db.query(Goal).filter(Goal.id == task.goal_id, Goal.user_id == task.user_id).with_for_update().first()
     if goal is None:
         return
     if goal.measurement_type != GoalMeasurement.COUNT or goal.tag_id is not None:
@@ -180,6 +204,7 @@ def _spawn_next_occurrence(db: Session, task: CalendarTask) -> None:
     already_spawned = (
         db.query(CalendarTask)
         .filter(
+            CalendarTask.user_id == task.user_id,
             CalendarTask.title == task.title,
             CalendarTask.date == next_date,
             CalendarTask.source == task.source,
@@ -190,6 +215,7 @@ def _spawn_next_occurrence(db: Session, task: CalendarTask) -> None:
         return
     db.add(
         CalendarTask(
+            user_id=task.user_id,
             title=task.title,
             date=next_date,
             start_time=task.start_time,
@@ -209,7 +235,7 @@ def _spawn_next_occurrence(db: Session, task: CalendarTask) -> None:
     )
 
 
-def _apply_done_transition(db: Session, task: CalendarTask, was_done: bool) -> None:
+def _apply_done_transition(db: Session, task: CalendarTask, was_done: bool, user_id: int = 1) -> None:
     """Done-edge side-effects inside the caller's transaction (#2356).
 
     No commit here: XP rows, goal progress and the spawned recurrence must
@@ -220,11 +246,11 @@ def _apply_done_transition(db: Session, task: CalendarTask, was_done: bool) -> N
     if not was_done and task.done:
         _adjust_goal_progress(db, task, 1)
         _spawn_next_occurrence(db, task)
-        _award_task_xp(db, task)
-        _refresh_daily_note(db)
+        _award_task_xp(db, task, user_id)
+        _refresh_daily_note(db, user_id)
     elif was_done and not task.done:
         _adjust_goal_progress(db, task, -1)
-        _refresh_daily_note(db)
+        _refresh_daily_note(db, user_id)
 
 
 class CalendarTaskCreate(BaseModel):
@@ -337,8 +363,8 @@ def _task_out(task: CalendarTask) -> CalendarTaskOut:
     )
 
 
-def _get_or_404(db: Session, task_id: int) -> CalendarTask:
-    task = db.query(CalendarTask).filter(CalendarTask.id == task_id).first()
+def _get_or_404(db: Session, task_id: int, user_id: int) -> CalendarTask:
+    task = db.query(CalendarTask).filter(CalendarTask.id == task_id, CalendarTask.user_id == user_id).first()
     if not task:
         raise HTTPException(status_code=404, detail="Calendar task not found")
     return cast(CalendarTask, task)
@@ -352,9 +378,10 @@ def list_tasks(
     unscheduled: bool = False,
     limit: int = Query(default=500, ge=1, le=2000),
     offset: int = Query(default=0, ge=0),
+    user_id: int = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Any:
-    query = db.query(CalendarTask)
+    query = db.query(CalendarTask).filter(CalendarTask.user_id == user_id)
     if unscheduled:
         query = query.filter(CalendarTask.date.is_(None))
     elif date or start or end:
@@ -376,7 +403,11 @@ def list_tasks(
 
 
 @router.get("/tasks/execution-queue", response_model=list[CalendarTaskOut])
-def execution_queue(date: str | None = None, db: Session = Depends(get_db)) -> Any:
+def execution_queue(
+    date: str | None = None,
+    user_id: int = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Any:
     """Open tasks for ``date`` (default: today) in execution order (#1234).
 
     Ordering: priority URGENT > HIGH > MEDIUM > LOW, then start_time
@@ -387,7 +418,7 @@ def execution_queue(date: str | None = None, db: Session = Depends(get_db)) -> A
     day = _parse_date(date) if date else get_local_today()
     tasks = (
         db.query(CalendarTask)
-        .filter(CalendarTask.date == day, CalendarTask.done.is_(False))
+        .filter(CalendarTask.user_id == user_id, CalendarTask.date == day, CalendarTask.done.is_(False))
         .order_by(
             _PRIORITY_RANK,
             CalendarTask.start_time.asc().nullslast(),
@@ -400,11 +431,16 @@ def execution_queue(date: str | None = None, db: Session = Depends(get_db)) -> A
 
 
 @router.post("/tasks", response_model=CalendarTaskOut, status_code=201)
-def create_task(body: CalendarTaskCreate, db: Session = Depends(get_db)) -> Any:
+def create_task(
+    body: CalendarTaskCreate,
+    user_id: int = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Any:
     _validate_times(body.start_time, body.end_time)
-    if body.goal_id is not None and not db.get(Goal, body.goal_id):
+    if body.goal_id is not None and not db.query(Goal).filter(Goal.id == body.goal_id, Goal.user_id == user_id).first():
         raise HTTPException(status_code=404, detail="Goal not found")
     task = CalendarTask(
+        user_id=user_id,
         title=body.title,
         date=body.date,
         start_time=body.start_time,
@@ -430,12 +466,30 @@ def create_task(body: CalendarTaskCreate, db: Session = Depends(get_db)) -> Any:
 
 
 # Task fields whose change should re-sync the mirrored Google event.
-_GOOGLE_SYNCED_FIELDS = {"title", "date", "start_time", "end_time", "color", "priority", "google_event_id"}
+# ``google_event_id`` is deliberately NOT here (#2483): it only links the
+# task to a Google event the frontend already created itself — re-pushing on
+# that PATCH used to flatten the freshly created timed event to all-day.
+_GOOGLE_SYNCED_FIELDS = {
+    "title",
+    "date",
+    "start_time",
+    "end_time",
+    "color",
+    "priority",
+    "description",
+    "location",
+    "attendees",
+}
 
 
 @router.patch("/tasks/{task_id}", response_model=CalendarTaskOut)
-def update_task(task_id: int, body: CalendarTaskUpdate, db: Session = Depends(get_db)) -> Any:
-    task = _get_or_404(db, task_id)
+def update_task(
+    task_id: int,
+    body: CalendarTaskUpdate,
+    user_id: int = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Any:
+    task = _get_or_404(db, task_id, user_id)
     data = body.model_dump(exclude_unset=True)
     was_done = task.done
     # Fields that feed the Google mirror payload (done handled separately).
@@ -445,12 +499,12 @@ def update_task(task_id: int, body: CalendarTaskUpdate, db: Session = Depends(ge
         task.done_at = datetime.now(UTC) if task.done else None
     if "goal_id" in data:
         goal_id = data.pop("goal_id")
-        if goal_id is not None and not db.get(Goal, goal_id):
+        if goal_id is not None and not db.query(Goal).filter(Goal.id == goal_id, Goal.user_id == user_id).first():
             raise HTTPException(status_code=404, detail="Goal not found")
         task.goal_id = goal_id
     if "note_id" in data:
         note_id = data.pop("note_id")
-        if note_id is not None and not db.get(Note, note_id):
+        if note_id is not None and not db.query(Note).filter(Note.id == note_id, Note.user_id == user_id).first():
             raise HTTPException(status_code=404, detail="Note not found")
         task.note_id = note_id
     for field in (
@@ -476,7 +530,7 @@ def update_task(task_id: int, body: CalendarTaskUpdate, db: Session = Depends(ge
         # failure between them leaves either the old state or the new one
         # fully queued — never divergent half-commits.
         task_google_sync.queue_sync(db, task)
-    _apply_done_transition(db, task, was_done)
+    _apply_done_transition(db, task, was_done, user_id)
     db.commit()
     db.refresh(task)
     if needs_google_sync:
@@ -485,23 +539,23 @@ def update_task(task_id: int, body: CalendarTaskUpdate, db: Session = Depends(ge
 
 
 @router.delete("/tasks/{task_id}", status_code=204)
-def delete_task(task_id: int, db: Session = Depends(get_db)) -> None:
-    task = _get_or_404(db, task_id)
+def delete_task(task_id: int, user_id: int = Depends(get_current_user), db: Session = Depends(get_db)) -> None:
+    task = _get_or_404(db, task_id, user_id)
     task_google_sync.unpublish_task(db, task)
     db.delete(task)
     db.commit()
 
 
 @router.post("/tasks/{task_id}/done", response_model=CalendarTaskOut)
-def toggle_done(task_id: int, db: Session = Depends(get_db)) -> Any:
-    task = _get_or_404(db, task_id)
+def toggle_done(task_id: int, user_id: int = Depends(get_current_user), db: Session = Depends(get_db)) -> Any:
+    task = _get_or_404(db, task_id, user_id)
     was_done = task.done
     task.done = not task.done
     task.done_at = datetime.now(UTC) if task.done else None
     needs_google_sync = task.date is not None or bool(task.google_event_id)
     if needs_google_sync:
         task_google_sync.queue_sync(db, task)
-    _apply_done_transition(db, task, was_done)
+    _apply_done_transition(db, task, was_done, user_id)
     db.commit()
     db.refresh(task)
     if needs_google_sync:
@@ -517,7 +571,12 @@ class CalendarTaskDuplicateIn(BaseModel):
 
 
 @router.post("/tasks/{task_id}/duplicate", response_model=CalendarTaskOut, status_code=201)
-def duplicate_task(task_id: int, body: CalendarTaskDuplicateIn | None = None, db: Session = Depends(get_db)) -> Any:
+def duplicate_task(
+    task_id: int,
+    body: CalendarTaskDuplicateIn | None = None,
+    user_id: int = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Any:
     """Clone a task into a fresh JOIDY row (#1658).
 
     The copy is always a plain joidy task: it never carries ``google_event_id``
@@ -526,8 +585,9 @@ def duplicate_task(task_id: int, body: CalendarTaskDuplicateIn | None = None, db
     ``date`` defaults to the source's; pass a different day to clone across
     days, or omit the body entirely.
     """
-    task = _get_or_404(db, task_id)
+    task = _get_or_404(db, task_id, user_id)
     clone = CalendarTask(
+        user_id=user_id,
         title=(body.title if body and body.title else task.title),
         date=(body.date if body and body.date is not None else task.date),
         start_time=task.start_time,
@@ -570,7 +630,7 @@ class DayMetrics(BaseModel):
     streak_day: bool = False
 
 
-def _pomodoro_focus_minutes(db: Session, start: date_type, end: date_type) -> dict[str, int]:
+def _pomodoro_focus_minutes(db: Session, start: date_type, end: date_type, user_id: int = 1) -> dict[str, int]:
     """Sum pomodoro durations per UTC day from XP-event metadata.
 
     ``duration_minutes`` lives inside ``metadata_json`` (JSON text), which has
@@ -582,6 +642,7 @@ def _pomodoro_focus_minutes(db: Session, start: date_type, end: date_type) -> di
     rows = (
         db.query(func.date(XPEvent.created_at).label("d"), XPEvent.metadata_json)
         .filter(
+            XPEvent.user_id == user_id,
             XPEvent.event_type == "pomodoro_completed",
             XPEvent.created_at >= start_dt,
             XPEvent.created_at <= end_dt,
@@ -637,7 +698,11 @@ def day_metrics(
                 "goals_completed"
             ),
         )
-        .filter(XPEvent.created_at >= start_dt, XPEvent.created_at <= end_dt)
+        .filter(
+            XPEvent.user_id == user_id,
+            XPEvent.created_at >= start_dt,
+            XPEvent.created_at <= end_dt,
+        )
         .group_by(func.date(XPEvent.created_at))
         .all()
     )
@@ -645,7 +710,7 @@ def day_metrics(
 
     notes_rows = (
         db.query(func.date(Note.created_at).label("d"), func.count(Note.id).label("c"))
-        .filter(Note.created_at >= start_dt, Note.created_at <= end_dt)
+        .filter(Note.user_id == user_id, Note.created_at >= start_dt, Note.created_at <= end_dt)
         .group_by(func.date(Note.created_at))
         .all()
     )
@@ -664,12 +729,16 @@ def day_metrics(
 
     streak_rows = (
         db.query(StreakRecord.activity_date)
-        .filter(StreakRecord.activity_date >= start_day, StreakRecord.activity_date <= end_day)
+        .filter(
+            StreakRecord.user_id == user_id,
+            StreakRecord.activity_date >= start_day,
+            StreakRecord.activity_date <= end_day,
+        )
         .all()
     )
     streak_days = {r.activity_date.isoformat() for r in streak_rows}
 
-    focus_by_day = _pomodoro_focus_minutes(db, start_day, end_day)
+    focus_by_day = _pomodoro_focus_minutes(db, start_day, end_day, user_id)
 
     metrics: list[DayMetrics] = []
     cursor = start_day

@@ -40,6 +40,9 @@ joidy auth status                             # API URL, token source, reachabil
 joidy auth token                              # print active bearer token (exit 3 if none)
 joidy auth refresh                            # rotate the stored refresh token, store the new pair
 joidy auth logout                             # revoke the server session, then clear local tokens
+joidy auth passwd --current-password - --new-password -   # change your password (two stdin lines)
+joidy auth sessions                           # list your login sessions (token families)
+joidy auth sessions revoke <family-id> --yes  # revoke one session, rotated tokens included
 ```
 
 Login stores both the access token and the refresh token in
@@ -59,28 +62,35 @@ export JOIDY_TOKEN=<jwt>
 
 | Group | Commands |
 |-------|----------|
-| `auth` | `login`, `status`, `token`, `refresh`, `logout` |
+| `auth` | `login`, `status`, `token`, `refresh`, `logout`, `passwd`, `sessions` (`ls`/`revoke`) |
+| `users` | `ls` (`list`), `new` (`create`), `me`, `edit` (`update`, `<id>` or `--me`), `rm` (`delete`), `revoke-sessions` |
 | `notes` | `ls` (`list`), `get`, `new` (`create`), `edit`, `rm` (`delete`, or `--path`), `search`, `backlinks`, `similar`, `collaborators`, `shares`, `share`, `share-update`, `unshare`, `rebuild-derived`, `bulk-delete`, `bulk-tag`, `bulk-untag`, `accept-tag`, `source-paths`, `embeddings` (`retry-failed`/`dead-letters`/`reset`/`purge`) |
-| `goals` | `ls` (`list`), `get`, `new` (`create`), `edit`, `done` (`complete`), `fail`, `pause`, `resume`, `streak`, `queue`, `rm` (`delete`), `sort`, `resolve-removal`, `review` (`status`/`settings`/`decision`/`complete`), `content` (`get`/`set`) |
+| `goals` | `ls` (`list`), `get`, `new` (`create`), `edit`, `done` (`complete`), `fail`, `pause`, `resume`, `streak`, `queue`, `checkin` (`check-in`), `uncheckin`, `day-checks`, `rm` (`delete`), `sort`, `resolve-removal`, `review` (`status`/`settings`/`decision`/`complete`), `content` (`get`/`set`) |
 | `streaks` | `ls` (`list`), `get`, `new` (`create`), `edit`, `checkin` (`check-in`), `uncheckin`, `freeze`, `fail`, `history`, `stats`, `categories`, `rm` (`delete`) |
 | `tags` | `ls` (`list`), `new` (`create`), `set-parent`, `tree`, `graph` |
 | `skills` | `ls` (`list`), `tree`, `sync` |
+| `learn` | `paths` (`ls`/`create`/`edit`/`rm`), `show <path>`, `tree <path>`, `graph [path]`, `next`, `open <concept>`, `items <concept>`, `check <concept> <index>`, `done` (`master`), `reset`, `forget`, `concepts` (`add`/`edit`/`rm`), `requires` (`add`) — Learning Paths surface; `<concept>`/`<path>` accept a slug or numeric id, `--path` scopes slug lookups |
 | `ai` | `chat`, `history`, `clear-history`, `classify`, `cluster`, `daily-recap`, `usage` (`status`) |
+| `agent` | `chat` (`--session-id`), `tools`, `settings` (`--enable`/`--disable`/`--auto-confirm`/`--no-auto-confirm`), `actions` (`--status`, `--limit`), `confirm <id>...`, `reject <id>` — the `/agent-tools` tool-calling surface (pending write approvals) |
 | `config` | `list` (`ls`), `get`, `set`, `keys`, `gamification` (pass `--user` for `/user-settings`), `setup-status`, `setup` |
 | `sync` | `status`, `conflicts`, `resolve`, `trigger` |
 | `gamification` | `status` (`stats`), `xp`, `history`, `ping`, `pomodoro`, `freeze`, `achievements`, `unlock` |
-| `integrations` | `list` (`ls`), `status [provider]`, `connect <provider>`, `disconnect <provider>` |
-| `vault` | `status`, `link`, `unlink`, `pull`, `push`, `commit`, `init-repo`, `conditions` (`get`/`set`/`reset`), `gitignore` (`get`/`set`), `write-daily`, `write-objectives`, `write-skills`, `restore-goals` |
+| `integrations` | `list` (`ls`), `status [provider]`, `connect <provider>`, `disconnect <provider>` + data-plane sub-groups: `gmail` (accounts, account-edit, account-rm, labels, ls, get, send, attachment, archive, trash, untrash, mark-read, mark-unread, star, unstar, watch start/status/stop, history), `github` (user, repos, repo, orgs, org, org-repos, branches, issues, pulls, activity, repo-issues, issue, issue-new, issue-edit, issue-close, comments, comment, repo-pulls, commits, track, tracked, untrack, items, link-goal, unlink-goal, events, sync, init-repo, oauth-poll, scopes), `contacts` (groups, ls, get, new, edit, rm), `strava` (activities, activity, streams, athlete, stats, routes, sync), `spotify` (now, recent, top-artists, top-tracks, playlists, playlist, play, pause, next, previous) |
+| `vault` | `status`, `link`, `unlink`, `pull`, `push`, `commit`, `init-repo`, `conditions` (`get`/`set`/`reset`), `gitignore` (`get`/`set`), `write-daily`, `write-objectives`, `write-skills`, `restore-goals`, `provision` |
 | `inbox` | `ls` (`list`), `triage` |
-| `ritual` | `today`, `shortlist`, `step`, `complete`, `skip`, `close` |
+| `ritual` | `today`, `shortlist`, `step`, `complete`, `plan`, `skip`, `close` |
 | `focus` | `ls` (`list`), `start`, `event`, `finish`, `stats`, `rules` |
 | `calendar` | `ls` (`list`), `queue`, `new` (`create`), `edit`, `done`, `rm` (`delete`), `metrics` |
 | `planning` | `get`, `set` |
 | `mood` | `today`, `log` (`set`), `history`, `stats` |
-| `folders` | `ls` (`list`), `new` (`create`), `rm` (`delete`) |
+| `folders` | `ls` (`list`), `new` (`create`), `mv` (`rename`), `rm` (`delete`) |
+| `upload` | `image <file>`, `file <file>` (`--target uploads\|vault`, default `vault` → vault attachments dir) |
+| `push` | `vapid-key`, `subscribe` (`--endpoint/--p256dh/--auth` or `--file` with PushSubscription JSON), `unsubscribe`, `test --title --body` |
+| `metrics` | Prometheus exposition (`--output plain` for raw text; JSON mode wraps it as a string) |
 | `analytics` | `dashboard`, `overview`, `usage`, `stats`, `activity` |
 | `export` | `notes` (`--format markdown\|html\|zip`) |
-| `system` / top-level | `up`, `update`, `down`, `restart`, `sleep`, `wake`, `status`, `logs`, `pull`, `backup`, `restore`, `idle`, `doctor` |
+| `share-tunnel` | `status` (share-only public ingress state: enabled flag, live `*.trycloudflare.com` URL, active — #2572) |
+| `system` / top-level | `up`, `update`, `down`, `restart`, `sleep`, `wake`, `status`, `logs`, `pull`, `backup`, `restore`, `idle`, `doctor` + `system power` (`status`, `sleep`, `wake`, `shutdown` — the `/system/power` API, distinct from the `sleep`/`wake` stack passthroughs) |
 | meta | `commands`, `completion <bash\|zsh\|fish>`, `--commands-json` |
 
 ## Examples

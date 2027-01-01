@@ -20,26 +20,33 @@ from middleware.request_id import RequestIdMiddleware
 from middleware.security_headers import SecurityHeadersMiddleware
 from routers import (
     achievements,
+    agent_docs,
+    agent_memories,
+    agent_tools,
     ai,
     analytics,
     auth,
     calendar_tasks,
     collaboration,
     config,
+    diagnostics,
     export,
     focus,
     folders,
     gamification,
     goals,
     inbox,
+    internal_tools,
+    learn,
     metrics,
     mood,
     notes,
-    obsidian,
     personal_streaks,
     planning,
     push,
     ritual,
+    sessions,
+    share_tunnel,
     shortlist,
     skills,
     stats,
@@ -49,13 +56,20 @@ from routers import (
     telegram,
     upload,
     user_settings,
+    users,
     vault,
+    vault_webhook,
     websocket,
 )
 from routers.integrations import contacts, github, gmail, google, spotify, strava
+from routers.integrations import health as integration_health
 from services import telegram_service
 from services.auth_service import (
+    _connection_host,
     _effective_auth_password,
+    _enforce_active_user,
+    _is_loopback,
+    db_session_from_scope,
     get_current_user,
     get_current_user_or_internal,
     verify_token,
@@ -111,6 +125,38 @@ GOAL_EVALUATION_SHUTDOWN_TIMEOUT = 30.0
 # session and writing vault files — keeps going; lifespan teardown joins it
 # through this handle so shutdown cannot tear a mid-write file (#2355).
 _eval_pass_in_flight: asyncio.Task[None] | None = None
+
+# Integration connection-health sweep cadence (#2515). Each pass probes the
+# configured integrations (at most one provider call each — a token refresh
+# or a single GET), diffs the persisted snapshot and broadcasts
+# connected → degraded transitions over the WebSocket so a dead grant
+# surfaces as a notification instead of a silently broken feature. 300s
+# matches the frontend's existing googleSession poll cadence: detection
+# latency is bounded by the interval plus the provider's access-token TTL.
+INTEGRATION_HEALTH_INTERVAL_SECONDS = 300.0
+
+
+async def _integration_health_loop() -> None:
+    """Periodically sweep integration connection health (#2515).
+
+    Runs one pass at startup — a grant that died while the API was down is
+    caught immediately — then sleeps between passes. A failed pass is logged
+    and retried next tick; per-provider probe failures degrade to ``error``
+    state inside the sweep and never reach here.
+    """
+    from services import integration_health_service
+
+    while True:
+        try:
+            await integration_health_service.run_health_sweep()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception(
+                "Integration health sweep failed; retrying in %.0fs",
+                INTEGRATION_HEALTH_INTERVAL_SECONDS,
+            )
+        await asyncio.sleep(INTEGRATION_HEALTH_INTERVAL_SECONDS)
 
 
 async def _await_in_flight_eval_pass() -> None:
@@ -210,7 +256,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             "signed with it are forgeable. Generate one with "
             "'openssl rand -hex 32'."
         )
-        if settings.app_env == "production":
+        if settings.app_env in ("production", "desktop"):
             logger.critical("%s Refusing to start.", _msg)
             raise RuntimeError(_msg)
         logger.warning("%s Fix it before exposing this instance.", _msg)
@@ -278,6 +324,33 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         except Exception:
             logger.exception("Failed to auto-restore goals from vault")
 
+    # Zero-config vault provisioning (#2491): a missing or completely empty
+    # vault dir gets materialized and seeded (managed folder skeleton,
+    # README.md, .gitignore, starter daily note). A non-empty vault is an
+    # existing user vault and is left untouched. Best-effort like the goal
+    # auto-restore above and skipped under APP_ENV=test.
+    if settings.app_env != "test":
+        try:
+            from database import SessionLocal
+            from services.vault_provision import provision_vault
+
+            with SessionLocal() as db:
+                provision_vault(db)
+                # Per-user vault roots (#2595): seed ``{vault}/.users/{id}``
+                # for every registered account so a member's first login
+                # finds the same managed skeleton as the bootstrap vault.
+                # Best-effort per user — one failing root must not skip the
+                # rest.
+                from models.user import User
+
+                for uid in [row.id for row in db.query(User.id).all() if row.id > 1]:
+                    try:
+                        provision_vault(db, uid)
+                    except Exception:
+                        logger.exception("Failed to provision vault for user %s", uid)
+        except Exception:
+            logger.exception("Failed to provision vault")
+
     # Managed vault inbox folder (#1811): create it on startup when a vault
     # is configured — never overwrites/empties an existing one. Best-effort
     # like the goal auto-restore above and skipped under APP_ENV=test.
@@ -292,16 +365,43 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         except Exception:
             logger.exception("Failed to ensure vault inbox folder")
 
+    # Learning Paths seed catalog (#2715): upsert the bundled curricula
+    # (api/seed_data/learning_paths/*.toml) into system rows. Best-effort
+    # like the blocks above — the docs-check gate
+    # (scripts/check_learning_paths.py) and the api test suite already make
+    # a bad seed unmergeable, but a corrupt image must never take the API
+    # down. Skipped under APP_ENV=test so tests own their catalog state.
+    if settings.app_env != "test":
+        try:
+            from database import SessionLocal
+            from services.learn_seed_service import sync_learning_path_seeds
+
+            with SessionLocal() as db:
+                summary = sync_learning_path_seeds(db)
+                if summary["paths_created"] or summary["concepts_created"]:
+                    logger.info("Learning-path seed sync: %s", summary)
+        except Exception:
+            logger.exception("Failed to sync learning-path seeds")
+
     # Periodic goal evaluation (#1519): expirations, rollovers, snowball
     # spawns and the vault-file sync they trigger happen here instead of
     # inside GET /goals. Skipped under APP_ENV=test like the vault
     # auto-restore above — tests drive evaluate_active_goals directly.
     eval_task: asyncio.Task | None = None
+    health_task: asyncio.Task | None = None
     if settings.app_env != "test":
         eval_task = asyncio.create_task(_goal_evaluation_loop())
+        # Integration connection-health sweep (#2515): skipped under
+        # APP_ENV=test like the goal loop — tests drive run_health_sweep
+        # directly so probes never hit real providers.
+        health_task = asyncio.create_task(_integration_health_loop())
 
     yield
 
+    if health_task is not None:
+        health_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await health_task
     if eval_task is not None:
         eval_task.cancel()
         with suppress(asyncio.CancelledError):
@@ -369,7 +469,7 @@ app = FastAPI(
     description=(
         "Joidy — Personal Knowledge Management API with gamification.\n\n"
         "Manages notes, tags, goals, skills, gamification (XP/streaks/plant stages), "
-        "and integrations (GitHub, Obsidian vault sync).\n\n"
+        "and integrations (GitHub, vault sync).\n\n"
         "## Key Features\n"
         "- **Notes**: CRUD with WikiLink parsing, tag extraction, and AI embeddings\n"
         "- **Goals**: Temporal goals with rollover/snowball failure modes\n"
@@ -378,11 +478,12 @@ app = FastAPI(
         "- **Graph**: Tag co-occurrence knowledge graph\n"
     ),
     lifespan=lifespan,
-    # Disable auto-docs in production for security (reduces attack surface).
-    # Docs are still available in development via /docs and /redoc.
-    docs_url="/docs" if settings.app_env != "production" else None,
-    redoc_url="/redoc" if settings.app_env != "production" else None,
-    openapi_url="/openapi.json" if settings.app_env != "production" else None,
+    # Disable auto-docs in production and the bundled desktop app for
+    # security (reduces attack surface, #2315). Docs are still available in
+    # development via /docs and /redoc.
+    docs_url="/docs" if settings.app_env not in ("production", "desktop") else None,
+    redoc_url="/redoc" if settings.app_env not in ("production", "desktop") else None,
+    openapi_url="/openapi.json" if settings.app_env not in ("production", "desktop") else None,
     openapi_tags=[
         {"name": "notes", "description": "Note CRUD, tags, WikiLinks, and AI embeddings"},
         {"name": "tags", "description": "Tag management and knowledge graph"},
@@ -393,7 +494,7 @@ app = FastAPI(
         {"name": "config", "description": "Application configuration management"},
         {"name": "planning", "description": "Planning and scheduling"},
         {"name": "github", "description": "GitHub integration (issues, PRs, OAuth)"},
-        {"name": "vault", "description": "Obsidian vault sync status"},
+        {"name": "vault", "description": "Vault sync status, management and webhook"},
         {"name": "ai", "description": "AI classification and RAG endpoints"},
         {"name": "personal_streaks", "description": "Personal streak tracking and analytics"},
         {"name": "mood", "description": "Daily mood tracking and analytics"},
@@ -449,8 +550,13 @@ app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.add_middleware(RequestTimingMiddleware)
 # Body cap runs ahead of routing/JSON parsing, inside the rate limiter so
 # rejected 413s still count against the quota. /upload is exempt — it
-# enforces upload_max_*_bytes with a streamed read (#2273).
-app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.request_max_body_bytes)
+# enforces upload_max_*_bytes with a streamed read (#2273); the Notion zip
+# import endpoint does the same (#2527).
+app.add_middleware(
+    BodySizeLimitMiddleware,
+    max_bytes=settings.request_max_body_bytes,
+    exempt_prefixes=("/upload", "/vault/import/notion/upload"),
+)
 app.add_middleware(RateLimitMiddleware)
 # Metrics must wrap the rate limiter — middleware added later runs further
 # out, and 429s returned inside RateLimitMiddleware used to bypass request
@@ -462,7 +568,7 @@ def _get_cors_origins() -> list[str]:
     """Return allowed CORS origins based on environment."""
     if settings.cors_allowed_origins:
         return [o.strip() for o in settings.cors_allowed_origins.split(",") if o.strip()]
-    if settings.app_env == "production":
+    if settings.app_env in ("production", "desktop"):
         return []
     return ["*"]  # Development fallback: allow all
 
@@ -471,7 +577,7 @@ _cors_origins = _get_cors_origins()
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_cors_origins,
-    allow_credentials=settings.app_env == "production",
+    allow_credentials=settings.app_env in ("production", "desktop"),
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -485,6 +591,11 @@ app.include_router(notes.router, dependencies=[Depends(get_current_user_or_inter
 app.include_router(collaboration.shared_router)
 app.include_router(collaboration.router, dependencies=[Depends(get_current_user)])
 app.include_router(collaboration.internal_router)
+app.include_router(share_tunnel.router, dependencies=[Depends(get_current_user)])
+app.include_router(share_tunnel.internal_router)
+# Agent tool callbacks for the ai-service agent layer (#2549) — internal
+# X-Internal-Secret auth is enforced per-route like /internal/collab.
+app.include_router(internal_tools.router)
 app.include_router(config.router)
 # /metrics is intentionally public (#2321): Prometheus scrapes it without a
 # JWT, the same posture as ai-service (#406) and the worker metrics server.
@@ -496,6 +607,7 @@ app.include_router(metrics.router)
 app.include_router(mood.router, dependencies=[Depends(get_current_user)])
 app.include_router(tags.router, dependencies=[Depends(get_current_user)])
 app.include_router(skills.router, dependencies=[Depends(get_current_user)])
+app.include_router(learn.router, dependencies=[Depends(get_current_user)])
 app.include_router(goals.router, dependencies=[Depends(get_current_user)])
 app.include_router(inbox.router, dependencies=[Depends(get_current_user)])
 app.include_router(gamification.router, dependencies=[Depends(get_current_user)])
@@ -519,6 +631,9 @@ app.include_router(gmail.router, dependencies=[Depends(get_current_user)])
 # Google Contacts (#43): all routes are JWT-protected; the router proxies the
 # shared Google OAuth token to the People API — no public endpoints.
 app.include_router(contacts.router, dependencies=[Depends(get_current_user)])
+# Connection-health snapshot (#2515): per-route auth — GET for users,
+# POST /check also accepts the internal service token for schedulers.
+app.include_router(integration_health.router)
 # Strava: per-route auth like Google — /callback (browser redirect) and
 # /webhook (Strava servers) must be reachable without a user JWT; every
 # other route declares get_current_user itself (#44).
@@ -530,26 +645,48 @@ app.include_router(spotify.router)
 app.include_router(vault.router, dependencies=[Depends(get_current_user_or_internal)])
 app.include_router(folders.router, dependencies=[Depends(get_current_user)])
 app.include_router(ai.router, dependencies=[Depends(get_current_user)])
+app.include_router(agent_memories.router, dependencies=[Depends(get_current_user)])
 app.include_router(planning.router, dependencies=[Depends(get_current_user)])
 app.include_router(ritual.router, dependencies=[Depends(get_current_user)])
 app.include_router(focus.router, dependencies=[Depends(get_current_user)])
 app.include_router(calendar_tasks.router, dependencies=[Depends(get_current_user)])
+# Agent write-tool settings, audit trail and confirmations (#2552) — user
+# side of the /internal/agent-tools execution boundary.
+app.include_router(agent_tools.router, dependencies=[Depends(get_current_user)])
 # /ritual/shortlist lives in its own router while routers/ritual.py (#1808)
 # is built in parallel — disjoint routes under the shared /ritual prefix.
 app.include_router(shortlist.router, dependencies=[Depends(get_current_user)])
 app.include_router(websocket.router)
-app.include_router(obsidian.router)
+app.include_router(vault_webhook.router)
+# Deprecated /webhook/obsidian alias kept for one release (#2492).
+app.include_router(vault_webhook.deprecated_router)
 # Telegram's servers call /telegram/webhook without a JWT; the webhook
 # verifies the secret header itself and management routes require auth
 # at the endpoint level (#1132).
 app.include_router(telegram.router)
 app.include_router(auth.router)
+# Sessions API (#2588): self-service routes are JWT-protected at router level;
+# the admin revocation route enforces its own role check per endpoint
+# (per-route auth, like telegram/google).
+app.include_router(sessions.router, dependencies=[Depends(get_current_user)])
+app.include_router(sessions.admin_router)
 app.include_router(export.router, dependencies=[Depends(get_current_user)])
 app.include_router(stats.router, dependencies=[Depends(get_current_user)])
 app.include_router(analytics.router, dependencies=[Depends(get_current_user)])
 app.include_router(sync.router, dependencies=[Depends(get_current_user)])
 app.include_router(user_settings.router, dependencies=[Depends(get_current_user)])
+app.include_router(users.router, dependencies=[Depends(get_current_user)])
 app.include_router(upload.router, dependencies=[Depends(get_current_user)])
+# /diagnostics (#2553): Settings → Developer utilities — whitelisted file-log
+# tails, the redacted diagnostics bundle, agent context and log-level control.
+# JWT-gated like the rest of the API; reads are confined to the mounted log
+# dir, no docker socket.
+app.include_router(diagnostics.router, dependencies=[Depends(get_current_user)])
+# /vault/files/* serves vault attachments (#2495) and authenticates itself:
+# rendered <img>/<a> embeds cannot send Authorization headers, so the handler
+# accepts Bearer or ?token= exactly like the /uploads mount below. It must NOT
+# get the router-level Bearer-only dependency.
+app.include_router(upload.files_router)
 # /system/power is opt-in (#1278): the engine socket is only mounted via the
 # docker-compose.power.yml overlay. When the feature is off we register a
 # status-only stub so GET /system/power/status still answers cleanly
@@ -559,6 +696,7 @@ if settings.power_management_enabled:
     app.include_router(system.router, dependencies=[Depends(get_current_user)])
 else:
     app.include_router(system.disabled_router, dependencies=[Depends(get_current_user)])
+app.include_router(agent_docs.router, dependencies=[Depends(get_current_user_or_internal)])
 
 # Ensure the upload directory exists before serving it. This is best-effort:
 # uploads are a non-critical feature, so an unwritable path (read-only mount,
@@ -573,14 +711,16 @@ except OSError:
 
 
 class SafeStaticFiles(StaticFiles):
-    """StaticFiles hardened for user-uploaded content (#1279).
+    """StaticFiles hardened for user-uploaded content (#1279, #2674).
 
     - **Auth**: requests must carry a valid JWT, either as an
       ``Authorization: Bearer`` header or a ``?token=`` query param — the
       latter so ``<img src>``/``<a href>`` embeds in rendered notes work
       (same pattern as the ``/ws`` endpoint). Mirrors ``get_current_user``:
-      bypassed outside production when AUTH_PASSWORD is unset, fails closed
-      in production.
+      bypassed outside production when AUTH_PASSWORD is unset for loopback
+      clients only (#1282), fails closed in production, and the users row is
+      authoritative once seeded — a deactivated account gets 403, a deleted
+      one 401 (#2587, #2674).
     - ``X-Content-Type-Options: nosniff`` on every response.
     - ``Content-Disposition: attachment`` for active-content extensions
       (.svg/.html/.htm/.xhtml/.xml), so stored markup can never render
@@ -592,33 +732,67 @@ class SafeStaticFiles(StaticFiles):
     _INLINE_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif"})
 
     @staticmethod
+    def _enforce_active_row(scope: Scope, user_id: int) -> Response | None:
+        """Apply the #2587 users-row check to a resolved ``user_id`` (#2674).
+
+        A still-valid JWT may map to an account the admin deactivated (→ 403,
+        the same ``Account disabled`` as ``require_user``) or deleted (→ 401)
+        — signature verification alone cannot see those admin actions. An
+        empty users table keeps the legacy single-user mode untouched.
+        """
+        try:
+            with db_session_from_scope(scope) as db:
+                _enforce_active_user(db, user_id)
+        except ForbiddenError as e:
+            return JSONResponse({"detail": e.detail}, status_code=403)
+        except AuthenticationError as e:
+            return JSONResponse(
+                {"detail": e.detail},
+                status_code=401,
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        return None
+
+    @staticmethod
     def _unauthorized(scope: Scope) -> Response | None:
-        """Return a 401 response unless the request carries a valid token."""
-        if not _effective_auth_password():
-            # Dev bypass, mirroring get_current_user: no AUTH_PASSWORD means
-            # open access outside production and fail-closed in production.
-            if settings.app_env == "production":
-                return JSONResponse(
-                    {"detail": "Authentication not configured. Set AUTH_PASSWORD in .env."},
-                    status_code=401,
-                    headers={"WWW-Authenticate": "Bearer"},
-                )
-            return None
+        """Return a 401/403 response unless the request carries a valid token
+        for an active account."""
+        auth_configured = bool(_effective_auth_password())
+        if not auth_configured and settings.app_env == "production":
+            # Fail closed in production, mirroring get_current_user.
+            return JSONResponse(
+                {"detail": "Authentication not configured. Set AUTH_PASSWORD in .env."},
+                status_code=401,
+                headers={"WWW-Authenticate": "Bearer"},
+            )
 
         request = Request(scope)
+        if not auth_configured and _is_loopback(_connection_host(request)):
+            # Dev bypass — same loopback-only, user-1 resolution as
+            # get_current_user (#1282): a non-loopback client means the dev
+            # server is LAN-exposed and must present a token like any
+            # authenticated deployment, and a seeded users row stays
+            # authoritative even in dev (#2587).
+            return SafeStaticFiles._enforce_active_row(scope, 1)
+
         token = ""
         scheme, _, param = request.headers.get("authorization", "").partition(" ")
         if scheme.lower() == "bearer":
             token = param.strip()
         if not token:
             token = request.query_params.get("token", "")
-        if token and verify_token(token):
-            return None
-        return JSONResponse(
-            {"detail": "Not authenticated"},
-            status_code=401,
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        payload = verify_token(token) if token else None
+        if payload is None:
+            return JSONResponse(
+                {"detail": "Not authenticated"},
+                status_code=401,
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        try:
+            user_id = int(payload.get("sub", 0))
+        except (TypeError, ValueError):
+            user_id = 0
+        return SafeStaticFiles._enforce_active_row(scope, user_id)
 
     async def get_response(self, path: str, scope: Scope) -> Response:
         denied = self._unauthorized(scope)
@@ -740,14 +914,15 @@ def health_cache() -> dict[str, Any]:
     return get_cache_stats()
 
 
-@app.get("/debug", dependencies=[Depends(get_current_user)])
-def debug_info() -> dict[str, Any]:
+@app.get("/debug")
+def debug_info(user_id: int = Depends(get_current_user)) -> dict[str, Any]:
     """Debug endpoint with safe diagnostic information.
 
-    Disabled in production — exposes internal counts and cache stats that
-    are useful for development but not for a public-facing deployment.
+    Disabled in production and the bundled desktop app — exposes internal
+    counts and cache stats that are useful for development but not for a
+    public-facing deployment.
     """
-    if settings.app_env == "production":
+    if settings.app_env in ("production", "desktop"):
         raise HTTPException(status_code=404, detail="Not Found")
     import sys
     from datetime import datetime
@@ -766,12 +941,13 @@ def debug_info() -> dict[str, Any]:
             result = conn.execute(
                 text("""
                 SELECT
-                    (SELECT COUNT(*) FROM notes) as notes_count,
-                    (SELECT COUNT(*) FROM tags) as tags_count,
+                    (SELECT COUNT(*) FROM notes WHERE user_id = :user_id) as notes_count,
+                    (SELECT COUNT(*) FROM tags WHERE user_id = :user_id) as tags_count,
                     (SELECT COUNT(*) FROM skills) as skills_count,
                     (SELECT COUNT(*) FROM goals) as goals_count,
-                    (SELECT COUNT(*) FROM embedding_failures) as embeddings_failed
-            """)
+                    (SELECT COUNT(*) FROM embedding_failures WHERE user_id = :user_id) as embeddings_failed
+            """),
+                {"user_id": user_id},
             ).fetchone()
 
             if result is not None:
@@ -799,7 +975,13 @@ def debug_info() -> dict[str, Any]:
         from models.note import EmbeddingFailure
 
         with SessionLocal() as db:
-            recent_failures = db.query(EmbeddingFailure).order_by(EmbeddingFailure.updated_at.desc()).limit(5).all()
+            recent_failures = (
+                db.query(EmbeddingFailure)
+                .filter(EmbeddingFailure.user_id == user_id)
+                .order_by(EmbeddingFailure.updated_at.desc())
+                .limit(5)
+                .all()
+            )
 
             debug_data["recent_failures"] = [
                 {
@@ -818,7 +1000,7 @@ def debug_info() -> dict[str, Any]:
         from models.gamification import UserStats
 
         with SessionLocal() as db:
-            stats = db.query(UserStats).filter(UserStats.id == 1).first()
+            stats = db.query(UserStats).filter(UserStats.user_id == 1).first()
             if stats:
                 debug_data["gamification"] = {
                     "total_xp": stats.total_xp,

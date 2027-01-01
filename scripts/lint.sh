@@ -17,7 +17,8 @@
 #   8. bandit -lll -iii (tests excluded, like CI)          (security)
 #   9. npm run check (svelte-check) + npm run lint (eslint)
 #      if frontend deps exist                            (typecheck + lint)
-#  10. scripts/check_docs.py                               (docs drift)
+#  10. scripts/check_docs.py + check_agent_skills.py +     (docs drift, skill
+#      check_learning_paths.py                              packs, learn seeds)
 #  11. scripts/check_i18n.py                               (i18n hygiene, #2119)
 #
 # Versions are pinned in the repo-root requirements-dev.txt so local output
@@ -188,6 +189,8 @@ fi
 gate "docs-check — references, links, env-var coverage, locale parity"
 if [ -n "$PYTHON" ]; then
     run "$PYTHON" scripts/check_docs.py \
+        && run "$PYTHON" scripts/check_agent_skills.py \
+        && run "$PYTHON" scripts/check_learning_paths.py \
         && echo -e "${GREEN}✓${NC} docs-check passed"
 else
     skip "python3 not found — cannot run docs-check"

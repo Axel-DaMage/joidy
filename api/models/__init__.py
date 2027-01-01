@@ -1,4 +1,6 @@
 from .achievement import *
+from .agent_action import *
+from .agent_memory import *
 from .calendar_task import *
 from .chat_session import *
 from .config import *
@@ -13,6 +15,7 @@ from .google_calendar_sync import *
 from .google_event_deletion import *
 from .google_token import *
 from .integration_token import *
+from .learn import *
 from .mood_entry import *
 from .note import *
 from .personal_streaks import *
@@ -22,5 +25,7 @@ from .refresh_token import *
 from .skill import *
 from .sync_state import *
 from .telegram_event import *
+from .telegram_user_link import *
 from .usage_event import *
+from .user import *
 from .vault_git import *

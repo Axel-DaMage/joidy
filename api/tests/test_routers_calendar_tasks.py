@@ -661,6 +661,46 @@ def test_unrelated_update_skips_google(client: TestClient, db_session, monkeypat
     assert calls == []
 
 
+def test_linking_google_event_id_skips_push(client: TestClient, db_session, monkeypatch):
+    """#2483: the frontend PATCHes ``google_event_id`` right after creating
+    the Google event itself — re-pushing on that link clobbered the freshly
+    created timed event with an all-day payload."""
+    task = _make_task(db_session, title="Linked externally")
+    calls = []
+    monkeypatch.setattr("services.task_google_sync.push_task", lambda db, t: calls.append(t.id))
+    response = client.patch(f"/calendar/tasks/{task.id}", json={"google_event_id": "g-evt-new"})
+    assert response.status_code == 200
+    assert calls == []
+    db_session.refresh(task)
+    assert task.google_event_id == "g-evt-new"
+    assert task.google_sync_pending is False
+
+
+def test_link_plus_real_change_still_syncs(client: TestClient, db_session, monkeypatch):
+    """A PATCH carrying google_event_id alongside a payload field must still
+    push — the title change has to reach Google."""
+    task = _make_task(db_session, title="Old")
+    calls = []
+    monkeypatch.setattr("services.task_google_sync.push_task", lambda db, t: calls.append(t.id))
+    response = client.patch(f"/calendar/tasks/{task.id}", json={"google_event_id": "g-evt", "title": "New"})
+    assert response.status_code == 200
+    assert calls == [task.id]
+
+
+def test_event_field_updates_sync_google(client: TestClient, db_session, monkeypatch):
+    """#2483: description/location/attendees are part of the mirror payload —
+    editing them must re-sync the Google event."""
+    task = _make_task(db_session, title="Details")
+    calls = []
+    monkeypatch.setattr("services.task_google_sync.push_task", lambda db, t: calls.append(t.id))
+    response = client.patch(
+        f"/calendar/tasks/{task.id}",
+        json={"description": "d", "location": "loc", "attendees": "a@x.com"},
+    )
+    assert response.status_code == 200
+    assert calls == [task.id]
+
+
 def test_done_toggle_syncs_google(client: TestClient, db_session, monkeypatch):
     task = _make_task(db_session, title="Toggle me")
     calls = []

@@ -1,10 +1,12 @@
 """Unit tests for ``services.http_client.internal_headers`` (#2043)."""
 
 import asyncio
+import threading
 
+import httpx
 from middleware.correlation_id import correlation_id_var, set_correlation_id
 from services import http_client as hc
-from services.http_client import http_client, internal_headers
+from services.http_client import aclose_http_clients, http_client, internal_headers
 
 
 def test_internal_headers_includes_correlation_id_without_secret(monkeypatch):
@@ -75,3 +77,69 @@ def test_client_is_never_shared_between_event_loops(monkeypatch):
     first = asyncio.run(_main())
     # That loop is closed now, so its client must not be handed out again.
     assert asyncio.run(_use()) is not first
+
+
+def test_pool_is_bounded_by_max_pooled_clients(monkeypatch):
+    """Distinct timeout floats beyond the cap get private clients (#2276)."""
+    monkeypatch.setattr(hc, "_clients", {})
+
+    async def _fill():
+        for i in range(hc._MAX_POOLED_CLIENTS + 5):
+            async with http_client(timeout=float(i + 1)):
+                pass
+        assert len(hc._clients) == hc._MAX_POOLED_CLIENTS
+
+    asyncio.run(_fill())
+
+
+def test_pooled_client_replaced_when_closed(monkeypatch):
+    """Closed entries are reaped before the cap, so a new profile still pools."""
+    monkeypatch.setattr(hc, "_clients", {})
+
+    async def _run():
+        for i in range(hc._MAX_POOLED_CLIENTS):
+            dead = httpx.AsyncClient(timeout=99.0)
+            await dead.aclose()
+            hc._clients[float(i + 1)] = (asyncio.get_running_loop(), dead)
+        async with http_client(timeout=500.0) as client:
+            pass
+        assert hc._clients[500.0][1] is client
+        assert len(hc._clients) == 1
+
+    asyncio.run(_run())
+
+
+def test_aclose_closes_client_whose_owner_loop_is_dead(monkeypatch):
+    """A client pooled on a closed loop must still be closed, not dropped (#2276)."""
+    dead_loop = asyncio.new_event_loop()
+    dead_loop.close()
+    client = httpx.AsyncClient(timeout=7.0)
+    monkeypatch.setattr(hc, "_clients", {7.0: (dead_loop, client)})
+    asyncio.run(aclose_http_clients())
+    assert client.is_closed
+    assert hc._clients == {}
+
+
+def test_aclose_closes_client_on_its_own_live_loop(monkeypatch):
+    """A client pooled on another running loop is closed there (#2276)."""
+    other_loop = asyncio.new_event_loop()
+    ready = threading.Event()
+
+    def _run_loop():
+        asyncio.set_event_loop(other_loop)
+        ready.set()
+        other_loop.run_forever()
+        other_loop.close()
+
+    worker = threading.Thread(target=_run_loop)
+    worker.start()
+    assert ready.wait(5)
+    try:
+        client = httpx.AsyncClient(timeout=8.0)
+        monkeypatch.setattr(hc, "_clients", {8.0: (other_loop, client)})
+        asyncio.run(aclose_http_clients())
+        assert client.is_closed
+        assert hc._clients == {}
+    finally:
+        other_loop.call_soon_threadsafe(other_loop.stop)
+        worker.join(5)

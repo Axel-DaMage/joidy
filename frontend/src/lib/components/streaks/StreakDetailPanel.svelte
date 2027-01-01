@@ -272,8 +272,7 @@
     {/key}
   {:else}
     <!-- No selection: intentional welcome surface — eyebrow, one primary
-         action + one ghost, the global stats card, and an integrated hint
-         caption (no floating pulsing chevron). -->
+         action + one ghost, and the global stats card. -->
     <div class="no-selection">
       <div class="welcome">
         {#if stats}
@@ -307,12 +306,6 @@
             <StreakStatsPanel {stats} />
           </div>
         {/if}
-        <p
-          class="welcome-hint caption"
-          in:rise={{ delay: staggerDelay(3, { step: 40 }) }}
-        >
-          {$t('streaks.selectStreakHint')}
-        </p>
       </div>
     </div>
   {/if}
@@ -565,11 +558,6 @@
 
   .welcome-stats {
     min-width: 0;
-  }
-
-  .welcome-hint {
-    margin: 0;
-    text-align: center;
   }
 
   /* ── Responsive ── */

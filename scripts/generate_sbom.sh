@@ -18,7 +18,7 @@
 #                            [--image-prefix <registry/namespace>]
 #                            [--tag <image-tag>]
 #                            [--scheme <syft-source-scheme>]
-#                            [--service <name>]...     (default: all 4)
+#                            [--service <name>]...     (default: all 5)
 #                            [--out-dir <dir>]
 #
 # Tooling resolution (first match wins):
@@ -42,7 +42,7 @@ IMAGE_PREFIX="${IMAGE_PREFIX:-d4mag3}"
 IMAGE_TAG="${IMAGE_TAG:-latest}"
 SCHEME=""                 # empty → dir: for source, registry: for image
 OUT_DIR="sbom"
-SERVICES=(api ai-service worker frontend)
+SERVICES=(api ai-service worker frontend yjs share-tunnel)
 SERVICES_OVERRIDE=()
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"

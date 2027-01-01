@@ -2,6 +2,7 @@ import { writable, derived } from 'svelte/store';
 import { browser } from '$app/env';
 import { DEFAULT_CLOCK_STYLE, isClockStyleId, type ClockStyleId } from '$lib/utils/clock';
 import { loadUserSettings, patchUserSettings } from '$lib/utils/userSettings';
+import { createSyncedBooleanStore } from '$lib/stores/editorPrefs';
 import { SESSION_RESET_EVENT } from './session';
 
 const COLORS_KEY = 'joidy-accent-colors';
@@ -516,11 +517,16 @@ function createBooleanStore(key: string, defaultValue: boolean = false) {
   };
 }
 
-export const showFrontmatter = createBooleanStore('joidy-show-frontmatter', false);
-export const showTrash = createBooleanStore('joidy-show-trash', true);
-export const showHiddenFiles = createBooleanStore('joidy-show-hidden', false);
+// Editor/notes UI prefs now live in the synced `joidy-user-settings-v1` blob
+// (#2556) — `createSyncedBooleanStore` folds the retired standalone
+// `joidy-show-frontmatter` / `joidy-hide-tags-line` / `joidy-show-trash` /
+// `joidy-show-hidden` keys into `editorUi.*` / `notesUi.*` on first read
+// (see migrateLegacyUiPrefs in utils/userSettings.ts).
+export const showFrontmatter = createSyncedBooleanStore('editorUi', 'showFrontmatter', false);
+export const showTrash = createSyncedBooleanStore('notesUi', 'showTrash', true);
+export const showHiddenFiles = createSyncedBooleanStore('notesUi', 'showHiddenFiles', false);
 export const use24HourClock = createBooleanStore('joidy-use-24h-clock', true);
-export const hideTagsLine = createBooleanStore('joidy-hide-tags-line', true);
+export const hideTagsLine = createSyncedBooleanStore('editorUi', 'hideTagsLine', true);
 
 // ── Clock style (#707) ───────────────────────────────────────────────────────
 // Persisted inside the shared `joidy-user-settings-v1` blob via userSettings
@@ -671,6 +677,32 @@ export function updateFolderMeta(path: string, meta: FolderMeta) {
   folderMetaStore.update((m) => {
     const next = { ...m, [path]: meta };
     persistFolderMeta(next);
+    return next;
+  });
+}
+
+/**
+ * Re-key folder meta after a vault folder rename. Two key domains move
+ * together: tree-relative folder keys (`Old`, `Old/sub`) and file keys,
+ * which are full note source_paths under the vault root (`<vault>/Old/x.md`).
+ */
+export function renameFolderMeta(oldPath: string, newPath: string, vaultRoot: string) {
+  const root = vaultRoot.replace(/\/+$/, '');
+  const filePrefix = `${root}/${oldPath}`;
+  folderMetaStore.update((m) => {
+    const next: FolderMetaMap = {};
+    let changed = false;
+    for (const [key, meta] of Object.entries(m)) {
+      let newKey = key;
+      if (key === oldPath || key.startsWith(`${oldPath}/`)) {
+        newKey = `${newPath}${key.slice(oldPath.length)}`;
+      } else if (key === filePrefix || key.startsWith(`${filePrefix}/`)) {
+        newKey = `${root}/${newPath}${key.slice(filePrefix.length)}`;
+      }
+      if (newKey !== key) changed = true;
+      next[newKey] = meta;
+    }
+    if (changed) persistFolderMeta(next);
     return next;
   });
 }

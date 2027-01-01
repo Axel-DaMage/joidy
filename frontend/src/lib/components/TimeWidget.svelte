@@ -2,6 +2,7 @@
   import { onMount, onDestroy, tick } from 'svelte';
   import { use24HourClock } from '$lib/stores/settings';
   import { getTimezone, formatClock, getClockParts, type ClockParts } from '$lib/utils/clock';
+  import { everyWhenVisible } from '$lib/utils/timer';
   import ClockDisplay from '$lib/components/clock/ClockDisplay.svelte';
   import { t } from 'svelte-i18n';
 
@@ -100,16 +101,18 @@
     clockParts = getClockParts(timezone, $use24HourClock);
   }
 
-  let clockInterval: ReturnType<typeof setInterval> | null = null;
+  let stopClock: (() => void) | null = null;
 
   onMount(() => {
     initTimezone();
     updateClock();
-    clockInterval = setInterval(updateClock, 1000);
+    // Paused while the tab is hidden; the catch-up tick on resume repaints
+    // the clock immediately (#2532).
+    stopClock = everyWhenVisible(updateClock, 1000);
   });
 
   onDestroy(() => {
-    if (clockInterval) clearInterval(clockInterval);
+    stopClock?.();
   });
 
   $effect(() => {

@@ -1,8 +1,7 @@
 import { globSync, readFileSync } from 'node:fs';
+import { basename, dirname } from 'node:path';
 import { parse } from 'svelte/compiler';
 import { describe, expect, it } from 'vitest';
-import en from './en/common.json';
-import es from './es/common.json';
 
 type Catalog = { [key: string]: string | string[] | Catalog };
 
@@ -49,11 +48,35 @@ function hardcodedSpanish(file: string): string[] {
 }
 
 describe('locale catalogs', () => {
-  it('es and en define the same keys', () => {
-    expect(flatten(en).sort()).toEqual(flatten(es).sort());
+  // Generalized from the en/es pair (#2000) to every locale dir + every
+  // catalog file name (#2568): any `src/locales/<locale>/<name>.json` must
+  // define the identical flattened key set across locales — same contract
+  // as scripts/check_i18n.py's parity gate.
+  it('every catalog file defines identical keys across locales', () => {
+    const files = globSync('src/locales/*/*.json').sort();
+    expect(files.length).toBeGreaterThan(0);
+
+    const byFileName = new Map<string, string[]>();
+    for (const file of files) {
+      const name = basename(file);
+      byFileName.set(name, [...(byFileName.get(name) ?? []), file]);
+    }
+
+    for (const [name, paths] of byFileName) {
+      const perLocale = paths.map((p) => ({
+        locale: basename(dirname(p)),
+        keys: flatten(JSON.parse(readFileSync(p, 'utf8')) as Catalog).sort(),
+      }));
+      const ref = perLocale[0];
+      for (const { locale, keys } of perLocale.slice(1)) {
+        expect(keys, `${name}: ${locale}/ keys must match ${ref.locale}/`).toEqual(ref.keys);
+      }
+    }
   });
 
-  it('components do not hardcode Spanish text (#2052)', () => {
+  // Parses every .svelte file with the compiler — needs headroom beyond the
+  // 5s default under CI/loaded-host conditions (#2524).
+  it('components do not hardcode Spanish text (#2052)', { timeout: 60_000 }, () => {
     const files = globSync('src/**/*.svelte').filter((f) => !f.includes('__stubs__'));
     expect(files.length).toBeGreaterThan(0);
     expect(files.flatMap(hardcodedSpanish)).toEqual([]);

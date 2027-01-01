@@ -93,7 +93,12 @@ def backfill_streak_history(db: Session, streak: PersonalStreak) -> None:
             db.execute(
                 insert(StreakCheckIn),
                 [
-                    {"streak_id": streak.id, "check_date": check_date, "note": "Auto-generado (Migración)"}
+                    {
+                        "streak_id": streak.id,
+                        "user_id": streak.user_id,
+                        "check_date": check_date,
+                        "note": "Auto-generado (Migración)",
+                    }
                     for check_date in days
                 ],
             )
@@ -248,25 +253,31 @@ def compute_system_streak(
     return current, longest
 
 
-def get_system_streak(db: Session, system_key: str) -> PersonalStreak | None:
-    """Look up a system streak by its unique ``system_key``."""
-    return db.query(PersonalStreak).filter(PersonalStreak.system_key == system_key).first()
+def get_system_streak(db: Session, system_key: str, user_id: int = 1) -> PersonalStreak | None:
+    """Look up a system streak by its ``(user_id, system_key)`` identity (#2593)."""
+    return (
+        db.query(PersonalStreak)
+        .filter(PersonalStreak.user_id == user_id, PersonalStreak.system_key == system_key)
+        .first()
+    )
 
 
-def ensure_system_streak(db: Session, system_key: str) -> PersonalStreak:
-    """Get-or-create a system streak (idempotent).
+def ensure_system_streak(db: Session, system_key: str, user_id: int = 1) -> PersonalStreak:
+    """Get-or-create a system streak for the user (idempotent).
 
-    The Alembic migration seeds ``daily_ritual`` on real databases; this
-    exists so that environments without migrations (test create_all schema)
-    and future import/restore paths can safely recreate the row, and so the
-    unique ``system_key`` contract holds even if the seed was lost.
+    The Alembic migration seeds ``daily_ritual`` for the bootstrap admin on
+    real databases; this exists so that environments without migrations
+    (test create_all schema), later-created users (#2593) and future
+    import/restore paths can safely recreate the row, and so the unique
+    ``(user_id, system_key)`` contract holds even if the seed was lost.
     """
-    streak = get_system_streak(db, system_key)
+    streak = get_system_streak(db, system_key, user_id)
     if streak is not None:
         return streak
 
     defaults = _SYSTEM_STREAK_DEFAULTS.get(system_key, {})
     streak = PersonalStreak(
+        user_id=user_id,
         name=defaults.get("name", system_key),
         emoji=defaults.get("emoji", "🔥"),
         icon=defaults.get("icon", ""),
@@ -285,10 +296,10 @@ def ensure_system_streak(db: Session, system_key: str) -> PersonalStreak:
     try:
         db.commit()
     except IntegrityError:
-        # Lost a create race under uq_personal_streaks_system_key (#2139) —
-        # re-read the winner's row.
+        # Lost a create race under uq_personal_streaks_user_system_key
+        # (#2139) — re-read the winner's row.
         db.rollback()
-        winner = get_system_streak(db, system_key)
+        winner = get_system_streak(db, system_key, user_id)
         if winner is None:
             raise
         return winner
@@ -302,6 +313,7 @@ def record_system_checkin(
     day: date,
     note: str = "",
     mood: int | None = None,
+    user_id: int = 1,
 ) -> PersonalStreak:
     """Write a check-in for a system streak — the ONLY check-in write path.
 
@@ -313,7 +325,7 @@ def record_system_checkin(
     updates note/mood instead of inserting a second row. ``total_checkins``
     and ``best_streak`` are maintained and are never reset.
     """
-    streak = ensure_system_streak(db, system_key)
+    streak = ensure_system_streak(db, system_key, user_id)
 
     existing = (
         db.query(StreakCheckIn)
@@ -333,6 +345,7 @@ def record_system_checkin(
         db.add(
             StreakCheckIn(
                 streak_id=streak.id,
+                user_id=user_id,
                 check_date=day,
                 note=note,
                 mood=mood,

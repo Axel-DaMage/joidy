@@ -44,7 +44,7 @@
   /* Sticky update notifications (#2087): the SW-update CTA and the
      stale-chunk prompt (#1459) share this fixed stack, anchored bottom-left
      just above the status bar so it never covers the version text or the
-     mini-pomodoro. --z-toast keeps it above modals, like other
+     status-bar pills. --z-toast keeps it above modals, like other
      notifications. */
   .update-toast-stack {
     position: fixed;
@@ -201,35 +201,10 @@
     align-items: center;
     gap: var(--s2);
   }
-  .header-segmented {
-    display: flex;
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    overflow: hidden;
-  }
-  .header-segmented-btn {
+  /* Header trailing segmented control — shared .segctl chip chrome;
+     the 40px floor keeps short labels clickable. */
+  .header-seg .segctl-btn {
     min-width: 40px;
-    min-height: 26px;
-    padding: 0 10px;
-    border: none;
-    border-left: 1px solid var(--border);
-    background: transparent;
-    color: var(--text-muted);
-    font-size: 11px;
-    font-weight: 600;
-    font-family: var(--font-mono);
-    cursor: pointer;
-    transition: all var(--t-fast);
-  }
-  .header-segmented-btn:first-child {
-    border-left: none;
-  }
-  .header-segmented-btn:hover {
-    color: var(--text-secondary);
-  }
-  .header-segmented-btn.active {
-    color: var(--xp);
-    background: color-mix(in srgb, var(--xp) 12%, transparent);
   }
   .header-action {
     display: grid;
@@ -276,41 +251,6 @@
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
     background-clip: text;
-  }
-
-  .mini-pomo {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-left: 0;
-    padding: 2px 8px;
-    border: 1px solid var(--border);
-    border-radius: var(--r);
-    background: var(--elevated);
-    color: var(--text-muted);
-    text-decoration: none;
-    cursor: pointer;
-    transition: all var(--t-normal);
-  }
-  .mini-pomo:hover {
-    color: var(--xp);
-    border-color: var(--xp);
-  }
-  .mini-pomo:focus-visible {
-    outline: 1px solid var(--xp);
-    outline-offset: 1px;
-  }
-  .mini-pomo.is-running {
-    color: var(--xp);
-    border-color: var(--xp);
-    background: color-mix(in srgb, var(--xp) 5%, transparent);
-  }
-  .mini-pomo.is-break {
-    color: var(--success);
-    border-color: var(--success);
-  }
-  .p-timer {
-    font-size: 11px;
   }
 
   .mini-focus-btn {
@@ -493,29 +433,6 @@
   @media (max-width: 900px) {
     .status-live {
       display: none;
-    }
-  }
-
-  .p-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: currentColor;
-    opacity: 0.5;
-  }
-  .p-dot.beat {
-    animation: p-beat 1.5s infinite;
-  }
-  @keyframes p-beat {
-    0%,
-    100% {
-      opacity: 0.3;
-      transform: scale(0.9);
-    }
-    50% {
-      opacity: 1;
-      transform: scale(1.1);
-      box-shadow: 0 0 5px currentColor;
     }
   }
 

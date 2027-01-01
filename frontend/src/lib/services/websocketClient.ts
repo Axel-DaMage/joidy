@@ -14,8 +14,8 @@ import { loadStats } from '$lib/stores/gamification';
 import { queueNotificationIfActive } from '$lib/stores/focusMode';
 import { recordNotification } from '$lib/stores/notifications';
 import { createVaultSyncBurst } from '$lib/utils/vaultSyncBurst';
-import { isLocalNoteEcho } from '$lib/utils/localNoteEcho';
 import { applyVaultGitWsState } from '$lib/stores/vaultGit';
+import { applyIntegrationHealthEvent } from '$lib/stores/integrationHealth';
 import { logger } from '$lib/utils/logger';
 
 // Vault sync indicator state (#73) — consumed by the layout's header pill.
@@ -138,15 +138,8 @@ export function initWebSocketClient(): () => void {
           }
           scheduleNotesRefresh();
         } else if (msg.type === 'note_updated') {
-          // Echoes of our own saves (autosave round-trips) stay silent — the
-          // editor's "Guardado" chip already confirms them locally (#1947).
-          if (!get(vaultSyncActive) && !isLocalNoteEcho(msg.note_id)) {
-            queueNotificationIfActive(
-              get(t)('layout.noteUpdated', { values: { title: msg.title } }),
-              'info',
-              resolve('/notes')
-            );
-          }
+          // No toast — update broadcasts fire on every autosave round-trip
+          // and the editor's own save chip already confirms local edits.
           scheduleNotesRefresh();
         } else if (msg.type === 'xp_gained') {
           // Mid-burst XP pings accumulate into the summary; outside a sync
@@ -169,7 +162,7 @@ export function initWebSocketClient(): () => void {
           );
           scheduleStatsRefresh();
         } else if (msg.type === 'vault_synced') {
-          // A note was synced from the Obsidian vault (#73). The first file
+          // A note was synced from the vault (#73). The first file
           // of a standalone sync keeps its per-file toast; files 2..N of a
           // burst collapse into the flushSyncBurst summary (#1500).
           if (syncBurst.recordFile() === 1 && !get(vaultSyncActive)) {
@@ -210,6 +203,11 @@ export function initWebSocketClient(): () => void {
           }, 2000);
         } else if (msg.type === 'vault.git.status') {
           applyVaultGitWsState(msg.state);
+        } else if (msg.type === 'integration_health') {
+          // Backend sweep transition (#2515): `degraded` toasts once per
+          // episode with a Settings→Integrations deep link; `recovered`
+          // clears the persistent indicators.
+          applyIntegrationHealthEvent(msg);
         } else if (msg.type === 'pong') {
           // Keepalive reply — not a user-facing notification.
         } else if (typeof msg.type === 'string') {

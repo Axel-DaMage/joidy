@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { Goal, PersonalStreak, RitualPlan } from '$lib/api';
+import type { Goal, PersonalStreak, RitualPlan, RitualSession } from '$lib/api';
 import {
+  deriveTodayProgress,
   planGoalIds,
   selectTodayGoals,
   streakCheckinEnabled,
   streakHealth,
+  todayRitualState,
   todayStreaks,
 } from './today';
 
@@ -220,5 +222,150 @@ describe('selectTodayGoals', () => {
       makeGoal({ id: i, priority: i })
     );
     expect(selectTodayGoals({ goals: many, limit: 4 }).goals).toHaveLength(4);
+  });
+});
+
+function makeSession(overrides: Partial<RitualSession> = {}): RitualSession {
+  return {
+    id: 1,
+    user_id: 1,
+    day: '2026-12-27',
+    startup_status: 'pending',
+    startup_step: null,
+    startup_started_at: null,
+    startup_completed_at: null,
+    skipped_at: null,
+    closed_at: null,
+    close_mode: null,
+    plan_mode: null,
+    plan: null,
+    retro_line: null,
+    created_at: '2026-12-27T08:00:00Z',
+    updated_at: '2026-12-27T08:00:00Z',
+    ...overrides,
+  };
+}
+
+describe('todayRitualState', () => {
+  it('folds a missing session, pending and in_progress into pending', () => {
+    expect(todayRitualState(null)).toBe('pending');
+    expect(todayRitualState(undefined)).toBe('pending');
+    expect(todayRitualState(makeSession())).toBe('pending');
+    expect(todayRitualState(makeSession({ startup_status: 'in_progress' }))).toBe('pending');
+  });
+
+  it('maps skipped and completed verbatim', () => {
+    expect(todayRitualState(makeSession({ startup_status: 'skipped' }))).toBe('skipped');
+    expect(todayRitualState(makeSession({ startup_status: 'completed' }))).toBe('completed');
+  });
+
+  it('closed_at wins over any startup_status', () => {
+    expect(
+      todayRitualState(makeSession({ startup_status: 'skipped', closed_at: 'x' }))
+    ).toBe('closed');
+    expect(
+      todayRitualState(makeSession({ startup_status: 'completed', closed_at: 'x' }))
+    ).toBe('closed');
+  });
+});
+
+describe('deriveTodayProgress', () => {
+  const streak = (o: Partial<PersonalStreak> = {}) => makeStreak(o);
+  const goal = (o: Partial<Goal> = {}) => makeGoal(o);
+
+  it('counts done over all eligible streaks, not just the visible cap', () => {
+    const streaks = [
+      streak({ id: 1, today_checked: true }),
+      streak({ id: 2 }),
+      streak({ id: 3, is_archived: true, today_checked: true }), // ineligible
+    ];
+    const p = deriveTodayProgress({
+      session: makeSession(),
+      streaks,
+      goals: [],
+      checkedGoalIds: [],
+    });
+    expect(p.streaksDone).toBe(1);
+    expect(p.streaksTotal).toBe(2);
+    expect(p.dayResolved).toBe(false);
+    expect(p.captureVisible).toBe(true);
+  });
+
+  it('counts goal checks only inside today’s selection', () => {
+    const goals = [goal({ id: 1, priority: 9 }), goal({ id: 2, priority: 1 })];
+    const p = deriveTodayProgress({
+      session: makeSession(),
+      streaks: [],
+      goals,
+      checkedGoalIds: [1, 999], // 999 is not selected — must not count
+    });
+    expect(p.goalsDone).toBe(1);
+    expect(p.goalsTotal).toBe(2);
+    expect(p.dayResolved).toBe(false);
+  });
+
+  it('prefers the ritual plan for the goals selection', () => {
+    const goals = [goal({ id: 1 }), goal({ id: 2, priority: 9 })];
+    const p = deriveTodayProgress({
+      session: makeSession({
+        startup_status: 'completed',
+        plan: { primary_goal_id: 1 },
+      }),
+      streaks: [],
+      goals,
+      checkedGoalIds: [1],
+    });
+    expect(p.goalsTotal).toBe(1);
+    expect(p.goalsDone).toBe(1);
+  });
+
+  it('resolves only when the day is closed AND the checklist is drained', () => {
+    const input = {
+      streaks: [streak({ id: 1, today_checked: true })],
+      goals: [goal({ id: 1 })],
+      checkedGoalIds: [1],
+    };
+    // Work done but the day still open → not resolved, capture stays.
+    expect(
+      deriveTodayProgress({ ...input, session: makeSession({ startup_status: 'completed' }) })
+        .dayResolved
+    ).toBe(false);
+    expect(
+      deriveTodayProgress({ ...input, session: makeSession({ startup_status: 'skipped' }) })
+        .dayResolved
+    ).toBe(false);
+    // Closed + drained → resolved, capture gone.
+    const done = deriveTodayProgress({
+      ...input,
+      session: makeSession({ startup_status: 'completed', closed_at: 'x' }),
+    });
+    expect(done.dayResolved).toBe(true);
+    expect(done.captureVisible).toBe(false);
+  });
+
+  it('a closed day with leftover work is not resolved', () => {
+    const p = deriveTodayProgress({
+      session: makeSession({ startup_status: 'completed', closed_at: 'x' }),
+      streaks: [streak({ id: 1 })], // unchecked
+      goals: [],
+      checkedGoalIds: [],
+    });
+    expect(p.ritual).toBe('closed');
+    expect(p.dayResolved).toBe(false);
+    expect(p.captureVisible).toBe(false); // capture only lives on open days
+  });
+
+  it('treats empty streak/goal lists as vacuously resolved', () => {
+    const p = deriveTodayProgress({
+      session: makeSession({ startup_status: 'skipped', closed_at: 'x' }),
+      streaks: [],
+      goals: [],
+      checkedGoalIds: [],
+    });
+    expect(p.streaksDone).toBe(0);
+    expect(p.streaksTotal).toBe(0);
+    expect(p.goalsDone).toBe(0);
+    expect(p.goalsTotal).toBe(0);
+    expect(p.dayResolved).toBe(true);
   });
 });

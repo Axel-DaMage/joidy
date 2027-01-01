@@ -149,7 +149,8 @@ describe('/calendar — tasks', () => {
     await click('.editor-form button.editor-save');
     await waitFor(() => need('.day-detail .event-summary', 'Escribir tests'));
     expect(apiMock.calendarTasks.create).toHaveBeenCalledWith(
-      expect.objectContaining({ title: 'Escribir tests', date: today })
+      expect.objectContaining({ title: 'Escribir tests', date: today }),
+      { silent: true }
     );
   });
 
@@ -239,11 +240,15 @@ describe('/calendar — timed drag & drop', () => {
     await drag('dragOver', need('.tg-col'), 14.75);
     expect(need('.tg-preview').textContent?.trim()).toBe('14:15–15:45');
     await drag('drop', need('.tg-col'), 14.75);
-    expect(apiMock.calendarTasks.update).toHaveBeenCalledWith(1, {
-      date: today,
-      start_time: '14:15:00',
-      end_time: '15:45:00',
-    });
+    expect(apiMock.calendarTasks.update).toHaveBeenCalledWith(
+      1,
+      {
+        date: today,
+        start_time: '14:15:00',
+        end_time: '15:45:00',
+      },
+      { silent: true }
+    );
     expect(find('.tg-preview')).toBeNull();
   });
 
@@ -253,11 +258,15 @@ describe('/calendar — timed drag & drop', () => {
     await openDay();
     await drag('dragStart', need('.unscheduled-tray .tray-task', 'Suelta'));
     await drag('drop', need('.tg-col'), 14.5);
-    expect(apiMock.calendarTasks.update).toHaveBeenCalledWith(1, {
-      date: today,
-      start_time: '14:30:00',
-      end_time: null,
-    });
+    expect(apiMock.calendarTasks.update).toHaveBeenCalledWith(
+      1,
+      {
+        date: today,
+        start_time: '14:30:00',
+        end_time: null,
+      },
+      { silent: true }
+    );
   });
 
   it('clears the time when dropped on the all-day strip', async () => {
@@ -266,11 +275,15 @@ describe('/calendar — timed drag & drop', () => {
     await openDay();
     await drag('dragStart', need('.tg-block', 'Bloque'), 17);
     await drag('drop', need('.tg-allday-cell'));
-    expect(apiMock.calendarTasks.update).toHaveBeenCalledWith(1, {
-      date: today,
-      start_time: null,
-      end_time: null,
-    });
+    expect(apiMock.calendarTasks.update).toHaveBeenCalledWith(
+      1,
+      {
+        date: today,
+        start_time: null,
+        end_time: null,
+      },
+      { silent: true }
+    );
   });
 });
 

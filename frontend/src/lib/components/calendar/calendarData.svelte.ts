@@ -11,11 +11,13 @@ import { get } from 'svelte/store';
 import { t } from 'svelte-i18n';
 import {
   api,
+  type ApiRequestError,
   type CalendarDayMetrics,
   type CalendarEvent,
   type CalendarTask,
   type Goal,
   type GoogleCalendarListItem,
+  type RequestOptions,
 } from '$lib/api';
 import { logger } from '$lib/utils/logger';
 import { showNotification } from '$lib/stores/notifications';
@@ -29,6 +31,7 @@ import { addDays, TASK_PRIORITIES } from './types';
 
 export interface CalendarStatus {
   connected: boolean;
+  reauth_required?: boolean;
   calendars: number;
   cached_events: number;
   last_synced_at: string | null;
@@ -192,11 +195,22 @@ export function createCalendarData(deps: CalendarDataDeps) {
     tasks = tasks.map((t) => (t.id === updated.id ? updated : t));
   }
 
+  /** Prefer the server's `detail` over the generic toast — e.g. the
+   * `end_time must be after start_time` 400 (#2483). */
+  function taskErrorToast(e: unknown, key: string): void {
+    showNotification((e as ApiRequestError).userMessage ?? get(t)(key), 'error');
+  }
+
   /** Create + locally append. Throws — callers own the error toast. */
   async function createTask(
-    payload: Parameters<typeof api.calendarTasks.create>[0]
+    payload: Parameters<typeof api.calendarTasks.create>[0],
+    opts?: RequestOptions
   ): Promise<CalendarTask> {
-    const created = await api.calendarTasks.create(payload);
+    // Pass opts through only when given — keeps the plain create() call
+    // signature (and its existing tests) untouched.
+    const created = opts
+      ? await api.calendarTasks.create(payload, opts)
+      : await api.calendarTasks.create(payload);
     tasks = [...tasks, created];
     return created;
   }
@@ -206,12 +220,12 @@ export function createCalendarData(deps: CalendarDataDeps) {
     patch: Parameters<typeof api.calendarTasks.update>[1]
   ): Promise<CalendarTask | null> {
     try {
-      const updated = await api.calendarTasks.update(task.id, patch);
+      const updated = await api.calendarTasks.update(task.id, patch, { silent: true });
       applyTask(updated);
       return updated;
     } catch (e) {
       logger.error(e);
-      showNotification(get(t)('calendar.taskUpdateError'), 'error');
+      taskErrorToast(e, 'calendar.taskUpdateError');
       return null;
     }
   }
@@ -267,13 +281,13 @@ export function createCalendarData(deps: CalendarDataDeps) {
     // Optimistic update
     tasks = tasks.map((t) => (t.id === task.id ? { ...t, ...slot } : t));
     try {
-      const updated = await api.calendarTasks.update(task.id, slot);
+      const updated = await api.calendarTasks.update(task.id, slot, { silent: true });
       applyTask(updated);
       showNotification(get(t)('calendar.taskRescheduled'), 'success');
     } catch (e) {
       logger.error(e);
       tasks = tasks.map((t) => (t.id === task.id ? { ...t, date, start_time, end_time } : t));
-      showNotification(get(t)('calendar.taskUpdateError'), 'error');
+      taskErrorToast(e, 'calendar.taskUpdateError');
       return;
     }
     // The backend re-syncs the mirrored Google event on the PATCH.
@@ -283,13 +297,13 @@ export function createCalendarData(deps: CalendarDataDeps) {
     const previousDate = task.date;
     tasks = tasks.map((t) => (t.id === task.id ? { ...t, date: null } : t));
     try {
-      const updated = await api.calendarTasks.update(task.id, { date: null });
+      const updated = await api.calendarTasks.update(task.id, { date: null }, { silent: true });
       applyTask(updated);
       showNotification(get(t)('calendar.taskUnscheduled'), 'success');
     } catch (e) {
       logger.error(e);
       tasks = tasks.map((t) => (t.id === task.id ? { ...t, date: previousDate } : t));
-      showNotification(get(t)('calendar.taskUpdateError'), 'error');
+      taskErrorToast(e, 'calendar.taskUpdateError');
     }
   }
 

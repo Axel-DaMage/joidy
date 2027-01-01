@@ -7,6 +7,8 @@ const { apiMock, showNotificationMock } = vi.hoisted(() => ({
       repos: vi.fn(),
       orgs: vi.fn(),
       orgRepos: vi.fn(),
+      status: vi.fn(),
+      initVaultRepo: vi.fn(),
       vault: {
         link: vi.fn(),
         status: vi.fn(),
@@ -36,6 +38,16 @@ const STRINGS: Record<string, string> = {
   'vaultGit.picker.linkedToast': 'Repository linked',
   'vaultGit.picker.retry': 'Retry',
   'vaultGit.picker.linkError': 'Could not link repository',
+  'createRepo.button': 'Initialize vault on GitHub',
+  'createRepo.title': 'Create GitHub repository for vault',
+  'createRepo.nameLabel': 'Repository name',
+  'createRepo.submitPush': 'Create and push',
+  'createRepo.cancel': 'Cancel',
+  'createRepo.done': 'Done',
+  'createRepo.successTitle': 'Repository initialized',
+  'createRepo.successPushed': 'Pushed to GitHub',
+  'createRepo.successCommitted': 'Committed locally',
+  'createRepo.autoPushLabel': 'Push automatically',
   'modalDialog.close': 'Close',
 };
 
@@ -57,7 +69,7 @@ const PERSONAL_REPOS = [
     id: 1,
     name: 'my-vault',
     full_name: 'alice/my-vault',
-    description: 'Personal Obsidian notes',
+    description: 'Personal vault notes',
     private: true,
     url: 'https://github.com/alice/my-vault',
     default_branch: 'main',
@@ -104,6 +116,21 @@ describe('RepoPicker.svelte (#769)', () => {
       orgs: [{ login: 'acme', id: 99, avatar_url: null, avatarUrl: null, name: 'Acme' }],
     });
     apiMock.github.orgRepos.mockResolvedValue({ repos: ORG_REPOS });
+    apiMock.github.status.mockResolvedValue({ connected: true, username: 'alice' });
+    apiMock.github.initVaultRepo.mockResolvedValue({
+      ok: true,
+      partial: false,
+      repoUrl: 'https://github.com/alice/new-vault',
+      cloneUrl: 'https://github.com/alice/new-vault.git',
+      fullName: 'alice/new-vault',
+      branch: 'main',
+      commitSha: 'abc1234',
+      pushed: true,
+      remote: 'origin',
+      gitignoreCreated: true,
+      failedStep: null,
+      detail: 'pushed',
+    });
     apiMock.github.vault.status.mockResolvedValue({
       ok: true,
       linked: true,
@@ -182,5 +209,38 @@ describe('RepoPicker.svelte (#769)', () => {
 
     await fireEvent.click(getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(apiMock.github.vault.link).toHaveBeenCalledTimes(2));
+  });
+
+  it('offers create-from-zero: opens CreateRepoModal and closes after a linked success', async () => {
+    const onClose = vi.fn();
+    const { getByRole, getByText, getByLabelText } = render(RepoPicker, {
+      open: true,
+      onClose,
+    });
+    await waitFor(() => expect(getByText('alice/my-vault')).toBeTruthy());
+
+    // Create affordance is always present in the picker footer.
+    await fireEvent.click(getByRole('button', { name: 'Initialize vault on GitHub' }));
+    await waitFor(() => expect(apiMock.github.status).toHaveBeenCalled());
+    await waitFor(() => expect(getByText('Create GitHub repository for vault')).toBeTruthy());
+
+    await fireEvent.input(getByLabelText('Repository name'), {
+      target: { value: 'new-vault' },
+    });
+    await fireEvent.click(getByRole('button', { name: 'Create and push' }));
+
+    await waitFor(() =>
+      expect(apiMock.github.initVaultRepo).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'new-vault', private: true })
+      )
+    );
+    // Backend already linked the repo — success shows, status refreshes.
+    await waitFor(() => expect(getByText('Repository initialized')).toBeTruthy());
+    expect(apiMock.github.vault.status).toHaveBeenCalled();
+    expect(showNotificationMock).toHaveBeenCalledWith('Pushed to GitHub', 'success');
+
+    // Dismissing the success card closes the picker — the repo is linked.
+    await fireEvent.click(getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 });

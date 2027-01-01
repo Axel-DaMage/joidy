@@ -19,6 +19,7 @@
 import { writable } from 'svelte/store';
 import { browser } from '$app/env';
 import { api } from '$lib/api';
+import { isAuthenticated } from './session';
 import { logger } from '$lib/utils/logger';
 
 const WAS_CONNECTED_KEY = 'joidy-google-was-connected';
@@ -30,6 +31,7 @@ const POLL_MS = 5 * 60 * 1000;
 export const googleReconnectNeeded = writable(false);
 
 let timer: ReturnType<typeof setInterval> | null = null;
+let unsubscribeAuth: (() => void) | null = null;
 let inFlight = false;
 
 function wasConnected(): boolean {
@@ -48,12 +50,15 @@ export async function refreshGoogleSession(): Promise<void> {
   try {
     // Silent: this runs on a 5-minute background poll — an API outage must
     // not re-toast apiErrors.network on every tick (#2285, same as #1545).
-    const { connected } = await api.google.status({ silent: true });
+    const { connected, reauth_required } = await api.google.status({ silent: true });
     if (connected) {
       localStorage.setItem(WAS_CONNECTED_KEY, '1');
       localStorage.removeItem(DISMISSED_KEY);
       googleReconnectNeeded.set(false);
-    } else if (wasConnected() && !isDismissed()) {
+      // A server-confirmed dead grant (invalid_grant, #2483) means the user
+      // WAS connected even if this browser never saw `connected: true` —
+      // e.g. the flag lives on another device — so it bypasses wasConnected.
+    } else if ((reauth_required || wasConnected()) && !isDismissed()) {
       googleReconnectNeeded.set(true);
     }
   } catch (e) {
@@ -77,21 +82,37 @@ export function markGoogleIntentionallyDisconnected(): void {
   googleReconnectNeeded.set(false);
 }
 
-/** Mount-time watch: immediate check + interval. Returns the cleanup. */
-export function initGoogleSessionWatch(): () => void {
-  if (!browser) return () => {};
-  // Re-init (HMR remount, double mount) must not leak the previous
-  // interval — clear it before registering a new one (#2296).
+function startWatch(): void {
+  if (timer) return;
+  void refreshGoogleSession();
+  timer = setInterval(() => void refreshGoogleSession(), POLL_MS);
+}
+
+function stopWatch(): void {
   if (timer) {
     clearInterval(timer);
     timer = null;
   }
-  void refreshGoogleSession();
-  timer = setInterval(() => void refreshGoogleSession(), POLL_MS);
+}
+
+/** Mount-time watch: subscribes to the session and only polls while
+ * authenticated — the status endpoint 401s for guests, so running this on
+ * the login screen or a public /shared/* page just spams the console
+ * (#2686). Login starts the immediate check + interval; logout tears them
+ * down. A re-init replaces the previous subscription instead of leaking
+ * the interval (#2296). Returns the cleanup. */
+export function initGoogleSessionWatch(): () => void {
+  if (!browser) return () => {};
+  unsubscribeAuth?.();
+  stopWatch();
+  const sub = isAuthenticated.subscribe((authed) => {
+    if (authed) startWatch();
+    else stopWatch();
+  });
+  unsubscribeAuth = sub;
   return () => {
-    if (timer) {
-      clearInterval(timer);
-      timer = null;
-    }
+    sub();
+    if (unsubscribeAuth === sub) unsubscribeAuth = null;
+    stopWatch();
   };
 }

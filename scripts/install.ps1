@@ -16,7 +16,7 @@
 #      into $env:JOIDY_DIR (default %USERPROFILE%\joidy). An existing checkout
 #      is offered an update path; a non-repo directory is never overwritten.
 #   3. Bootstraps .env and auto-generates SECRET_KEY + POSTGRES_PASSWORD.
-#   4. Asks for GEMINI_API_KEY and the Obsidian vault path (native folder
+#   4. Asks for GEMINI_API_KEY and the vault path (native folder
 #      picker when available, text prompt otherwise) and writes them to .env.
 #   5. Installs the `joidy` CLI (joidy.ps1 + joidy.cmd shim) into ~/.local/bin.
 #   6. Runs `joidy up` when Docker is ready in an interactive session, then
@@ -252,7 +252,7 @@ if ($Interactive) {
   try {
     Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
     $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
-    $dialog.Description = "Select your Obsidian vault folder"
+    $dialog.Description = "Select your vault folder"
     if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
       $vault = $dialog.SelectedPath
       $picked = $true
@@ -262,7 +262,7 @@ if ($Interactive) {
     $picked = $false
   }
   if (-not $picked) {
-    $v = Read-UserInput "  Path to your Obsidian vault (e.g. $HOME\Documents\MyVault)"
+    $v = Read-UserInput "  Path to your vault (e.g. $HOME\Documents\MyVault)"
     if ($v) { $vault = $v }
   }
   if ($vault) {
@@ -271,13 +271,21 @@ if ($Interactive) {
     } else {
       Write-Warn "Directory does not exist yet: $vault (create it before 'joidy up')"
     }
-    Set-EnvValue $EnvPath "OBSIDIAN_VAULT_PATH" $vault
-    Write-Ok "OBSIDIAN_VAULT_PATH saved to .env"
+    # Canonical name is JOIDY_VAULT_PATH (#2492); a pre-existing
+    # OBSIDIAN_VAULT_PATH line (deprecated name) is migrated in place.
+    $envNow2 = Get-Content $EnvPath -Raw
+    if ([string]::IsNullOrEmpty((Get-EnvEntry $envNow2 "JOIDY_VAULT_PATH")) -and -not [string]::IsNullOrEmpty((Get-EnvEntry $envNow2 "OBSIDIAN_VAULT_PATH"))) {
+      $migrated = (Get-Content $EnvPath) -replace '^OBSIDIAN_VAULT_PATH=.*', "JOIDY_VAULT_PATH=$vault"
+      [System.IO.File]::WriteAllLines($EnvPath, $migrated)
+    } else {
+      Set-EnvValue $EnvPath "JOIDY_VAULT_PATH" $vault
+    }
+    Write-Ok "JOIDY_VAULT_PATH saved to .env"
   }
 } else {
   Write-Host "  Non-interactive run - set these in $EnvPath before 'joidy up':"
   Write-Host "    GEMINI_API_KEY        (free at https://aistudio.google.com/)"
-  Write-Host "    OBSIDIAN_VAULT_PATH   (absolute path to your Obsidian vault)"
+  Write-Host "    JOIDY_VAULT_PATH      (absolute path to your vault)"
 }
 
 # --- Install 'joidy' CLI into ~/.local/bin ------------------------------------
@@ -426,9 +434,10 @@ if ($Started) {
     Write-Host ""
     $n++
   }
-  $vaultCfg = Get-EnvEntry $envNow "OBSIDIAN_VAULT_PATH"
+  $vaultCfg = Get-EnvEntry $envNow "JOIDY_VAULT_PATH"
+  if ([string]::IsNullOrEmpty($vaultCfg)) { $vaultCfg = Get-EnvEntry $envNow "OBSIDIAN_VAULT_PATH" }
   if ([string]::IsNullOrEmpty($vaultCfg) -or -not (Test-Path $vaultCfg)) {
-    Write-Host "  $n. Set your Obsidian vault path in .env (OBSIDIAN_VAULT_PATH=...)"
+    Write-Host "  $n. Set your vault path in .env (JOIDY_VAULT_PATH=...)"
     Write-Host ""
     $n++
   }

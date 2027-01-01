@@ -20,13 +20,13 @@
  *    editingFolderNote, creatingFolder, newFolderName, newFolderParent,
  *    deletingFolder, historyStack, historyIndex, isNavigatingHistory.
  *
- * 2. Persisted prefs — KEPT: viewMode, sortMode, allCollapsed, collapsed,
+ * 2. Persisted prefs — KEPT: sortMode, allCollapsed, collapsed,
  *    panelWidth, notesPrefsReady. They mirror the
  *    `joidy.notes.*` user-settings blob and are re-applied from storage on
  *    the next mount, so wiping them would just re-derive the same values.
  *
  * 3. Ephemeral/transient — KEPT: scroll positions (__treeScrollTop,
- *    __listScrollTop, virtualScrollTop, scrollReady), the registered list
+ *    virtualScrollTop, scrollReady), the registered list
  *    element (listScrollEl), overlay remnant fields that hold no user data
  *    (deleteMode, folderColor, folderIcon, newFolderIcon, newFolderColor),
  *    the lazy editor chunk (NoteEditorComp, NoteEditorError) and
@@ -70,8 +70,9 @@ export const dailyNotesConfigured = writable(false);
 export const newNoteFolderPath = writable<string | null>(null);
 
 // ── Persisted view prefs — survive session reset ──
+// The folder tree is the only notes browsing mode (#2523) — the old
+// `joidy.notes.viewMode` pref is ignored; users saved with 'list' get tree.
 export const collapsed = writable<Set<string>>(new Set());
-export const viewMode = writable<'tree' | 'list'>('tree');
 export const sortMode = writable<SortMode>('edit-new');
 export const allCollapsed = writable(false);
 export const panelWidth = writable(260);
@@ -127,7 +128,6 @@ export const deletingFolder = writable<{ path: string; name: string } | null>(nu
 // Internal scroll/positions shared between the page (prefs persist) and the
 // sidebar (list scroll owner). Underscore-prefixed = not part of the public API.
 export const __treeScrollTop = writable(0);
-export const __listScrollTop = writable(0);
 export const scrollReady = writable(false);
 export const virtualScrollTop = writable(0);
 
@@ -159,8 +159,7 @@ export function registerListScrollEl(node: HTMLDivElement) {
 // Debounced mirror of `search`: the `tree`/`filtered` deriveds run buildTree
 // (frontmatter regex + ~30 icon regexes per node + sort) — doing that per
 // keystroke stalls typing on large vaults (#1311). Input-bound code keeps
-// using `search`; consumers needing the raw value (persist, maybeLoadMore)
-// also keep it.
+// using `search`; consumers needing the raw value (persist) also keep it.
 export const searchDebounced = writable('');
 let searchTimer: ReturnType<typeof setTimeout> | null = null;
 search.subscribe((value) => {
@@ -171,7 +170,7 @@ search.subscribe((value) => {
   }, 200);
 });
 
-// ── Derived tree/list data (moved from the page's reactive block, #210). ──
+// ── Derived tree data (moved from the page's reactive block, #210). ──
 export const filtered = derived([notes, searchDebounced], ([$notes, $search]) =>
   $notes.filter(
     (n) =>
@@ -182,10 +181,9 @@ export const filtered = derived([notes, searchDebounced], ([$notes, $search]) =>
 );
 
 export const tree = derived(
-  [notes, viewMode, searchDebounced, showTrash, showHiddenFiles, sortMode, folderMetaStore, vaultFolders],
+  [notes, searchDebounced, showTrash, showHiddenFiles, sortMode, folderMetaStore, vaultFolders],
   ([
     $notes,
-    $viewMode,
     $search,
     $showTrash,
     $showHiddenFiles,
@@ -195,7 +193,7 @@ export const tree = derived(
   ]) =>
     buildTree(
       $notes,
-      $viewMode === 'tree' ? $search : '',
+      $search,
       $showTrash,
       $showHiddenFiles,
       $sortMode,

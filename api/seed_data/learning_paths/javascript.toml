@@ -1,0 +1,281 @@
+# SPDX-FileCopyrightText: 2025 D4MAG3_WIZ4RD and contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Learning-path seed (#2715, epic #2713) — JavaScript, from zero to async.
+# Estructura de referencia: roadmap.sh/javascript (kamranahmedse/developer-
+# roadmap, referencia estructural solamente) y el currículo de freeCodeCamp
+# (CC BY-SA). El orden del archivo define sort_order; `requires` referencia
+# slugs dentro del mismo archivo y el grafo debe ser acíclico (bottom-up:
+# fundamentos primero, avanzado al final).
+slug = "javascript"
+title = "JavaScript"
+domain = "software-development"
+description = "Fundamentos de JavaScript desde cero: sintaxis, estructuras de datos, funciones, DOM, asincronía y módulos."
+icon = "code"
+sort_order = 10
+
+[[concepts]]
+slug = "js-variables-types"
+title = "Variables y tipos primitivos"
+summary = "Declaración con let/const/var, los 7 tipos primitivos vs object, y coerción implícita de tipos."
+source_url = "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Data_structures"
+license = "CC-BY-SA"
+study_items = [
+  "Diferenciar let, const y var (scope y hoisting)",
+  "Listar los 7 tipos primitivos y el tipo object",
+  "Explicar coerción implícita con ejemplos (== vs ===)",
+  "Usar typeof para inspeccionar el tipo de un valor",
+]
+requires = []
+
+[[concepts]]
+slug = "js-operators"
+title = "Operadores y expresiones"
+summary = "Operadores aritméticos, de comparación, lógicos, ternario y el comportamiento de igualdad estricta vs débil."
+source_url = "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Expressions_and_operators"
+license = "CC-BY-SA"
+study_items = [
+  "Usar operadores aritméticos, de asignación y el resto (%)",
+  "Comparar con === / !== evitando la coerción de == ",
+  "Componer condiciones con &&, ||, ! y ?? (nullish coalescing)",
+  "Aplicar el operador ternario y el encadenamiento opcional (?.)",
+]
+requires = ["js-variables-types"]
+
+[[concepts]]
+slug = "js-control-flow"
+title = "Control de flujo"
+summary = "if/else, switch, bucles for/while/for...of, y las palabras clave break/continue para dirigir la ejecución."
+source_url = "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Control_flow_and_error_handling"
+license = "CC-BY-SA"
+study_items = [
+  "Escribir ramas con if/else if/else y switch",
+  "Iterar con for, while, do...while y for...of",
+  "Usar break y continue para controlar iteraciones",
+  "Iterar entradas de objetos con for...in y Object.entries()",
+]
+requires = ["js-operators"]
+
+[[concepts]]
+slug = "js-strings"
+title = "Strings y template literals"
+summary = "Métodos esenciales de String, interpolación con template literals y operaciones habituales de texto."
+source_url = "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Text_formatting"
+license = "CC-BY-SA"
+study_items = [
+  "Interpolar valores con template literals (`hola ${nombre}`)",
+  "Usar slice, split, trim, replace y toUpperCase/toLowerCase",
+  "Buscar con includes, startsWith e indexOf",
+  "Convertir entre strings y números (Number, parseInt, toString)",
+]
+requires = ["js-variables-types"]
+
+[[concepts]]
+slug = "js-data-structures"
+title = "Arrays y objetos literales"
+summary = "Crear, leer y modificar arrays y objetos: acceso por índice y por clave, spread, destructuring y métodos básicos."
+source_url = "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Indexed_collections"
+license = "CC-BY-SA"
+study_items = [
+  "Crear arrays y objetos literales y acceder a sus valores",
+  "Agregar/quitar elementos con push, pop, shift, unshift y splice",
+  "Usar destructuring y spread (...) en arrays y objetos",
+  "Recorrer propiedades con Object.keys/values/entries",
+]
+requires = ["js-variables-types"]
+
+[[concepts]]
+slug = "js-functions"
+title = "Funciones"
+summary = "Declaraciones, expresiones y arrow functions: parámetros, valores por defecto, rest y valor de retorno."
+source_url = "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Functions"
+license = "CC-BY-SA"
+study_items = [
+  "Declarar funciones con function, expresiones y arrow functions",
+  "Usar parámetros por defecto, rest (...args) y return",
+  "Distinguir function declaration vs expression (hoisting)",
+  "Pasar funciones como argumentos (callbacks)",
+]
+requires = ["js-variables-types", "js-control-flow"]
+
+[[concepts]]
+slug = "js-scope-closures"
+title = "Scope, hoisting y closures"
+summary = "Scope léxico por bloques y funciones, elevación (hoisting) de declaraciones y closures que capturan estado."
+source_url = "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Closures"
+license = "CC-BY-SA"
+study_items = [
+  "Distinguir scope global, de función y de bloque",
+  "Explicar qué se eleva con hoisting (var, function, let/const)",
+  "Escribir un closure que recuerde estado entre llamadas",
+  "Reconocer closures en callbacks y funciones fábrica",
+]
+requires = ["js-functions"]
+
+[[concepts]]
+slug = "js-array-methods"
+title = "Métodos de arrays funcionales"
+summary = "Transformar colecciones con map, filter, reduce, find y some/every usando callbacks en lugar de bucles."
+source_url = "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array"
+license = "CC-BY-SA"
+study_items = [
+  "Transformar listas con map y filter",
+  "Acumular resultados con reduce",
+  "Buscar elementos con find, some y every",
+  "Encadenar métodos para pipelines de datos legibles",
+]
+requires = ["js-data-structures", "js-functions"]
+
+[[concepts]]
+slug = "js-objects-prototypes"
+title = "Objetos, this y prototipos"
+summary = "Cómo funciona this, la cadena de prototipos, Object.* helpers y la sintaxis class como azúcar sobre prototipos."
+source_url = "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Working_with_objects"
+license = "CC-BY-SA"
+study_items = [
+  "Explicar qué valor toma this según el contexto de llamada",
+  "Usar Object.assign, freeze y métodos estáticos comunes",
+  "Definir clases con constructor, métodos y extends",
+  "Razonar la cadena de prototipos al resolver una propiedad",
+]
+requires = ["js-data-structures", "js-functions"]
+
+[[concepts]]
+slug = "js-json"
+title = "JSON y serialización"
+summary = "El formato JSON, JSON.parse/stringify y las limitaciones al serializar objetos de JavaScript."
+source_url = "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/JSON"
+license = "CC-BY-SA"
+study_items = [
+  "Serializar objetos con JSON.stringify y opciones de formato",
+  "Parsear JSON con JSON.parse y manejar entradas inválidas",
+  "Identificar qué se pierde al serializar (funciones, undefined, fechas)",
+  "Clonar estructuras de datos serializables",
+]
+requires = ["js-data-structures"]
+
+[[concepts]]
+slug = "js-errors"
+title = "Manejo de errores"
+summary = "Lanzar y capturar excepciones con throw/try/catch/finally y la jerarquía de tipos de Error."
+source_url = "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Control_flow_and_error_handling"
+license = "CC-BY-SA"
+study_items = [
+  "Capturar errores con try/catch y liberar recursos en finally",
+  "Lanzar errores descriptivos con throw new Error()",
+  "Distinguir TypeError, ReferenceError y SyntaxError",
+  "Crear errores personalizados extendiendo Error",
+]
+requires = ["js-control-flow", "js-functions"]
+
+[[concepts]]
+slug = "js-dom-basics"
+title = "DOM: selección y manipulación"
+summary = "El document como árbol de nodos: seleccionar elementos, leer y modificar contenido, clases y atributos."
+source_url = "https://developer.mozilla.org/en-US/docs/Web/API/Document_Object_Model/Introduction"
+license = "CC-BY-SA"
+study_items = [
+  "Seleccionar nodos con querySelector y querySelectorAll",
+  "Leer y cambiar textContent, innerHTML y atributos",
+  "Crear, insertar y eliminar elementos del árbol",
+  "Alternar clases con classList",
+]
+requires = ["js-functions", "js-data-structures"]
+
+[[concepts]]
+slug = "js-dom-events"
+title = "Eventos del DOM"
+summary = "Escuchar interacciones con addEventListener, el objeto Event, y las fases de captura, burbuja y delegación."
+source_url = "https://developer.mozilla.org/en-US/docs/Web/API/Event"
+license = "CC-BY-SA"
+study_items = [
+  "Registrar listeners con addEventListener y removerlos",
+  "Usar las propiedades del objeto Event (target, preventDefault)",
+  "Explicar bubbling y captura, y usar delegación de eventos",
+  "Manejar eventos de formularios, teclado y mouse",
+]
+requires = ["js-dom-basics"]
+
+[[concepts]]
+slug = "js-async-model"
+title = "Modelo asíncrono y event loop"
+summary = "Call stack, cola de tareas y event loop: por qué JavaScript no se bloquea y cómo funcionan callbacks y timers."
+source_url = "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Event_loop"
+license = "CC-BY-SA"
+study_items = [
+  "Explicar el call stack y el event loop con un ejemplo",
+  "Programar callbacks con setTimeout y setInterval",
+  "Predecir el orden de salida de logs síncronos y diferidos",
+  "Distinguir macrotareas y microtareas",
+]
+requires = ["js-functions"]
+
+[[concepts]]
+slug = "js-promises"
+title = "Promesas"
+summary = "Estados de una Promise, encadenamiento con then/catch/finally y combinadores como Promise.all y race."
+source_url = "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Using_promises"
+license = "CC-BY-SA"
+study_items = [
+  "Crear promesas y explicar pending/fulfilled/rejected",
+  "Encadenar then/catch/finally sin callback hell",
+  "Combinar promesas con Promise.all, allSettled y race",
+  "Convertir APIs de callbacks en promesas",
+]
+requires = ["js-async-model", "js-errors"]
+
+[[concepts]]
+slug = "js-async-await"
+title = "async/await"
+summary = "Azúcar sobre promesas: funciones async, await para flujo secuencial y manejo de errores con try/catch."
+source_url = "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/async_function"
+license = "CC-BY-SA"
+study_items = [
+  "Escribir funciones async y esperar resultados con await",
+  "Capturar rechazos con try/catch alrededor de await",
+  "Ejecutar operaciones en paralelo con Promise.all + await",
+  "Distinguir código secuencial vs concurrente con await",
+]
+requires = ["js-promises"]
+
+[[concepts]]
+slug = "js-fetch-api"
+title = "fetch y APIs HTTP"
+summary = "Consumir APIs con fetch: requests GET/POST, el objeto Response, manejo de errores HTTP y CORS básico."
+source_url = "https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API/Using_Fetch"
+license = "CC-BY-SA"
+study_items = [
+  "Hacer GET con fetch y leer response.json()",
+  "Enviar POST con headers y body JSON",
+  "Manejar errores de red vs códigos HTTP de error",
+  "Explicar qué es CORS y por qué existe",
+]
+requires = ["js-promises", "js-json"]
+
+[[concepts]]
+slug = "js-modules"
+title = "Módulos ES (import/export)"
+summary = "Dividir el código en módulos con export/import, exports nombrados vs default y rutas de importación."
+source_url = "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Modules"
+license = "CC-BY-SA"
+study_items = [
+  "Exportar con export y export default",
+  "Importar bindings nombrados, default y namespaces (* as)",
+  "Organizar un proyecto pequeño en varios módulos",
+  "Distinguir ES modules de CommonJS (require)",
+]
+requires = ["js-functions", "js-scope-closures"]
+
+[[concepts]]
+slug = "js-storage-apis"
+title = "Persistencia en el navegador"
+summary = "Guardar datos del lado del cliente con localStorage/sessionStorage: API, límites, serialización y casos de uso."
+source_url = "https://developer.mozilla.org/en-US/docs/Web/API/Web_Storage_API"
+license = "CC-BY-SA"
+study_items = [
+  "Guardar y leer valores con localStorage.setItem/getItem",
+  "Serializar objetos con JSON antes de persistirlos",
+  "Distinguir localStorage, sessionStorage y cookies",
+  "Eliminar claves y limpiar el storage completo",
+]
+requires = ["js-json", "js-dom-basics"]

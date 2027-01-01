@@ -78,13 +78,15 @@ Los niveles ya no usan una tabla fija: el coste de cada transición
 
 ```python
 MAX_LEVEL = 100
-DEFAULT_CURVE_BASE_XP = 2.5      # XP de la transición nivel 1 → 2
-DEFAULT_CURVE_GROWTH = 2 ** 0.1  # ≈ 1.0718 — ratio entre niveles consecutivos
+DEFAULT_CURVE_BASE_XP = 2.5  # XP de la transición nivel 1 → 2
+DEFAULT_CURVE_GROWTH = 2**0.1  # ≈ 1.0718 — ratio entre niveles consecutivos
 
-def xp_for_level(level):            # coste de level → level+1
+
+def xp_for_level(level):  # coste de level → level+1
     return base * growth ** (level - 1)
 
-def cumulative_xp_for_level(level): # XP total para *alcanzar* level (nivel 1 = 0)
+
+def cumulative_xp_for_level(level):  # XP total para *alcanzar* level (nivel 1 = 0)
     return base * (growth ** (level - 1) - 1) / (growth - 1)
 ```
 
@@ -107,8 +109,8 @@ menos: el n-ésimo award se multiplica por `decay_factor ** (n-1)`, redondeado
 half-up. La primera ocurrencia del día siempre paga precio completo.
 
 ```python
-DEFAULT_DECAY_FACTOR = 0.65       # xp_decay_factor
-DEFAULT_DECAY_FREE_AFTER = 12     # xp_decay_free_after — más allá paga 0
+DEFAULT_DECAY_FACTOR = 0.65  # xp_decay_factor
+DEFAULT_DECAY_FREE_AFTER = 12  # xp_decay_free_after — más allá paga 0
 ```
 
 Ejemplo con `note_created` (10 XP base):
@@ -125,7 +127,7 @@ difiera en un orden de magnitud.
 **Eventos exentos** (`WEIGHTING_EXEMPT_EVENTS`): los awards intrínsecamente
 una-vez-por-período (ritual, bonus semanal Strava, `daily_activity`,
 `day_fully_planned`), milestones de racha, filas de ledger
-(`note_deleted`, `streak_freeze_*`) e imports de Obsidian.
+(`note_deleted`, `streak_freeze_*`) e imports del vault.
 
 ### 2.4 Bonus Diario y Ping de Apertura
 
@@ -137,14 +139,24 @@ mantener viva una racha.
 ### 2.5 Eventos de Ritual
 
 Los eventos `ritual_*` se otorgan vía `award_ritual_event()`, con dedup key
-`ritual:<day>:<event_type>` — **máximo un award por evento por día de ritual**.
-Reintentos, replays y segundos dispositivos colapsan en un único award.
+`ritual:<user_id>:<day>:<event_type>` — **máximo un award por evento por día
+de ritual y por usuario** (#2592; la key legacy `ritual:<day>:<event_type>`
+se mantiene para llamadas sin contexto de usuario). Reintentos, replays y
+segundos dispositivos colapsan en un único award.
 
 Invariante (#1816, verificado por tests): la suma de XP de planificación de un
 día (`day_fully_planned` + `ritual_startup_completed` + `ritual_startup_fast`
 + `ritual_day_closed`) nunca supera a `ritual_primary_completed` — ejecutar el
 objetivo primario siempre paga al menos tanto como todo el loop de
 planificación junto.
+
+`plan_mode` (#2510): completar el Startup en modo `open` (sin objetivo
+primario) paga `ritual_startup_completed`/`_fast` igual que `committed` — los
+dedup keys no cambian. `ritual_primary_completed` sólo puede pagar cuando el
+día tiene un plan real (`plan.primary_goal_id` no nulo), es decir tras
+`POST /ritual/startup/plan`; el propio commit no minta XP — el invariante de
+planificación ya está saturado (40 ≤ 40), así que la recompensa de comprometer
+es desbloquear el award de ejecución.
 
 ### 2.6 Pisos de Sustancia
 
@@ -345,7 +357,7 @@ freezes (`freeze_count`) son por-racha y no comparten el stock global.
 
 ### 6.2 Check-in
 
-```python
+```text
 POST /personal-streaks/{id}/checkin
 ```
 
@@ -359,7 +371,7 @@ POST /personal-streaks/{id}/checkin
 
 ### 6.3 Freeze
 
-```python
+```text
 POST /personal-streaks/{id}/freeze
 ```
 
@@ -420,9 +432,9 @@ CREATE TABLE user_stats (
 **En `api/config.py`:**
 
 ```python
-xp_table_json: str = ""   # Override en bloque de la tabla de XP (JSON dict)
-user_timezone            # Zona horaria del día lógico
-ritual_day_cutoff_hour   # Hora de rollover del día lógico (default 4)
+xp_table_json: str = ""  # Override en bloque de la tabla de XP (JSON dict)
+user_timezone  # Zona horaria del día lógico
+ritual_day_cutoff_hour  # Hora de rollover del día lógico (default 4)
 ```
 
 **Claves `system_config` (leídas por `gamification_engine.py`, cache 30 s):**

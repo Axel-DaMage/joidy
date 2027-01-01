@@ -86,6 +86,13 @@ test.describe('Real-time collaborative editing (#771)', () => {
     const pageB = await contextB.newPage();
     try {
       await pageB.goto(shareUrl);
+      // Self-chosen identity prompt (#2575) gates the collab session — pick a
+      // display name so the editor mounts.
+      const nameDialog = pageB.getByRole('dialog', { name: 'Elige un nombre visible' });
+      await expect(nameDialog).toBeVisible({ timeout: 8000 });
+      await nameDialog.getByLabel('Nombre visible').fill('E2E Guest');
+      await nameDialog.getByRole('button', { name: 'Continuar', exact: true }).click();
+      await expect(pageB.getByTestId('shared-name-badge')).toHaveText('E2E Guest');
       const editorB = pageB.locator('.tiptap-prose');
       await expect(editorB).toBeVisible({ timeout: 8000 });
       await expect(pageB.getByTestId('shared-role-badge')).toHaveText('Puede editar');

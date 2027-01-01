@@ -5,10 +5,21 @@
   import { slide } from 'svelte/transition';
   import { MOTION_DURATION } from '$lib/utils/motion';
   import { api } from '$lib/api';
-  import { getGithubStatus } from '$lib/stores/github';
+  import {
+    getGithubStatus,
+    githubReauthNeeded,
+    dismissGithubReauth,
+    reportGithubReauth,
+    isGithubReauthError,
+  } from '$lib/stores/github';
+  import { degradedIntegrations } from '$lib/stores/integrationHealth';
+  import {
+    startGithubDeviceAuth,
+    type GithubDeviceAuthHandle,
+  } from '$lib/utils/githubDeviceAuth';
   import { loadUserSettings, patchUserSettings } from '$lib/utils/userSettings';
   import { locale } from '$lib/stores/locale';
-  import { CircleDot, GitPullRequest, GitMerge, History } from '$lib/icons';
+  import { CircleDot, GitPullRequest, GitMerge, History, TriangleAlert } from '$lib/icons';
   import { showNotification } from '$lib/stores/notifications';
   import { localDayKey } from '$lib/utils/date';
 
@@ -38,6 +49,9 @@
   };
 
   let connected = $state(false);
+  // #2489 — true when the status probe saw the 428 re-auth state (token
+  // predates read:org): the bar swaps the pills for a reconnect prompt.
+  let reauthRequired = $state(false);
   let issues = $state<Issue[]>([]);
   let prs = $state<PR[]>([]);
   // Backend totals (stats.open) — authoritative counts for the pills; the
@@ -81,6 +95,7 @@
       try {
         const status = await getGithubStatus();
         connected = status.connected;
+        reauthRequired = status.reauthRequired === true;
         if (!connected) {
           issues = [];
           prs = [];
@@ -126,7 +141,16 @@
           // Keep the previous digest and watermark — next refresh retries.
         }
       } catch (e) {
-        error = e instanceof Error ? e.message : 'Failed to load GitHub data';
+        // #2489 — a fan-out call (issues/pulls/activity) can hit the 428
+        // even when the status probe resolved: surface the reconnect
+        // prompt instead of a raw error string in the popovers.
+        if (isGithubReauthError(e)) {
+          connected = false;
+          reauthRequired = true;
+          reportGithubReauth();
+        } else {
+          error = e instanceof Error ? e.message : 'Failed to load GitHub data';
+        }
       } finally {
         loading = false;
       }
@@ -142,6 +166,51 @@
 
   function togglePRs() {
     showPRs = !showPRs;
+  }
+
+  // ── Re-auth prompt (#2489) ────────────────────────────────────────────────
+  // The pill swaps in while `githubReauthNeeded` is raised; its popover runs
+  // the same device-code OAuth flow as Settings → GitHub.
+  let showReauth = $state(false);
+  let reconnectBusy = $state(false);
+  let reconnectCode = $state('');
+  let reconnectError = $state('');
+  let reconnectHandle: GithubDeviceAuthHandle | null = null;
+
+  async function startReconnect() {
+    if (reconnectBusy) return;
+    reconnectBusy = true;
+    reconnectError = '';
+    reconnectCode = '';
+    reconnectHandle = startGithubDeviceAuth({
+      onCode: (code) => {
+        reconnectCode = code;
+      },
+    });
+    const result = await reconnectHandle.done;
+    reconnectBusy = false;
+    reconnectHandle = null;
+    if (result === 'authorized') {
+      reconnectCode = '';
+      showReauth = false;
+      showNotification($t('settings.github.connected'), 'success');
+      // The device flow already force-refreshed the shared status cache —
+      // wake the dashboard widget and this pill (#1545 contract).
+      window.dispatchEvent(new CustomEvent('joidy:github-connected'));
+    } else if (result === 'denied') {
+      reconnectError = $t('settings.github.accessDenied');
+    } else if (result === 'expired') {
+      reconnectError = $t('settings.github.codeExpired');
+    } else if (result === 'error') {
+      reconnectError = $t('settings.github.authStartError');
+    }
+    // 'cancelled' leaves the prompt up — the grant is still missing a scope.
+  }
+
+  function dismissReauth() {
+    reconnectHandle?.cancel();
+    showReauth = false;
+    dismissGithubReauth();
   }
 
   onMount(() => {
@@ -166,6 +235,7 @@
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisibility);
       clearInterval(interval);
+      reconnectHandle?.cancel();
     };
   });
 
@@ -234,7 +304,10 @@
   // pill toggle (#1307).
   function handleKeydown(e: KeyboardEvent) {
     if (e.key !== 'Escape') return;
-    if (showIssues) {
+    if (showReauth) {
+      e.preventDefault();
+      dismissReauth();
+    } else if (showIssues) {
       e.preventDefault();
       showIssues = false;
       issuesBtn?.focus();
@@ -256,7 +329,80 @@
 </script>
 
 {#if !connected && !loading}
-  <!-- GitHub not connected: render nothing to keep the status bar clean -->
+  {#if reauthRequired && $githubReauthNeeded}
+    <!-- #2489 — token predates read:org: swap the hidden pills for a
+         reconnect prompt with the existing device-code OAuth flow. -->
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="sb-gh" onkeydown={handleKeydown}>
+      <button
+        class={['sb-gh-pill', 'sb-gh-reauth', { active: showReauth }]}
+        onclick={() => (showReauth = !showReauth)}
+        title={$t('settings.github.reauthTitle')}
+        aria-label={$t('settings.github.reauthTitle')}
+        aria-haspopup="dialog"
+        aria-expanded={showReauth}
+        aria-controls="sb-gh-reauth-popover"
+      >
+        <TriangleAlert size={12} color="var(--warning)" />
+        <span class="sb-gh-label">{$t('settings.github.reconnect')}</span>
+      </button>
+      {#if showReauth}
+        <div
+          id="sb-gh-reauth-popover"
+          class="sb-gh-popover"
+          role="dialog"
+          aria-label={$t('settings.github.reauthTitle')}
+          transition:slide={{ duration: MOTION_DURATION.fade }}
+        >
+          <div class="sb-gh-popover-header">
+            <span>{$t('settings.github.reauthTitle')}</span>
+            <button
+              class="sb-gh-close"
+              onclick={dismissReauth}
+              aria-label={$t('common.close')}>×</button
+            >
+          </div>
+          <div class="sb-gh-reauth-body">
+            <p class="sb-gh-reauth-hint">{$t('vaultGit.picker.reauthOrgsHint')}</p>
+            {#if reconnectCode}
+              <p class="sb-gh-reauth-hint">
+                {$t('settings.github.reauthCodeHint')}
+                <code class="mono sb-gh-reauth-code">{reconnectCode}</code>
+              </p>
+            {/if}
+            {#if reconnectError}
+              <p class="sb-gh-reauth-hint sb-gh-error">{reconnectError}</p>
+            {/if}
+            <button
+              class="sb-gh-reconnect-btn"
+              onclick={startReconnect}
+              disabled={reconnectBusy}
+            >
+              {reconnectBusy
+                ? $t('settings.github.reconnecting')
+                : $t('settings.github.reconnect')}
+            </button>
+          </div>
+        </div>
+      {/if}
+    </div>
+  {:else if $degradedIntegrations.includes('github')}
+    <!-- #2515 — the sweep saw GitHub degrade from a working connection:
+         a configured-but-dead integration must not vanish silently. Muted
+         pill deep-links to Settings → Integrations. A never-configured
+         GitHub still renders nothing (health state `not_configured`). -->
+    <a
+      class="sb-gh-pill sb-gh-offline"
+      href="{resolve('/settings')}#integrations"
+      title={$t('integrations.health.offlineTitle', { values: { name: 'GitHub' } })}
+      aria-label={$t('integrations.health.offlineTitle', { values: { name: 'GitHub' } })}
+    >
+      <TriangleAlert size={12} color="var(--text-muted)" />
+      <span class="sb-gh-label">{$t('integrations.health.offline')}</span>
+    </a>
+  {:else}
+    <!-- GitHub not connected: render nothing to keep the status bar clean -->
+  {/if}
 {:else}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="sb-gh" onkeydown={handleKeydown}>
@@ -618,5 +764,62 @@
   }
   .sb-gh-error {
     color: var(--error);
+  }
+
+  /* Muted offline pill (#2515): the sweep saw GitHub degrade — keep a
+     quiet affordance instead of vanishing. */
+  .sb-gh-offline {
+    text-decoration: none;
+    border-style: dashed;
+    opacity: 0.75;
+  }
+  .sb-gh-offline:hover {
+    opacity: 1;
+  }
+
+  /* Re-auth prompt (#2489) */
+  .sb-gh-reauth {
+    border-color: color-mix(in srgb, var(--warning, #f59e0b) 45%, var(--border));
+  }
+  .sb-gh-reauth .sb-gh-label {
+    color: var(--warning, #f59e0b);
+    font-weight: 600;
+  }
+  .sb-gh-reauth-body {
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .sb-gh-reauth-hint {
+    margin: 0;
+    font-size: 11px;
+    line-height: 1.5;
+    color: var(--text-muted);
+  }
+  .sb-gh-reauth-code {
+    color: var(--accent);
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    margin-left: 4px;
+  }
+  .sb-gh-reconnect-btn {
+    align-self: flex-start;
+    background: var(--xp);
+    color: var(--xp-contrast-text, var(--bg));
+    border: none;
+    border-radius: var(--r, 6px);
+    padding: 5px 12px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: opacity var(--t-fast);
+  }
+  .sb-gh-reconnect-btn:hover:not(:disabled) {
+    opacity: 0.88;
+  }
+  .sb-gh-reconnect-btn:disabled {
+    opacity: 0.6;
+    cursor: default;
   }
 </style>

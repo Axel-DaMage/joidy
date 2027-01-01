@@ -71,3 +71,48 @@ export function createTimerRegistry() {
 }
 
 export type TimerRegistry = ReturnType<typeof createTimerRegistry>;
+
+/**
+ * Like `setInterval`, but visibility-gated (#2532): the interval is cleared
+ * while `document.visibilityState === 'hidden'` and restarted when the tab
+ * becomes visible again. On resume the callback fires once immediately —
+ * a catch-up tick so clocks, palettes and polls repaint state that froze
+ * while hidden — then the normal cadence restarts from that moment.
+ *
+ * Returns a cancel function that stops the interval and removes the
+ * listener; call it from `onDestroy`, an `$effect` cleanup or a store
+ * teardown — same contract as an effect cleanup return.
+ *
+ * In non-DOM contexts (SSR) it degrades to a plain `setInterval`.
+ */
+export function everyWhenVisible(fn: () => void, ms: number): () => void {
+  if (typeof document === 'undefined') {
+    const id = setInterval(fn, ms);
+    return () => clearInterval(id);
+  }
+
+  let interval: TimerId | null = null;
+  const stop = () => {
+    if (interval === null) return;
+    clearInterval(interval);
+    interval = null;
+  };
+  const onVisibilityChange = () => {
+    if (document.visibilityState === 'hidden') {
+      stop();
+      return;
+    }
+    // Catch-up tick for the stretch the tab was hidden, then restart the
+    // cadence from now (stop() first covers a duplicate 'visible' event).
+    fn();
+    stop();
+    interval = setInterval(fn, ms);
+  };
+
+  if (document.visibilityState !== 'hidden') interval = setInterval(fn, ms);
+  document.addEventListener('visibilitychange', onVisibilityChange);
+  return () => {
+    stop();
+    document.removeEventListener('visibilitychange', onVisibilityChange);
+  };
+}

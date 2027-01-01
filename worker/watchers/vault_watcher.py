@@ -1,11 +1,11 @@
 """
-Obsidian Vault Watcher
+Vault Watcher
 
 Monitors the vault directory for user-editable .md file changes.
 On change: imports the note via the API → triggers AI classification.
 
 Uses debouncing: waits 2s after the last change to a file before processing,
-to avoid reading files while Obsidian is still writing them.
+to avoid reading files while an external editor is still writing them.
 """
 
 import asyncio
@@ -14,12 +14,15 @@ import logging
 import re
 import sqlite3
 import uuid
-from collections.abc import Callable
+from collections import OrderedDict
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
 import auth as shared_auth
 import httpx
+import task_status
 from config import settings
 from logging_config import get_correlation_id, set_correlation_id
 from watchfiles import Change, awatch
@@ -34,6 +37,32 @@ SHUTDOWN_TIMEOUT = 15.0  # seconds to let in-flight writes finish on shutdown
 # move) cannot fire hundreds of concurrent requests and exhaust the httpx
 # pool (#1536).
 BATCH_CONCURRENCY = 4
+
+# Live-event queue bound and backpressure observability (#2307). When the
+# consumer falls behind, ``await queue.put`` blocks the awatch producer loop
+# and watchfiles' internal channel can overflow, silently dropping raw
+# filesystem events BEFORE they reach the durable event log. The queue still
+# blocks (events persisted via event_log.add() stay replayable on restart),
+# but crossing the near-full watermark now logs a warning — and crossing back
+# below half of it resets the flag so sustained pressure re-warns.
+EVENT_QUEUE_MAXSIZE = 1000
+EVENT_QUEUE_WARN_FRACTION = 0.9
+
+# Upper bound on the in-memory fingerprint table (#2307): months of vault
+# churn would otherwise grow it monotonically inside the 512M-capped worker
+# container. Entries are kept in LRU order — eviction degrades gracefully
+# (a rename falls back to delete+create and initial_scan resyncs).
+_MAX_FINGERPRINTS = 10_000
+
+# Per-user tenancy roots (#2595): every non-bootstrap user owns
+# ``{vault}/.users/{id}/`` inside the same bind mount. Events under that
+# prefix are attributed to the owning user through the ``X-User-Id`` header —
+# the API honors it only alongside the INTERNAL_API_TOKEN service credential
+# (services.auth_service.INTERNAL_USER_ID_HEADER). The leading-dot segment
+# keeps sibling roots invisible to Obsidian, folder listings and the
+# bootstrap confinement layer.
+PER_USER_VAULT_DIRNAME = ".users"
+INTERNAL_USER_ID_HEADER = "X-User-Id"
 
 
 @dataclass(frozen=True)
@@ -57,8 +86,12 @@ class _Fingerprint:
 
 
 # Per-file locks so rapid successive edits to the same file cannot start
-# concurrent imports for that file (#364).
+# concurrent imports for that file (#364). Each entry carries a refcount and
+# is evicted when its last user releases the lock (#2307), so the dict tracks
+# paths with active work instead of growing monotonically with every path
+# ever seen in a long-lived worker.
 _file_locks: dict[str, asyncio.Lock] = {}
+_file_lock_refs: dict[str, int] = {}
 _file_locks_guard = asyncio.Lock()
 
 # Last-synced content fingerprint per path, used to detect renames: a deleted
@@ -67,8 +100,9 @@ _file_locks_guard = asyncio.Lock()
 # persistent event log (see _record_fingerprint) so rename detection still
 # works when a delete+add pair spans a worker restart (#1302). Each entry
 # also records the file's byte size so rename candidates can be rejected on
-# a cheap stat() instead of a full read (#1537).
-_fingerprints: dict[str, _Fingerprint] = {}
+# a cheap stat() instead of a full read (#1537). Kept LRU-bounded at
+# _MAX_FINGERPRINTS (#2307).
+_fingerprints: OrderedDict[str, _Fingerprint] = OrderedDict()
 
 # Set by the worker's signal handler to trigger a graceful two-phase shutdown:
 # stop accepting new filesystem events, then let in-flight writes finish (#371).
@@ -100,12 +134,50 @@ def _notify_vault_event_listeners(path: str, change_type: Change) -> None:
 
 
 async def _get_file_lock(path: str) -> asyncio.Lock:
+    """Return the per-path lock, incrementing its refcount (#2307).
+
+    Pairs with ``_release_file_lock`` — or use the ``_locked_file`` context
+    manager, which handles both. The refcount (not lock state) decides
+    eviction: checking ``locked()``/waiters after release has a race window
+    where a woken waiter has not re-set ``_locked`` yet, which would evict a
+    lock another task is about to hold.
+    """
     async with _file_locks_guard:
         lock = _file_locks.get(path)
         if lock is None:
             lock = asyncio.Lock()
             _file_locks[path] = lock
+            _file_lock_refs[path] = 0
+        _file_lock_refs[path] += 1
         return lock
+
+
+async def _release_file_lock(path: str, lock: asyncio.Lock) -> None:
+    """Decrement ``path``'s lock refcount, evicting the entry at zero (#2307).
+
+    The identity check skips entries already evicted and replaced — a stale
+    release must never drop another task's freshly created lock.
+    """
+    async with _file_locks_guard:
+        if _file_locks.get(path) is not lock:
+            return
+        refs = _file_lock_refs.get(path, 1) - 1
+        if refs <= 0:
+            del _file_locks[path]
+            del _file_lock_refs[path]
+        else:
+            _file_lock_refs[path] = refs
+
+
+@asynccontextmanager
+async def _locked_file(path: str) -> AsyncIterator[None]:
+    """Hold ``path``'s per-file lock, releasing its refcount on exit (#2307)."""
+    lock = await _get_file_lock(path)
+    try:
+        async with lock:
+            yield
+    finally:
+        await _release_file_lock(path, lock)
 
 
 def _fingerprint(content: str) -> str:
@@ -288,11 +360,19 @@ class PersistentEventLog:
             logger.warning("[vault] Failed to remove fingerprint for %s: %s", _log_name(path), type(exc).__name__)
 
     def fingerprints(self) -> dict[str, _Fingerprint]:
-        """All persisted fingerprints, used to seed rename detection (#1302)."""
+        """Persisted fingerprints, used to seed rename detection (#1302).
+
+        Capped at ``_MAX_FINGERPRINTS`` most-recent rows (#2307 — REPLACE
+        re-inserts, so rowid order tracks recency) so a churned table cannot
+        blow the in-memory bound on startup.
+        """
         if self._conn is None:
             return {}
         try:
-            rows = self._conn.execute("SELECT path, fingerprint, size FROM fingerprints").fetchall()
+            rows = self._conn.execute(
+                "SELECT path, fingerprint, size FROM fingerprints ORDER BY rowid DESC LIMIT ?",
+                (_MAX_FINGERPRINTS,),
+            ).fetchall()
             return {path: _Fingerprint(fp, size) for path, fp, size in rows}
         except Exception as exc:
             logger.warning("[vault] Failed to read fingerprints: %s", type(exc).__name__)
@@ -325,12 +405,23 @@ def _bind_event_log(event_log: PersistentEventLog) -> None:
     """
     global _event_log
     _event_log = event_log
-    _fingerprints.update(event_log.fingerprints())
+    # fingerprints() returns newest-first; inserting oldest-first keeps the
+    # freshest entries at the OrderedDict tail so _trim_fingerprints evicts
+    # the oldest (#2307).
+    for path, fp in reversed(list(event_log.fingerprints().items())):
+        _fingerprints[path] = fp
+    _trim_fingerprints()
 
 
 def _unbind_event_log() -> None:
     global _event_log
     _event_log = None
+
+
+def _trim_fingerprints() -> None:
+    """Evict the oldest fingerprints until the table fits its bound (#2307)."""
+    while len(_fingerprints) > _MAX_FINGERPRINTS:
+        _fingerprints.popitem(last=False)
 
 
 def _record_fingerprint(path: str, fingerprint: str, size: int | None) -> None:
@@ -345,6 +436,8 @@ def _record_fingerprint(path: str, fingerprint: str, size: int | None) -> None:
     pre-filter.
     """
     _fingerprints[path] = _Fingerprint(fingerprint, size)
+    _fingerprints.move_to_end(path)  # LRU: freshest entries evict last (#2307)
+    _trim_fingerprints()
     if _event_log is not None:
         _event_log.set_fingerprint(path, fingerprint, size)
 
@@ -431,6 +524,55 @@ def _has_hidden_segment(rel_path: Path) -> bool:
     return any(part.startswith(".") for part in rel_path.parts)
 
 
+def _tenancy_for_path(resolved: Path, root: Path) -> tuple[int, Path] | None:
+    """Map a resolved in-vault path to ``(user_id, inner_relative_path)`` (#2595).
+
+    ``{root}/.users/{uid}/note.md`` → ``(uid, note.md)``; any other in-root
+    path → ``(1, rel)`` (the bootstrap owner). ``None`` marks a malformed
+    ``.users`` tree — a non-numeric or non-positive uid segment is never a
+    tenancy root, just a hidden directory the caller must reject.
+    """
+    rel = resolved.relative_to(root)
+    parts = rel.parts
+    if parts and parts[0] == PER_USER_VAULT_DIRNAME:
+        if len(parts) < 3:
+            return None
+        uid_str = parts[1]
+        if not (uid_str.isascii() and uid_str.isdigit()) or int(uid_str) < 1:
+            return None
+        return int(uid_str), Path(*parts[2:])
+    return 1, rel
+
+
+def _user_id_for_path(path: str | Path) -> int:
+    """Tenancy attribution for a vault path (#2595).
+
+    Paths reaching here were already gated by ``_is_valid_vault_path``, so a
+    failure to resolve collapses onto the bootstrap owner — the same context
+    the API assumes when ``X-User-Id`` is absent.
+    """
+    try:
+        resolved = Path(path).resolve()
+        root = _vault_root()
+        if not resolved.is_relative_to(root):
+            return 1
+        tenancy = _tenancy_for_path(resolved, root)
+        return tenancy[0] if tenancy is not None else 1
+    except OSError:
+        return 1
+
+
+def _tenancy_headers(headers: dict[str, str], user_id: int) -> dict[str, str]:
+    """Attach ``X-User-Id`` for non-bootstrap tenancy contexts (#2595).
+
+    The bootstrap owner needs no header — the API defaults to user 1 — so
+    omitting it keeps single-user deployments byte-identical to before.
+    """
+    if user_id and int(user_id) > 1:
+        headers[INTERNAL_USER_ID_HEADER] = str(int(user_id))
+    return headers
+
+
 def _is_valid_vault_path(path: str, change_type: Change, vault_root: Path) -> bool:
     """Validate a vault event path before trusting it (#1294).
 
@@ -456,7 +598,13 @@ def _is_valid_vault_path(path: str, change_type: Change, vault_root: Path) -> bo
         resolved = candidate.resolve()
         if not resolved.is_relative_to(root):
             return False
-        if _has_hidden_segment(resolved.relative_to(root)):
+        # Tenancy-aware hidden-segment check (#2595): the ``.users/{uid}``
+        # prefix itself is hidden, so it is stripped first — files inside a
+        # well-formed user root validate on their inner path, while a
+        # malformed ``.users`` segment or a dot-dir INSIDE the user root
+        # (``.users/2/.trash/x.md``) is still refused.
+        tenancy = _tenancy_for_path(resolved, root)
+        if tenancy is None or _has_hidden_segment(tenancy[1]):
             return False
     except OSError:
         return False
@@ -553,7 +701,7 @@ def _extract_tags_from_content(content: str, frontmatter: dict) -> list[str]:
     return list({t.lower() for t in tags if t})
 
 
-async def delete_note_by_path(path: str, client: httpx.AsyncClient, token: str) -> bool:
+async def delete_note_by_path(path: str, client: httpx.AsyncClient, token: str, *, user_id: int = 1) -> bool:
     """Delete the note matching ``source_path`` via the atomic by-path
     endpoint (#1302).
 
@@ -576,6 +724,7 @@ async def delete_note_by_path(path: str, client: httpx.AsyncClient, token: str) 
             headers = {"X-Request-ID": cid}
             if current_token:
                 headers["Authorization"] = f"Bearer {current_token}"
+            _tenancy_headers(headers, user_id)
             r = await client.get(
                 f"{settings.api_url}/notes/", params={"source_path": path}, headers=headers, timeout=10.0
             )
@@ -641,7 +790,9 @@ async def delete_note_by_path(path: str, client: httpx.AsyncClient, token: str) 
     return False
 
 
-async def rename_note_path(old_path: str, new_path: Path, client: httpx.AsyncClient, token: str) -> bool:
+async def rename_note_path(
+    old_path: str, new_path: Path, client: httpx.AsyncClient, token: str, *, user_id: int = 1
+) -> bool:
     """Treat a delete+add pair as a rename: update the existing note's
     source_path instead of deleting and recreating it, preserving id/XP/history
     (#364).
@@ -674,6 +825,7 @@ async def rename_note_path(old_path: str, new_path: Path, client: httpx.AsyncCli
                 headers = {"X-Request-ID": cid}
                 if current_token:
                     headers["Authorization"] = f"Bearer {current_token}"
+                _tenancy_headers(headers, user_id)
                 r = await client.get(
                     f"{settings.api_url}/notes/",
                     params={"source_path": old_path},
@@ -700,7 +852,7 @@ async def rename_note_path(old_path: str, new_path: Path, client: httpx.AsyncCli
 
         if not existing:
             # No note at the old path — fall back to a normal import of the new path.
-            return await import_or_update_note(new_path, client, token)
+            return await import_or_update_note(new_path, client, token, user_id=user_id)
 
         for attempt in range(5):
             current_token = await get_auth_token(client)
@@ -708,6 +860,7 @@ async def rename_note_path(old_path: str, new_path: Path, client: httpx.AsyncCli
             headers = {"X-Request-ID": cid, "X-From-Vault": "1"}
             if current_token:
                 headers["Authorization"] = f"Bearer {current_token}"
+            _tenancy_headers(headers, user_id)
             res = await client.put(
                 f"{settings.api_url}/notes/{existing['id']}",
                 json={
@@ -752,7 +905,7 @@ async def rename_note_path(old_path: str, new_path: Path, client: httpx.AsyncCli
 
 
 async def import_or_update_note(
-    filepath: Path, client: httpx.AsyncClient, token: str, *, bulk_import: bool = False
+    filepath: Path, client: httpx.AsyncClient, token: str, *, bulk_import: bool = False, user_id: int = 1
 ) -> bool:
     """Sync one vault file to the API.
 
@@ -785,6 +938,7 @@ async def import_or_update_note(
                 headers = {"X-Request-ID": cid}
                 if current_token:
                     headers["Authorization"] = f"Bearer {current_token}"
+                _tenancy_headers(headers, user_id)
                 r = await client.get(
                     f"{settings.api_url}/notes/",
                     params={"source_path": str(filepath)},
@@ -825,6 +979,7 @@ async def import_or_update_note(
                 headers["X-Bulk-Import"] = "1"
             if current_token:
                 headers["Authorization"] = f"Bearer {current_token}"
+            _tenancy_headers(headers, user_id)
 
             if existing:
                 res = await client.put(
@@ -887,7 +1042,7 @@ async def import_or_update_note(
         return False
 
 
-async def _fetch_known_source_paths(client: httpx.AsyncClient) -> set[str] | None:
+async def _fetch_known_source_paths(client: httpx.AsyncClient, *, user_id: int = 1) -> set[str] | None:
     """Return the set of ``source_path`` values the API currently holds (#1535).
 
     One bulk GET lets ``initial_scan`` verify a stored fingerprint still
@@ -903,6 +1058,7 @@ async def _fetch_known_source_paths(client: httpx.AsyncClient) -> set[str] | Non
             headers = {"X-Request-ID": get_correlation_id()}
             if current_token:
                 headers["Authorization"] = f"Bearer {current_token}"
+            _tenancy_headers(headers, user_id)
             r = await client.get(f"{settings.api_url}/notes/source-paths", headers=headers, timeout=30.0)
             if r.status_code == 401:
                 await get_auth_token(client, force=True)
@@ -933,6 +1089,13 @@ async def initial_scan(vault_path: Path, client: httpx.AsyncClient, token: str) 
     # like .obsidian/, .trash/ and .git/ (#2303).
     md_files = [p for p in vault_path.rglob("*.md") if _is_valid_vault_path(str(p), Change.modified, vault_path)]
 
+    # Tenancy grouping (#2595): ``.users/{uid}/`` files belong to that user's
+    # notes table — their source-path lookup and sync calls carry the
+    # ``X-User-Id`` header so the API scopes them to the right owner.
+    files_by_user: dict[int, list[Path]] = {}
+    for p in md_files:
+        files_by_user.setdefault(_user_id_for_path(p), []).append(p)
+
     # Unchanged-file short-circuit (#1535): _record_fingerprint only writes a
     # path's content hash AFTER a successful sync (#1534) and _bind_event_log
     # seeds _fingerprints from the persistent event log, so a match proves the
@@ -950,10 +1113,15 @@ async def initial_scan(vault_path: Path, client: httpx.AsyncClient, token: str) 
     # - a successful delete drops the fingerprint (see _process_batch), so a
     #   file recreated with identical content still resyncs.
     pending_paths = {path for path, _ in _event_log.pending()} if _event_log is not None else set()
-    known_paths = await _fetch_known_source_paths(client)
-    to_sync: list[Path] = []
+    # One source-paths lookup per discovered tenancy — the API scopes the
+    # listing to the X-User-Id owner, so a single shared set would confuse a
+    # user's note for a bootstrap note (and vice versa).
+    known_by_user = {uid: await _fetch_known_source_paths(client, user_id=uid) for uid in files_by_user}
+    to_sync: list[tuple[Path, int]] = []
     skipped = 0
     for filepath in md_files:
+        uid = _user_id_for_path(filepath)
+        known_paths = known_by_user.get(uid)
         stored = _fingerprints.get(str(filepath))
         if (
             stored is not None
@@ -966,7 +1134,7 @@ async def initial_scan(vault_path: Path, client: httpx.AsyncClient, token: str) 
             if read is not None and _fingerprint(read[0]) == stored.hash:
                 skipped += 1
                 continue
-        to_sync.append(filepath)
+        to_sync.append((filepath, uid))
     logger.info(
         "[vault] Initial scan: %d markdown files found, %d unchanged skipped",
         len(md_files),
@@ -975,11 +1143,11 @@ async def initial_scan(vault_path: Path, client: httpx.AsyncClient, token: str) 
 
     semaphore = asyncio.Semaphore(BATCH_CONCURRENCY)
 
-    async def process_file(filepath: Path) -> None:
+    async def process_file(filepath: Path, user_id: int) -> None:
         async with semaphore:
-            await import_or_update_note(filepath, client, token, bulk_import=True)
+            await import_or_update_note(filepath, client, token, bulk_import=True, user_id=user_id)
 
-    await asyncio.gather(*(process_file(filepath) for filepath in to_sync), return_exceptions=True)
+    await asyncio.gather(*(process_file(filepath, uid) for filepath, uid in to_sync), return_exceptions=True)
 
     # Best-effort derived-data rebuild (#2305): a persistent 4xx/5xx or a
     # transport error here must not propagate out of watch_vault — it used
@@ -988,22 +1156,24 @@ async def initial_scan(vault_path: Path, client: httpx.AsyncClient, token: str) 
     # permanent vault-sync death. Log with context and continue; the next
     # worker start retries the rebuild.
     try:
-        for _attempt in range(2):
-            current_token = await get_auth_token(client)
-            headers = {"X-Request-ID": get_correlation_id()}
-            if current_token:
-                headers["Authorization"] = f"Bearer {current_token}"
-            r = await client.post(f"{settings.api_url}/notes/rebuild-derived", headers=headers, timeout=30.0)
-            if r.status_code == 401:
-                logger.warning("[vault] Auth expired while rebuilding derived, refreshing token")
-                await get_auth_token(client, force=True)
-                continue
-            if r.status_code >= 400:
-                logger.warning(
-                    "[vault] rebuild-derived failed with HTTP %d; continuing to live watch",
-                    r.status_code,
-                )
-            break
+        for rebuild_uid in sorted({1, *files_by_user.keys()}):
+            for _attempt in range(2):
+                current_token = await get_auth_token(client)
+                headers = {"X-Request-ID": get_correlation_id()}
+                if current_token:
+                    headers["Authorization"] = f"Bearer {current_token}"
+                _tenancy_headers(headers, rebuild_uid)
+                r = await client.post(f"{settings.api_url}/notes/rebuild-derived", headers=headers, timeout=30.0)
+                if r.status_code == 401:
+                    logger.warning("[vault] Auth expired while rebuilding derived, refreshing token")
+                    await get_auth_token(client, force=True)
+                    continue
+                if r.status_code >= 400:
+                    logger.warning(
+                        "[vault] rebuild-derived failed with HTTP %d; continuing to live watch",
+                        r.status_code,
+                    )
+                break
     except Exception as e:
         # Exception type only — str(e) can embed request URLs carrying
         # sensitive params; tracebacks leak the same (#1299, #1301).
@@ -1053,6 +1223,11 @@ async def _process_batch(
                 candidate = Path(new_path)
                 if not candidate.exists():
                     continue
+                # A rename only applies within one tenancy root (#2595): a
+                # delete+add pair crossing ``.users/{uid}`` boundaries is a
+                # delete in one user's vault plus a create in another's.
+                if _user_id_for_path(old_path) != _user_id_for_path(new_path):
+                    continue
                 # Size gate (#1537): identical files have identical st_size, so
                 # a candidate whose byte size differs from the deleted file's
                 # recorded size can never match its hash — skipping it on a
@@ -1098,8 +1273,8 @@ async def _process_batch(
                 logger.warning("[vault] Skipping invalid queued path %s", _log_name(path))
                 event_log.remove(path)
                 return
-            lock = await _get_file_lock(path)
-            async with lock:
+            user_id = _user_id_for_path(path)
+            async with _locked_file(path):
                 try:
                     if change_type == Change.deleted and Path(path).exists():
                         # The file reappeared after the delete event fired —
@@ -1110,9 +1285,9 @@ async def _process_batch(
                     # Shield the critical write so a shutdown cancellation
                     # does not interrupt a mid-flight API call (#371).
                     if change_type == Change.deleted:
-                        ok = await asyncio.shield(delete_note_by_path(path, client, token))
+                        ok = await asyncio.shield(delete_note_by_path(path, client, token, user_id=user_id))
                     else:
-                        ok = await asyncio.shield(import_or_update_note(Path(path), client, token))
+                        ok = await asyncio.shield(import_or_update_note(Path(path), client, token, user_id=user_id))
                     if ok:
                         event_log.remove(path)
                         if change_type == Change.deleted:
@@ -1152,10 +1327,11 @@ async def _process_batch(
                 event_log.remove(old_path)
                 event_log.remove(new_path)
                 return
-            lock = await _get_file_lock(old_path)
-            async with lock:
+            async with _locked_file(old_path):
                 try:
-                    ok = await asyncio.shield(rename_note_path(old_path, Path(new_path), client, token))
+                    ok = await asyncio.shield(
+                        rename_note_path(old_path, Path(new_path), client, token, user_id=_user_id_for_path(new_path))
+                    )
                     if ok:
                         event_log.remove(old_path)
                         event_log.remove(new_path)
@@ -1202,6 +1378,10 @@ async def _consume_vault_events(
 ) -> None:
     _in_flight: set[asyncio.Task] = set()
     while True:
+        # Iteration advancement = progress (#2306): the 1s queue.get timeout
+        # keeps this ticking while idle; a deadlock in batch processing
+        # stops the stamp so /health can see the task is stuck.
+        task_status.record_activity("vault_watcher")
         if shutdown_event.is_set():
             # Graceful shutdown phase 2: stop taking new batches, but let any
             # in-flight writes finish (handled below) before returning.
@@ -1285,7 +1465,7 @@ async def watch_vault() -> None:
         consumer = None
         try:
             token = await get_auth_token(client)
-            if not token and settings.app_env == "production":
+            if not token and settings.app_env in ("production", "desktop"):
                 logger.error("[vault] INTERNAL_API_TOKEN is not configured; aborting vault sync")
                 return
 
@@ -1307,7 +1487,9 @@ async def watch_vault() -> None:
 
             await initial_scan(vault_path, client, token)
 
-            queue: asyncio.Queue[VaultEvent] = asyncio.Queue(maxsize=1000)
+            queue: asyncio.Queue[VaultEvent] = asyncio.Queue(maxsize=EVENT_QUEUE_MAXSIZE)
+            warn_at = int(EVENT_QUEUE_MAXSIZE * EVENT_QUEUE_WARN_FRACTION)
+            backpressure_warned = False
 
             consumer = asyncio.create_task(
                 _consume_vault_events(queue, client, token, event_log),
@@ -1326,6 +1508,7 @@ async def watch_vault() -> None:
                     async for changes in awatch(str(vault_path)):
                         if shutdown_event.is_set():
                             break
+                        task_status.record_activity("vault_watcher")  # #2306 — producer progress
                         retry_delay = 1.0
                         attempt = 0
                         for change_type, path in changes:
@@ -1333,6 +1516,30 @@ async def watch_vault() -> None:
                             if not _is_valid_vault_path(path, change_type, vault_path):
                                 continue
                             event_log.add(path, change_type)
+                            # Backpressure observability (#2307): once the
+                            # queue nears full, ``await queue.put`` stalls
+                            # the awatch loop and watchfiles may drop raw
+                            # events upstream — warn instead of dropping
+                            # silently. Hysteresis (re-arm below half the
+                            # watermark) keeps a saturated queue from
+                            # spamming one warning per event.
+                            if queue.qsize() >= warn_at:
+                                if not backpressure_warned:
+                                    backpressure_warned = True
+                                    logger.warning(
+                                        "[vault] Event queue backpressure: %d/%d events pending — "
+                                        "consumer is behind; filesystem events may be delayed or "
+                                        "dropped by the OS watcher",
+                                        queue.qsize(),
+                                        queue.maxsize,
+                                    )
+                            elif backpressure_warned and queue.qsize() <= warn_at // 2:
+                                backpressure_warned = False
+                                logger.info(
+                                    "[vault] Event queue drained below backpressure threshold: %d/%d pending",
+                                    queue.qsize(),
+                                    queue.maxsize,
+                                )
                             await queue.put(VaultEvent(path=path, change_type=change_type))
                     break
                 except Exception as e:

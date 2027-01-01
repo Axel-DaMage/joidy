@@ -53,7 +53,7 @@ Esto copia `.env.example` a `.env` y genera automáticamente los secretos intern
 Para arrancar Joidy en local basta con configurar las variables esenciales en `.env` (el resto tiene valores por defecto seguros):
 
 ```env
-OBSIDIAN_VAULT_PATH=~/Documentos/notas/mi-vault
+JOIDY_VAULT_PATH=~/Documentos/notas/mi-vault
 POSTGRES_USER=joidy
 POSTGRES_PASSWORD=        # generar con: openssl rand -hex 24
 POSTGRES_DB=joidy
@@ -76,14 +76,14 @@ Todas las variables definidas en `.env.example` (activas y opcionales comentadas
 
 | Variable | Requerido | Default | Descripción e implicaciones de seguridad |
 |----------|-----------|---------|------------------------------------------|
-| `OBSIDIAN_VAULT_PATH` | Sí | `~/Documentos/notas/mi-vault` | Ruta en el host hacia tu bóveda de Obsidian. `joidy up` expande `~`; con `docker compose` directo usa una ruta absoluta. El worker necesita permisos de lectura (y escritura en carpetas gestionadas). |
+| `JOIDY_VAULT_PATH` | No | `~/Documentos/notas/mi-vault` | Ruta en el host hacia una bóveda/carpeta existente que quieras sincronizar. El nombre antiguo `OBSIDIAN_VAULT_PATH` sigue funcionando como fallback deprecado (#2492). Sin configurar (o con el placeholder) Joidy usa su vault integrado: `joidy up` lo crea bajo `JOIDY_DATA_DIR/vault` con la propiedad del usuario y la API siembra la estructura inicial en el primer arranque (#2491). `joidy up` expande `~`; con `docker compose` directo usa una ruta absoluta. El worker necesita permisos de lectura (y escritura en carpetas gestionadas). |
 | `POSTGRES_USER` | Sí | `joidy` | Usuario de PostgreSQL usado por el contenedor `postgres` y para construir `DATABASE_URL`. |
 | `POSTGRES_PASSWORD` | Sí | *(vacío)* | Contraseña de PostgreSQL. Genera un valor fuerte (`openssl rand -hex 24`). Solo se aplica en la inicialización del volumen (`initdb`); cambiarla después exige actualizar el usuario en PostgreSQL. |
 | `POSTGRES_DB` | Sí | `joidy` | Nombre de la base de datos compartida por los servicios que tienen `DATABASE_URL` (`api`, `ai-service`). El `worker` no toca Postgres: se comunica con el API por HTTP (#1542). |
 | `DATABASE_URL` | No | *(derivado de `POSTGRES_*`)* | URL SQLAlchemy completa (p. ej. `postgresql+psycopg2://joidy:CHANGE_ME@your-db-host:5432/joidy`). **No la definas** en una instalación estándar con Docker Compose; úsala solo para apuntar a un PostgreSQL externo. |
-| `APP_ENV` | No | `development` | Entorno de ejecución (`development` o `production`). En `production` exige `AUTH_PASSWORD` e `INTERNAL_SECRET` configurados, y deshabilita el fallback permisivo de CORS. |
+| `APP_ENV` | No | `development` | Entorno de ejecución (`development`, `production`, `test` o `desktop`). En `production` exige `AUTH_PASSWORD` e `INTERNAL_SECRET` configurados, y deshabilita el fallback permisivo de CORS. `desktop` (#2315) es el entorno de los sidecars empaquetados por la app Tauri: postura endurecida como `production` (sin CORS `*`, sin `/docs` ni `/debug`, auth interna fail-closed) pero conserva el bypass de auth de usuario por loopback — el bundle es monousuario y no define `AUTH_PASSWORD`. |
 
-**Ejemplos de `OBSIDIAN_VAULT_PATH`:**
+**Ejemplos de `JOIDY_VAULT_PATH`:**
 
 | OS | Ejemplo |
 |----|---------|
@@ -102,7 +102,7 @@ Todas las variables definidas en `.env.example` (activas y opcionales comentadas
 | `BCRYPT_ROUNDS` | No | `12` | Factor de coste bcrypt al hashear `AUTH_PASSWORD`. Valores más altos ralentizan fuerza bruta; no lo reduzcas en producción. |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | No | `720` | Tiempo de vida en minutos de los access tokens JWT (12 h por defecto, renovados silenciosamente mediante `/auth/refresh`, #1285). |
 | `REFRESH_TOKEN_EXPIRE_DAYS` | No | `7` | Ventana de validez en días de los refresh tokens (rotan en cada llamada a `POST /auth/refresh`, #1285). |
-| `INTERNAL_SECRET` | En prod | *(auto-generado en setup)* | Secreto compartido para autenticar llamadas internas `api → ai-service` mediante la cabecera `X-Internal-Secret` (#1277). Con `APP_ENV=production`, `ai-service` rechaza todas las peticiones (salvo `/health`) si falta. |
+| `INTERNAL_SECRET` | En prod | *(auto-generado en setup)* | Secreto compartido para autenticar llamadas internas `api → ai-service` mediante la cabecera `X-Internal-Secret` (#1277). Con `APP_ENV=production`, `ai-service` rechaza todas las peticiones (salvo `/health`) si falta. También protege los endpoints `/internal/*` del servidor yjs, que ahora responden 401 cuando el secreto no está configurado (fail-closed, #2313). |
 | `INTERNAL_API_TOKEN` | Sí (interno) | *(auto-generado en setup)* | Credencial dedicada para llamadas `worker → api` (#1275). **Nunca reutilices `AUTH_PASSWORD`.** Los placeholders conocidos se rechazan en tiempo de ejecución (#1393). |
 | `CORS_ALLOWED_ORIGINS` | En prod | *(vacío)* | Lista separada por comas de orígenes permitidos (p. ej. `http://localhost:3000,https://joidy.app`). En `development`, dejarla vacía permite cualquier origen **sin** credenciales; en `production` debes listar explícitamente tus orígenes públicos. |
 | `TRUSTED_PROXIES` | No | *(vacío)* | Lista separada por comas de IPs/CIDRs de proxies inversos de confianza (p. ej. `127.0.0.1,10.0.0.0/8`). La API solo confía en `X-Forwarded-For` para rate limiting cuando el peer directo coincide con esta lista (#1276). **Déjala vacía** si no hay proxy inverso para evitar spoofing de `X-Forwarded-For`. |
@@ -110,9 +110,17 @@ Todas las variables definidas en `.env.example` (activas y opcionales comentadas
 | `FRONTEND_PORT` | No | `3000` | Puerto publicado en el host para el frontend SvelteKit. |
 | `API_PORT` | No | `8000` | Puerto publicado en el host para la API FastAPI. |
 | `YJS_PORT` | No | `8003` | Puerto publicado en el host para el servidor WebSocket de colaboración en tiempo real Yjs (#771). |
+| `YJS_MAX_PAYLOAD_BYTES` | No | `4194304` | Tamaño máximo (bytes) de cada mensaje WebSocket Yjs; los superiores se rechazan con close 1009 (#2313). |
+| `YJS_MAX_MESSAGES_PER_SECOND` | No | `50` | Tope sostenido de mensajes por segundo por conexión Yjs (token bucket — ver `YJS_MAX_MESSAGE_BURST`); agotado el presupuesto de ráfaga, la conexión se cierra con código 4429 (#2313). |
+| `YJS_MAX_MESSAGE_BURST` | No | `500` | Presupuesto de ráfaga del tope anterior (por defecto 10 × `YJS_MAX_MESSAGES_PER_SECOND`): mensajes extra permitidos antes del cierre 4429; se recarga a razón del tope sostenido. Tolera ráfagas legítimas de edición — cada tecla emite un update del documento + un mensaje de awareness del caret (~2 msg/tecla) — sin debilitar el límite ante una inundación sostenida (#2313). |
+| `YJS_MAX_ROOMS` | No | `1000` | Número máximo de salas de colaboración (`Y.Doc`) simultáneas; los upgrades que lo superan se cierran con código 1013 (#2313). |
+| `YJS_MAX_UPGRADES_PER_MINUTE` | No | `60` | Presupuesto de upgrades WebSocket por minuto y por IP de origen; el exceso recibe HTTP 429 (#2313). |
+| `YJS_AUTHORIZE_TIMEOUT_MS` | No | `5000` | Timeout del fetch `authorize()` del servidor yjs → api durante el upgrade (#2313). |
+| `YJS_ALLOW_QUERY_TOKEN` | No | `1` | Fallback de transición: acepta el JWT en `?token=` (deprecado — las credenciales en URLs quedan en logs de proxies e historial del navegador; el transporte primario es `Sec-WebSocket-Protocol: bearer`, #2488/#2313). Pon `0` para rechazarlo. `?share_token=` sigue en la query: los invitados por enlace no tienen JWT y ese token está limitado a una sola nota. |
 | `PUBLIC_API_URL` | No | *(vacío)* | URL pública completa de la API para despliegues tras proxy inverso/TLS (p. ej. `https://api.example.com` o `https://example.com/api`, #1582). Cuando se define, tiene prioridad sobre la resolución por puerto; déjala vacía en instalaciones directas. |
 | `PUBLIC_YJS_URL` | No | *(vacío)* | URL pública completa del servidor WebSocket Yjs para despliegues tras proxy inverso/TLS (p. ej. `wss://collab.example.com`, #771). Cuando está vacía, el navegador usa `YJS_PORT` en el host actual — y los invitados por enlace de nota usan la URL WS derivada del ajuste `public_url`. Defínela cuando Yjs viva en un host/puerto distinto de `public_url` (dominio de colaboración separado): el CSP del frontend también la necesita para autorizar el origen WS (`hooks.server.ts`). |
-| `public_url` | No | *(vacío)* | Ajuste en **Ajustes → Avanzado** (persistido en `system_config`, no en `.env`): URL base públicamente alcanzable del frontend (p. ej. `https://notes.example.com`). Con ella los enlaces de notas compartidas se generan absolutos (`<public_url>/shared/<token>`) y el endpoint de nota compartida devuelve `collab_ws_url = ws(s)://<host de public_url>[:puerto]/yjs` para que invitados remotos alcancen el servidor Yjs del propietario. Sin `public_url`, los enlaces usan el origen del navegador y los invitados asumen `YJS_PORT` en su propio host. |
+| `public_url` | No | *(vacío)* | Ajuste en **Ajustes → Avanzado** (persistido en `system_config`, no en `.env`): URL base públicamente alcanzable del frontend (p. ej. `https://notes.example.com`). Con ella los enlaces de notas compartidas se generan absolutos (`<public_url>/shared/<token>`) y el endpoint de nota compartida devuelve `collab_ws_url = ws(s)://<host de public_url>[:puerto]/yjs` para que invitados remotos alcancen el servidor Yjs del propietario. Sin `public_url`, los enlaces usan el origen del navegador y los invitados asumen `YJS_PORT` en su propio host. Cuando el share tunnel (#2572) está activo, el supervisor escribe aquí la URL efímera `*.trycloudflare.com` — no la edites a mano mientras el túnel corra. |
+| `SHARE_TUNNEL_ENABLED` | No | `false` | **Deprecado (#2641).** Ingress público **solo-para-compartir** (#2572): el túnel se alterna en runtime desde **Ajustes → Servicios** o `joidy share-tunnel enable|disable` (flag en `system_config`); los sidecars `share-proxy` + `share-tunnel` siempre forman parte del stack — un nginx whitelist que expone únicamente las páginas `/shared/<token>`, sus assets estáticos y el WebSocket `/yjs` en una URL efímera `https://*.trycloudflare.com` (outbound-only, sin cuenta). La URL se escribe en `public_url` automáticamente, cambia en cada reinicio y los enlaces de sesiones anteriores dejan de funcionar. Compatibilidad: `true` aquí solo actúa como *seed* mientras el flag DB nunca se haya escrito. Ver `docs/share-tunnel.md`. |
 
 > **Aislamiento de red (#1277):** `ai-service` (8002) y `worker` (8001) no publican ningún puerto en el host; solo son accesibles desde la red interna de Docker Compose.
 
@@ -178,6 +186,19 @@ Sin ningún proveedor configurado (o con `AI_SERVICE_ENABLED=false`), las funcio
 | `CACHE_TTL_SECONDS` | `3600` | TTL en segundos de la caché de respuestas de `ai-service`. |
 | `CACHE_MAX_SIZE` | `2048` | Número máximo de entradas en la caché de respuestas de `ai-service`. |
 
+#### Capa de herramientas del agente (`ai-service`, #2549)
+
+Límites duros del bucle de agente (`POST /agent`) y de las llamadas de vuelta al API interna (`/internal/agent-tools`, autenticadas con `X-Internal-Secret`):
+
+| Variable | Default | Descripción |
+|----------|---------|-------------|
+| `API_BASE_URL` | `http://api:8000` | URL interna con la que `ai-service` alcanza el API para ejecutar herramientas de solo lectura. Solo sobrescribir fuera de Docker Compose. |
+| `AGENT_MAX_ITERATIONS` | `8` | Techo absoluto de turnos del proveedor por ejecución del agente; las peticiones solo pueden bajarlo. |
+| `AGENT_MAX_TOOL_CALLS_PER_TURN` | `4` | Máximo de llamadas a herramientas ejecutadas por turno del modelo; las excedentes se rechazan y se auditan. |
+| `AGENT_TIMEOUT_SECONDS` | `60.0` | Presupuesto total (segundos) de una ejecución del agente, incluyendo proveedor y herramientas. |
+| `AGENT_TOOL_TIMEOUT_SECONDS` | `15.0` | Timeout por ejecución individual de herramienta contra el API. |
+| `AGENT_TOOL_RESULT_MAX_CHARS` | `8000` | Tamaño máximo del resultado de herramienta que entra al contexto del modelo. |
+
 #### Límites de tamaño de petición (`ai-service`, #1324)
 
 Estos límites evitan que una sola petición agote la cuota de proveedores de pago, consuma memoria excesiva o bloquee el event loop:
@@ -205,11 +226,13 @@ Estos límites evitan que una sola petición agote la cuota de proveedores de pa
 
 | Variable | Requerido | Default | Descripción e implicaciones de seguridad |
 |----------|-----------|---------|------------------------------------------|
-| `OBSIDIAN_VAULT_PATH` | Sí | `~/Documentos/notas/mi-vault` | Ruta en el host al vault de Obsidian (ver Sección 2.1). |
+| `JOIDY_VAULT_PATH` | No | `~/Documentos/notas/mi-vault` | Ruta en el host a un vault existente (ver Sección 2.1). Vacío/placeholder = vault integrado de Joidy, auto-provisionado (#2491). Fallback deprecado: `OBSIDIAN_VAULT_PATH` (#2492). |
 | `DAILY_NOTES_FOLDER` | No | `Diario` | Carpeta relativa al vault donde se generan notas diarias. |
+| `DAILY_NOTES_DATE_FORMAT` | No | `YYYY-MM-DD` | Preset de formato de fecha para el nombre de archivo y el título de las notas diarias: `YYYY-MM-DD`, `DD-MM-YYYY`, `MM-DD-YYYY`, `DD/MM/YYYY` o `YYYYMMDD`. |
 | `VAULT_OBJECTIVES_FOLDER` | No | `Objetivos` | Carpeta relativa al vault para los archivos gestionados de objetivos. |
 | `VAULT_SKILLS_FOLDER` | No | `Habilidades` | Carpeta relativa al vault para el resumen generado de habilidades. |
-| `OBSIDIAN_WEBHOOK_SECRET` | No | *(vacío)* | Secreto opcional para validar llamadas a `/webhook/obsidian` (header `X-Webhook-Secret`). Recomendado si expones la API fuera de localhost. |
+| `VAULT_ATTACHMENTS_FOLDER` | No | `attachments` | Carpeta relativa al vault donde se guardan los adjuntos de notas (imágenes/archivos pegados o arrastrados, #2495). Viajan con la sincronización git del vault. |
+| `VAULT_WEBHOOK_SECRET` | No | *(vacío)* | Secreto opcional para validar llamadas a `/webhook/vault` (header `X-Webhook-Secret`). Recomendado si expones la API fuera de localhost. Fallback deprecado: `OBSIDIAN_WEBHOOK_SECRET` (#2492). |
 
 #### Sincronización Git del Vault (`worker`, #768)
 
@@ -362,6 +385,7 @@ Genera el par de claves con `npx web-push generate-vapid-keys`:
 | `UPLOAD_MAX_IMAGE_BYTES` | `10485760` (10 MB) | Tamaño máximo en bytes permitido para subidas de imágenes. |
 | `UPLOAD_MAX_FILE_BYTES` | `52428800` (50 MB) | Tamaño máximo en bytes permitido para subidas de archivos generales. |
 | `LOG_DIR` | `data/logs` | Directorio de logs de aplicación dentro del contenedor `api`. |
+| `LOG_LEVEL` | `INFO` | Verbosidad del log del backend (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`). También ajustable en caliente desde Settings → Developer (#2553). |
 | `XP_TABLE_JSON` | *(tabla interna)* | Objeto JSON que sobrescribe premios de XP por evento (p. ej. `{"note_created":10,"note_edited":5,"daily_activity":15,"goal_completed":50}`); se fusiona sobre `DEFAULT_XP_TABLE` en `api/services/gamification_engine.py`. |
 | `EMBEDDING_RETRY_MAX_ATTEMPTS` | `8` | Reintentos máximos del pipeline de embeddings antes de mover un fallo a dead-letter. |
 | `EMBEDDING_RETRY_BASE_SECONDS` | `60` | Espera base en segundos entre reintentos de embeddings. |
@@ -455,7 +479,7 @@ Trata las siguientes variables como secretos (no las compartas ni las registres 
 - **Núcleo y BD:** `SECRET_KEY`, `AUTH_PASSWORD`, `INTERNAL_SECRET`, `INTERNAL_API_TOKEN`, `POSTGRES_PASSWORD`, `DATABASE_URL`
 - **Backups y monitorización:** `BACKUP_ENCRYPTION_KEY`, `GRAFANA_ADMIN_PASSWORD`
 - **Proveedores de IA:** `GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, `COHERE_API_KEY`
-- **Integraciones y webhooks:** `GITHUB_CLIENT_SECRET`, `GITHUB_TOKEN`, `GITHUB_WEBHOOK_SECRET`, `GOOGLE_CLIENT_SECRET`, `STRAVA_CLIENT_SECRET`, `STRAVA_WEBHOOK_VERIFY_TOKEN`, `SPOTIFY_CLIENT_SECRET`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `OBSIDIAN_WEBHOOK_SECRET`, `VAPID_PRIVATE_KEY`
+- **Integraciones y webhooks:** `GITHUB_CLIENT_SECRET`, `GITHUB_TOKEN`, `GITHUB_WEBHOOK_SECRET`, `GOOGLE_CLIENT_SECRET`, `STRAVA_CLIENT_SECRET`, `STRAVA_WEBHOOK_VERIFY_TOKEN`, `SPOTIFY_CLIENT_SECRET`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `VAULT_WEBHOOK_SECRET`, `VAPID_PRIVATE_KEY`
 
 Para detalles sobre cifrado en reposo, política de divulgación, `docker.sock` y seguridad de copias de seguridad, consulta [`SECURITY.md`](../SECURITY.md).
 
@@ -469,7 +493,7 @@ Para detalles sobre cifrado en reposo, política de divulgación, `docker.sock` 
 Error: Vault path does not exist
 ```
 
-**Solución:** Verifica que `OBSIDIAN_VAULT_PATH` existe en el host y es una ruta absoluta (o usa `joidy up` para expandir `~`).
+**Solución:** Verifica que `JOIDY_VAULT_PATH` existe en el host y es una ruta absoluta (o usa `joidy up` para expandir `~`).
 
 ### 8.2 API Key inválida o proveedor rechazado al arrancar
 

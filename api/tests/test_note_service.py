@@ -103,6 +103,8 @@ class TestCreateNote(NoteServiceTestBase):
                 source_path=None,
                 rebuild_derived_data=False,
             )
+            assert note is not None
+            assert gami is not None
             self.assertIsNotNone(note.id)
             self.assertEqual(note.title, "My Note")
             self.assertEqual(len(note.tags), 2)
@@ -119,6 +121,7 @@ class TestCreateNote(NoteServiceTestBase):
                 source_path=None,
                 rebuild_derived_data=False,
             )
+            assert note is not None
             tag_names = sorted([nt.tag.name for nt in note.tags])
             self.assertIn("valid", tag_names)
             self.assertIn("also-valid", tag_names)
@@ -135,6 +138,7 @@ class TestCreateNote(NoteServiceTestBase):
                 source_path=None,
                 rebuild_derived_data=False,
             )
+            assert note is not None
             self.assertNotIn("<script>", note.title)
 
 
@@ -165,6 +169,8 @@ class TestCreateNoteDedup(NoteServiceTestBase):
                 source_path="/vault/Daily/2025-01-01.md",
                 rebuild_derived_data=False,
             )
+            assert first is not None
+            assert gami1 is not None
             second, gami2 = create_note(
                 db,
                 title="Daily",
@@ -174,6 +180,8 @@ class TestCreateNoteDedup(NoteServiceTestBase):
                 source_path="/vault/Daily/2025-01-01.md",
                 rebuild_derived_data=False,
             )
+            assert second is not None
+            assert gami2 is not None
             self.assertEqual(first.id, second.id)
             self.assertEqual(first.content, "V1")  # content untouched on dedup
             # No XP granted twice for the same source file
@@ -182,11 +190,11 @@ class TestCreateNoteDedup(NoteServiceTestBase):
     def test_create_normalizes_client_side_vault_domain(self) -> None:
         # The frontend builds source_path with the host vault path from .env
         # (issue #1099): the service must store it on the effective domain.
-        env = {"OBSIDIAN_VAULT_PATH": "/home/user/ObsidianVault"}
+        env = {"JOIDY_VAULT_PATH": "/home/user/ObsidianVault"}
         with (
             self.Session() as db,
             patch("services.vault_paths.read_env", return_value=env),
-            patch("services.vault_paths.settings.obsidian_vault_path", "/vault"),
+            patch("services.vault_paths.settings.vault_path", "/vault"),
         ):
             note, _ = create_note(
                 db,
@@ -197,6 +205,7 @@ class TestCreateNoteDedup(NoteServiceTestBase):
                 source_path="/home/user/ObsidianVault/Daily/x.md",
                 rebuild_derived_data=False,
             )
+            assert note is not None
             self.assertEqual(note.source_path, "/vault/Daily/x.md")
 
 
@@ -212,6 +221,7 @@ class TestUpdateNote(NoteServiceTestBase):
                 source_path=None,
                 rebuild_derived_data=False,
             )
+            assert note is not None
             updated, gami = update_note(
                 db,
                 note.id,
@@ -240,6 +250,7 @@ class TestUpdateNote(NoteServiceTestBase):
                 source_path=None,
                 rebuild_derived_data=False,
             )
+            assert note is not None
             updated, _ = update_note(
                 db,
                 note.id,
@@ -263,6 +274,7 @@ class TestDeleteNote(NoteServiceTestBase):
                 source_path=None,
                 rebuild_derived_data=False,
             )
+            assert note is not None
             result = delete_note(db, note.id)
             self.assertTrue(result)
             self.assertIsNone(db.query(Note).filter(Note.id == note.id).first())
@@ -407,6 +419,7 @@ class TestWriteToVault(NoteServiceTestBase):
                 rebuild_derived_data=False,
                 from_vault=True,
             )
+            assert note is not None
             db.commit()
             mock_write.assert_not_called()
             self.assertEqual(note.source, "obsidian")
@@ -422,6 +435,7 @@ class TestWriteToVault(NoteServiceTestBase):
                 source_path="/vault/note.md",
                 rebuild_derived_data=False,
             )
+            assert note is not None
             mock_write.reset_mock()
             update_note(
                 db,
@@ -448,13 +462,14 @@ class TestWriteToVault(NoteServiceTestBase):
                 source_path=None,
                 rebuild_derived_data=False,
             )
+            assert note is not None
             note.source_path = "/tmp/joidy_test_note.md"
             db.commit()
             db.refresh(note)
 
             Path(note.source_path).write_text("same content", encoding="utf-8")
             try:
-                with patch("services.note_service.settings.obsidian_vault_path", "/tmp"):
+                with patch("services.note_service.settings.vault_path", "/tmp"):
                     result = write_to_vault(note, from_vault=False)
                     self.assertTrue(result)
                     mtime_after_first = Path(note.source_path).stat().st_mtime

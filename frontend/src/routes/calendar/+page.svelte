@@ -9,6 +9,7 @@
   import { loadPref, savePref } from '$lib/utils/persistedState';
   import { locale } from '$lib/stores/locale';
   import { localDayKey, parseLocalDate } from '$lib/utils/date';
+  import { everyWhenVisible } from '$lib/utils/timer';
   import { showNotification } from '$lib/stores/notifications';
   import { appHeaderTabs } from '$lib/stores/appHeader';
   import { ritualCalendarLock } from '$lib/stores/ritualScheduleLock';
@@ -467,21 +468,18 @@
     // day changed, ranges shift so events/tasks must be refetched (#1306). It
     // also drives autonomous Google sync — maybeAutoSync() self-throttles to
     // AUTO_SYNC_STALE_MS, so calling it on every tick is cheap.
-    const timer = setInterval(() => {
+    // Visibility-gated (#2532): while hidden no polls run; on resume
+    // everyWhenVisible fires the callback once — a superset of the old
+    // onVisible resync (checkTaskReminders is cheap) — then restarts the
+    // 30s cadence.
+    const stopPoll = everyWhenVisible(() => {
       if (syncToday()) void data.refresh();
       data.checkTaskReminders();
       void data.maybeAutoSync();
     }, 30_000);
-    const onVisible = () => {
-      if (document.visibilityState !== 'visible') return;
-      if (syncToday()) void data.refresh();
-      void data.maybeAutoSync();
-    };
-    document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('keydown', onGlobalKeydown);
     return () => {
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', onVisible);
+      stopPoll();
       window.removeEventListener('keydown', onGlobalKeydown);
     };
   });

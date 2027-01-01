@@ -116,7 +116,6 @@
 
   {#if $alarms.length === 0}
     <div class="empty">
-      <p>{$t('timers.alarm.emptyHint')}</p>
       <ul class="alarm-list" aria-label={$t('timers.alarm.suggestions')}>
         {#each suggestions as s (s.label)}
           <li class="alarm-row">
@@ -155,12 +154,6 @@
     flex-direction: column;
     gap: var(--s3);
   }
-  .empty p {
-    margin: 0;
-    font-size: 13px;
-    line-height: 1.5;
-    color: var(--text-secondary);
-  }
   h3 {
     margin: var(--s3) 0 var(--s1);
   }
@@ -183,6 +176,19 @@
   }
   .alarm-row.off .alarm-main {
     opacity: 0.55;
+  }
+  /* Chip-sized icon button (~28px) matching the other timers controls; the
+     40px tap target survives as a transparent overlay (#2288). */
+  .alarm-row .btn-icon {
+    position: relative;
+    width: 28px;
+    height: 28px;
+    flex-shrink: 0;
+  }
+  .alarm-row .btn-icon::before {
+    content: '';
+    position: absolute;
+    inset: -6px;
   }
   .alarm-main {
     flex: 1;

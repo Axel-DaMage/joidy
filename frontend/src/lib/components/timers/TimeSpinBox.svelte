@@ -97,8 +97,7 @@
   }
   .tsb-input {
     width: 40px;
-    /* ≥40px touch target on compact layouts. */
-    min-height: 40px;
+    min-height: 32px;
     box-sizing: border-box;
     padding: var(--s2) 0 var(--s2) var(--s2);
     background: transparent;
@@ -141,6 +140,12 @@
   .tsb-step:hover {
     color: var(--text-primary);
     background: var(--hover);
+  }
+  /* ≥40px touch target on compact layouts. */
+  @media (pointer: coarse), (max-width: 640px) {
+    .tsb-input {
+      min-height: 40px;
+    }
   }
   @media (prefers-reduced-motion: reduce) {
     .tsb-box,

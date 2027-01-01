@@ -7,6 +7,7 @@
     Link,
     LoaderCircle,
     Lock,
+    Plus,
     RefreshCw,
     Search,
     Star,
@@ -14,8 +15,9 @@
     UserRound,
   } from '$lib/icons';
   import ModalDialog from './ModalDialog.svelte';
+  import CreateRepoModal from './CreateRepoModal.svelte';
   import { api } from '$lib/api';
-  import { linkVaultRepo, vaultGit } from '$lib/stores/vaultGit';
+  import { linkVaultRepo, refreshVaultGitStatus, vaultGit } from '$lib/stores/vaultGit';
   import { showNotification } from '$lib/stores/notifications';
   import { logger } from '$lib/utils/logger';
   import { t } from 'svelte-i18n';
@@ -64,6 +66,13 @@
   let linkingRepoId = $state<number | null>(null);
   let linkedConfirmation = $state<string | null>(null);
   let linkError = $state<{ repo: PickerRepo; message: string } | null>(null);
+
+  // Create-from-zero (#2505): the picker also offers CreateRepoModal — the
+  // backend init-repo endpoint creates + inits + links atomically, so a
+  // success only needs a status refresh and a picker close.
+  let createOpen = $state(false);
+  let createDone = $state(false);
+  let githubUsername = $state('');
 
   let fetchedForOpen = false;
 
@@ -253,6 +262,45 @@
       logger.error('[RepoPicker] Link failed for', repo.full_name, res.error);
     }
   }
+
+  interface CreateResult {
+    ok: boolean;
+    pushed: boolean;
+    repoUrl: string;
+    fullName: string;
+    branch: string;
+  }
+
+  async function openCreateRepo() {
+    // Username only labels the personal-account option in the modal's owner
+    // select — a failed status probe must not block repo creation.
+    try {
+      const status = await api.github.status({ silent: true });
+      githubUsername = status.username || '';
+    } catch {
+      githubUsername = '';
+    }
+    createOpen = true;
+  }
+
+  async function handleCreateSuccess(result: CreateResult) {
+    createDone = true;
+    logger.info('[RepoPicker] Vault repo created and linked:', result.fullName);
+    showNotification(
+      result.pushed ? $t('createRepo.successPushed') : $t('createRepo.successCommitted'),
+      'success'
+    );
+    await refreshVaultGitStatus(true);
+  }
+
+  function handleCreateClose() {
+    createOpen = false;
+    if (createDone) {
+      // The repo is already linked server-side — leave the picker too.
+      createDone = false;
+      onClose?.();
+    }
+  }
 </script>
 
 <ModalDialog
@@ -436,8 +484,23 @@
         {/each}
       {/if}
     </div>
+
+    <!-- Create-from-zero entry point (#2505) -->
+    <div class="rp-footer">
+      <button type="button" class="rp-create-btn" onclick={openCreateRepo}>
+        <Plus size={12} />
+        <span>{$t('createRepo.button')}</span>
+      </button>
+    </div>
   </div>
 </ModalDialog>
+
+<CreateRepoModal
+  open={createOpen}
+  username={githubUsername}
+  onClose={handleCreateClose}
+  onSuccess={handleCreateSuccess}
+/>
 
 <style>
   .rp-root {
@@ -575,6 +638,33 @@
     max-height: 360px;
     overflow-y: auto;
     padding-right: 2px;
+  }
+
+  .rp-footer {
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  .rp-create-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 11px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    color: var(--text-primary);
+    font-size: 11px;
+    font-family: var(--font-mono);
+    cursor: pointer;
+    white-space: nowrap;
+    transition:
+      background var(--t-fast),
+      border-color var(--t-fast);
+  }
+  .rp-create-btn:hover {
+    background: var(--hover);
+    border-color: var(--text-muted);
   }
 
   .rp-row {

@@ -1,30 +1,22 @@
 <script lang="ts">
   /**
    * "New timer": one tap on a ready-made duration starts it; an exact duration
-   * takes one more row. Everything optional (color, goal, note, XP, repeat)
-   * stays folded behind Options and applies to both ways of starting.
+   * takes one more row. The only option left is the color swatch row — goal /
+   * note linking, XP award and repeat were removed from the launcher UI
+   * (they remain supported by the timer store for timers that already have
+   * them; linking returns later).
    */
-  import type { Goal, Note } from '$lib/api';
-  import { Play, Plus, SlidersHorizontal, Sparkles } from '$lib/icons';
+  import { Play, Plus, Sparkles } from '$lib/icons';
   import { t } from 'svelte-i18n';
-  import NoteLinkPicker from '$lib/components/NoteLinkPicker.svelte';
-  import Switch from '$lib/components/Switch.svelte';
   import { breakMins, workMins } from '$lib/stores/pomodoro';
   import { addTimer } from '$lib/stores/timers';
-  import { rise } from '$lib/utils/motion';
-  import { GOAL_COLOR_PRESETS } from '$lib/utils/goalColors';
   import Panel from './Panel.svelte';
-  import TimeSpinBox from './TimeSpinBox.svelte';
-  import { hmsToMs } from './primitives';
+  import { parseDuration } from './primitives';
 
   const {
-    goals,
-    notes,
     quiet,
     onStarted,
   }: {
-    goals: Goal[];
-    notes: Note[];
     /** Something is already running, so starting another is the secondary action. */
     quiet: boolean;
     // eslint-disable-next-line no-unused-vars -- type-position param name is documentation
@@ -42,55 +34,48 @@
     { minutes: 60, name: $t('timers.launcher.longSession') },
   ]);
 
-  const HMS_FIELDS = [
-    { key: 'h', max: 23, label: 'timers.timer.hours', unit: 'timers.timer.hoursShort' },
-    { key: 'm', max: 59, label: 'timers.timer.minutes', unit: 'timers.timer.minutesShort' },
-    { key: 's', max: 59, label: 'timers.timer.seconds', unit: 'timers.timer.secondsShort' },
-  ] as const;
-  const COLORS = ['#f59e0b', '#10b981', '#06b6d4', '#8b5cf6', '#ec4899', '#ef4444'];
-  // Swatch aria-labels must announce color names, not raw hex (#2296).
-  const COLOR_NAME_BY_HEX = new Map(GOAL_COLOR_PRESETS.map((p) => [p.hex, p.nameKey]));
+  // Dense spectral ramp (red → violet → crimson → slate) so the swatch row
+  // fills the launcher edge-to-edge. Dedicated to timers — denser than the
+  // shared goal palette, which stays untouched for goal pickers.
+  const TIMER_SWATCHES: { hex: string; nameKey: string }[] = [
+    { hex: '#ef4444', nameKey: 'colorNames.red' },
+    { hex: '#f97316', nameKey: 'colorNames.orange' },
+    { hex: '#f59e0b', nameKey: 'colorNames.amber' },
+    { hex: '#eab308', nameKey: 'colorNames.yellow' },
+    { hex: '#84cc16', nameKey: 'colorNames.lime' },
+    { hex: '#22c55e', nameKey: 'colorNames.green' },
+    { hex: '#10b981', nameKey: 'colorNames.emerald' },
+    { hex: '#06b6d4', nameKey: 'colorNames.cyan' },
+    { hex: '#0ea5e9', nameKey: 'colorNames.sky' },
+    { hex: '#3b82f6', nameKey: 'colorNames.blue' },
+    { hex: '#6366f1', nameKey: 'colorNames.indigo' },
+    { hex: '#8b5cf6', nameKey: 'colorNames.violet' },
+    { hex: '#a855f7', nameKey: 'colorNames.purple' },
+    { hex: '#ec4899', nameKey: 'colorNames.pink' },
+    { hex: '#f43f5e', nameKey: 'colorNames.crimson' },
+    { hex: '#64748b', nameKey: 'colorNames.slate' },
+  ];
+  const COLORS = TIMER_SWATCHES.map((p) => p.hex);
+  const COLOR_NAME_BY_HEX = new Map(TIMER_SWATCHES.map((p) => [p.hex, p.nameKey]));
 
-  const hms = $state({ h: 0, m: 5, s: 0 });
+  let durationText = $state('');
   let label = $state('');
   let color = $state<string | null>(null);
-  let goalId = $state<number | null>(null);
-  let noteId = $state<number | null>(null);
-  let awardXp = $state(false);
-  let repeat = $state(false);
-  let optionsOpen = $state(false);
 
-  const durationMs = $derived(hmsToMs(hms.h, hms.m, hms.s));
-  const optionCount = $derived(
-    [color, goalId, noteId].filter((v) => v !== null).length + Number(awardXp) + Number(repeat)
-  );
+  const durationMs = $derived(parseDuration(durationText) ?? 0);
+  const durationInvalid = $derived(durationText.trim() !== '' && durationMs < 1000);
 
-  function start(name: string, ms: number, xp = awardXp) {
+  function start(name: string, ms: number, xp = false) {
     const id = addTimer(name, ms, {
       color: color ?? undefined,
-      goalId,
-      noteId,
       awardXp: xp,
-      repeat,
     });
     label = '';
     if (id) onStarted(id);
   }
 </script>
 
-<Panel icon={Plus} title={$t('timers.launcher.title')} order={1}>
-  {#snippet actions()}
-    <button
-      type="button"
-      class="btn btn-ghost"
-      aria-expanded={optionsOpen}
-      onclick={() => (optionsOpen = !optionsOpen)}
-    >
-      <SlidersHorizontal size={14} />
-      {$t('timers.launcher.options')}
-      {#if optionCount > 0}<span class="count mono">{optionCount}</span>{/if}
-    </button>
-  {/snippet}
+<Panel icon={Plus} title={$t('timers.launcher.title')} order={1} fixed>
 
   <div class="launcher">
     <div class="presets" role="group" aria-label={$t('timers.timer.presets')}>
@@ -99,7 +84,7 @@
           type="button"
           class="preset-tile"
           title={p.awardXp ? $t('timers.timer.awardXpHint') : undefined}
-          onclick={() => start(label.trim() || p.name, p.minutes * 60_000, p.awardXp ?? awardXp)}
+          onclick={() => start(label.trim() || p.name, p.minutes * 60_000, p.awardXp)}
         >
           <span class="preset-time mono">{p.minutes}<small>min</small></span>
           <span class="preset-name">
@@ -117,18 +102,14 @@
       }}
     >
       <span class="label">{$t('timers.launcher.custom')}</span>
-      <div class="hms">
-        {#each HMS_FIELDS as f (f.key)}
-          <TimeSpinBox
-            bind:value={hms[f.key]}
-            max={f.max}
-            ariaLabel={$t(f.label)}
-            stepUpLabel={$t('timers.timer.stepUp')}
-            stepDownLabel={$t('timers.timer.stepDown')}
-          />
-          <span class="caption">{$t(f.unit)}</span>
-        {/each}
-      </div>
+      <input
+        class={['input duration', { invalid: durationInvalid }]}
+        type="text"
+        placeholder={$t('timers.launcher.durationPlaceholder')}
+        aria-label={$t('timers.launcher.durationPlaceholder')}
+        aria-invalid={durationInvalid}
+        bind:value={durationText}
+      />
       <input
         class="input name"
         type="text"
@@ -147,51 +128,22 @@
       </button>
     </form>
 
-    {#if optionsOpen}
-      <div class="options" in:rise>
-        {#if goals.length > 0}
-          <label class="field">
-            <span class="label">{$t('timers.timer.linkGoal')}</span>
-            <select class="input" bind:value={goalId}>
-              <option value={null}>{$t('timers.timer.noGoal')}</option>
-              {#each goals as g (g.id)}
-                <option value={g.id}>{g.title}</option>
-              {/each}
-            </select>
-          </label>
-        {/if}
-        {#if notes.length > 0}
-          <div class="field">
-            <span class="label">{$t('timers.timer.linkNote')}</span>
-            <NoteLinkPicker {notes} bind:value={noteId} placeholder={$t('timers.timer.notePlaceholder')} />
-          </div>
-        {/if}
-        <div class="field">
-          <span class="label">{$t('timers.timer.color')}</span>
-          <div class="swatches" role="group" aria-label={$t('timers.timer.color')}>
-            {#each [null, ...COLORS] as c (c)}
-              <button
-                type="button"
-                class={['swatch', { on: color === c }]}
-                style:--swatch={c ?? 'var(--xp)'}
-                title={c ? $t(COLOR_NAME_BY_HEX.get(c) ?? 'timers.timer.colorDefault') : $t('timers.timer.colorDefault')}
-                aria-label={c ? $t(COLOR_NAME_BY_HEX.get(c) ?? 'timers.timer.colorDefault') : $t('timers.timer.colorDefault')}
-                aria-pressed={color === c}
-                onclick={() => (color = c)}
-              ></button>
-            {/each}
-          </div>
-        </div>
-        <div class="toggle" title={$t('timers.timer.awardXpHint')}>
-          <Switch checked={awardXp} ariaLabel={$t('timers.timer.awardXp')} onchange={(v) => (awardXp = v)} />
-          <span>{$t('timers.timer.awardXp')}</span>
-        </div>
-        <div class="toggle" title={$t('timers.timer.repeatHint')}>
-          <Switch checked={repeat} ariaLabel={$t('timers.timer.repeat')} onchange={(v) => (repeat = v)} />
-          <span>{$t('timers.timer.repeat')}</span>
-        </div>
+    <div class="color-row">
+      <span class="label">{$t('timers.timer.color')}</span>
+      <div class="swatches" role="group" aria-label={$t('timers.timer.color')}>
+        {#each [null, ...COLORS] as c (c)}
+          <button
+            type="button"
+            class={['swatch', { on: color === c }]}
+            style:--swatch={c ?? 'var(--xp)'}
+            title={c ? $t(COLOR_NAME_BY_HEX.get(c) ?? 'timers.timer.colorDefault') : $t('timers.timer.colorDefault')}
+            aria-label={c ? $t(COLOR_NAME_BY_HEX.get(c) ?? 'timers.timer.colorDefault') : $t('timers.timer.colorDefault')}
+            aria-pressed={color === c}
+            onclick={() => (color = c)}
+          ></button>
+        {/each}
       </div>
-    {/if}
+    </div>
   </div>
 </Panel>
 
@@ -200,10 +152,18 @@
     display: flex;
     flex-direction: column;
     gap: var(--s3);
+    /* Panel height is pinned (--hub-bottom-h), so spread the rows. The bottom
+       padding keeps the last row's tap-target ::before overlays inside the
+       panel-body scrollport — without it they protrude ~6px and force a
+       vertical scrollbar on the fixed-height panel. */
+    min-height: 100%;
+    justify-content: space-between;
+    padding-bottom: 8px;
   }
-  .count {
-    font-size: 11px;
-    color: var(--xp-text);
+  .color-row {
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
   }
   .presets {
     display: grid;
@@ -215,7 +175,7 @@
     flex-direction: column;
     align-items: center;
     gap: var(--s1);
-    padding: var(--s3) var(--s2);
+    padding: var(--s2);
     border: 1px solid var(--border);
     border-radius: var(--r);
     background: var(--elevated);
@@ -227,7 +187,7 @@
     background: color-mix(in srgb, var(--xp) 8%, var(--elevated));
   }
   .preset-time {
-    font-size: 24px;
+    font-size: 20px;
     font-weight: 600;
     line-height: 1;
   }
@@ -250,39 +210,57 @@
     flex-wrap: wrap;
     gap: var(--s3);
   }
-  .hms {
-    display: flex;
-    align-items: center;
-    gap: var(--s1_5);
+  /* Chip scale: override the global .input padding (8px 12px → ~35px tall)
+     so the fields match the 28px controls beside them. */
+  .duration,
+  .name {
+    padding: 4px 10px;
+    font-size: 12px;
+  }
+  .duration {
+    flex: 0 1 160px;
+    width: auto;
+    min-height: 28px;
+    font-family: var(--font-mono);
+  }
+  .duration.invalid {
+    border-color: var(--error);
   }
   .name {
     flex: 1 1 160px;
     width: auto;
-    min-height: 40px;
+    min-height: 28px;
   }
+  /* Chip-sized (~28px) matching the slimmed timers controls (#2710); the
+     40px tap target survives as a transparent overlay (#2288). */
   .start {
-    min-height: 40px;
+    position: relative;
+    min-height: 28px;
+    padding: 0 var(--s3);
   }
-  .options {
-    display: flex;
-    align-items: flex-end;
-    flex-wrap: wrap;
-    gap: var(--s3) var(--s4);
-    padding-top: var(--s3);
-    border-top: 1px solid var(--border-light);
+  /* Vertical-only overlay: the button sits flush on the form's right edge, so
+     a horizontal inset would protrude past .panel-body and force an x-scroll.
+     The button is already ~84px wide — the 40px tap target only needs height. */
+  .start::before {
+    content: '';
+    position: absolute;
+    inset: -6px 0;
   }
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: var(--s1_5);
-    flex: 1 1 170px;
-    min-width: 0;
-  }
+  /* Swatches stretch to fill the row edge-to-edge: flex:1 claims the width
+     left of the "Color" label so space-between distributes real gaps. The
+     right padding contains the last swatch's tap-target ::before overlay —
+     flush against the panel edge it would protrude ~6px and force an
+     x-scrollbar on the fixed-height panel-body (#2706 pattern). */
   .swatches {
     display: flex;
+    flex: 1;
+    min-width: 0;
+    flex-wrap: wrap;
     align-items: center;
+    justify-content: space-between;
     gap: var(--s1);
-    min-height: 40px;
+    min-height: 28px;
+    padding-right: 6px;
   }
   .swatch {
     width: 28px;
@@ -309,14 +287,6 @@
   }
   .swatch.on {
     border-color: var(--text-primary);
-  }
-  .toggle {
-    display: flex;
-    align-items: center;
-    gap: var(--s1);
-    min-height: 40px;
-    font-size: 12px;
-    color: var(--text-secondary);
   }
   @media (pointer: coarse), (max-width: 640px) {
     .swatch {

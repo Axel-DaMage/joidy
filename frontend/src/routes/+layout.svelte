@@ -27,6 +27,7 @@
   import NotificationCenter from '$lib/components/NotificationCenter.svelte';
   import GoogleReconnectBanner from '$lib/components/GoogleReconnectBanner.svelte';
   import { initGoogleSessionWatch } from '$lib/stores/googleSession';
+  import { initIntegrationHealthWatch } from '$lib/stores/integrationHealth';
   import { isAuthenticated } from '$lib/stores/session';
   import { appHeaderTabs } from '$lib/stores/appHeader';
   import {
@@ -36,7 +37,7 @@
     MAX_LEVEL,
     showNotification,
   } from '$lib/stores/gamification';
-  import { running, secondsLeft, phase, initPomodoroSettings } from '$lib/stores/pomodoro';
+  import { initPomodoroSettings } from '$lib/stores/pomodoro';
   import { initTimersEngine } from '$lib/stores/timers';
   import {
     accentColors,
@@ -82,6 +83,7 @@
     initRitualPolling,
     refreshRitual,
     requestStartup,
+    ritualCloseAvailable,
     ritualDoStartupAvailable,
     ritualTakeoverOpen,
   } from '$lib/stores/ritual';
@@ -119,7 +121,12 @@
   // call returns a cleanup invoked from the onMount teardown so HMR and
   // navigation cannot leak timers, listeners or sockets.
   import { currentTime, currentDate } from '$lib/stores/clock';
-  import { buildNavItems } from '$lib/services/navItems';
+  import { buildNavItems, navItemVisible } from '$lib/services/navItems';
+  import {
+    initTodayDataPolling,
+    refreshTodayData,
+    todayProgress,
+  } from '$lib/stores/todayProgress';
   import { onHeaderTabKeydown } from '$lib/services/headerTabs';
   import {
     initWebSocketClient,
@@ -156,8 +163,14 @@
   // Initialize i18n once — syncs svelte-i18n with the locale store (#370).
   initI18n();
 
-  // Reactive so labels re-render when the locale changes.
-  const navItems = $derived(buildNavItems($t));
+  // Reactive so labels re-render when the locale changes. The visibility
+  // predicate drops "Hoy" once the day resolved (#2520) — `dayResolved` is
+  // fail-open (missing data or an unavailable ritual backend keeps it false),
+  // so the tab never hides on gaps. Desktop rail and the mobile bottom bar
+  // share this single list.
+  const navItems = $derived(
+    buildNavItems($t, (path) => navItemVisible(path, $todayProgress.dayResolved))
+  );
 
   // Clock engine (#969): alarms must keep ticking wherever the user is in the
   // app. Only starts once authenticated — it pulls persisted alarms from the
@@ -204,6 +217,14 @@
   // reports pending/in_progress only the takeover renders.
   $effect(() => {
     if (browser && $isAuthenticated) void refreshRitual();
+  });
+
+  // Day-state snapshot (#2520): the nav reads `dayResolved` on every route,
+  // so the store needs a boot read before /today ever mounts — gated on auth
+  // like the ritual read above. Focus/visibility/`streaks-updated` refresh
+  // is wired in onMount via initTodayDataPolling().
+  $effect(() => {
+    if (browser && $isAuthenticated) void refreshTodayData();
   });
 
   // The palette must never navigate while the ritual takeover or the setup
@@ -311,8 +332,15 @@
     const cleanupOfflineSync = initOfflineSync();
     // Google grant watch (#2237): detects connected → disconnected (Testing
     // consent refresh tokens die after ~7 days) and raises the reconnect
-    // banner consumed by <GoogleReconnectBanner />.
+    // banner consumed by <GoogleReconnectBanner />. Session-gated internally
+    // (#2686): inert on the login screen and public /shared/* pages, starts
+    // on login, tears down on logout.
     const cleanupGoogleSession = initGoogleSessionWatch();
+    // Integration health watch (#2515): holds the backend sweep's
+    // per-provider snapshot, toasts once per degradation episode and feeds
+    // the persistent disconnected indicators. Session-gated like the watch
+    // above (#2686).
+    const cleanupIntegrationHealth = initIntegrationHealthWatch();
     // Stale-chunk recovery (#1459): a deploy replaces hashed bundles while
     // open tabs still request the old ones — auto-reload once, then prompt.
     const cleanupChunkRecovery = initChunkErrorRecovery();
@@ -324,6 +352,10 @@
     // Ritual lock polling (#1809): re-reads /ritual/today on window focus and
     // tab-visible so completions on other devices unlock (or re-lock) here.
     const cleanupRitual = initRitualPolling();
+    // "Hoy" tab lifecycle (#2520): re-reads the day-state snapshot on focus /
+    // tab-visible / `joidy:streaks-updated` so the rail entry hides and
+    // re-appears without a reload even when /today never mounts.
+    const cleanupTodayData = initTodayDataPolling();
     if ($isAuthenticated) {
       trackSessionStart();
     }
@@ -366,8 +398,10 @@
       if (cleanupConnection) cleanupConnection();
       cleanupFocusTracking();
       cleanupRitual();
+      cleanupTodayData();
       if (cleanupOfflineSync) cleanupOfflineSync();
       cleanupGoogleSession();
+      cleanupIntegrationHealth();
       cleanupChunkRecovery();
       if (cleanupUsage) cleanupUsage();
       if ($isAuthenticated) {
@@ -464,22 +498,28 @@
 
       <!-- #1809/#1819 — persistent "Do Startup" entry: after a skip, or
            while the session is pending/in_progress with the startup lock
-           disabled — until completed or day rollover. -->
-      {#if $ritualDoStartupAvailable}
-        <button
-          type="button"
-          class="btn btn-primary ritual-resume"
-          onclick={() => requestStartup()}
-        >
-          <Sunrise size={13} />
-          {$t('ritual.doStartup')}
-        </button>
-      {/if}
+           disabled — until completed or day rollover. The ritual day
+           actions stay hidden until the header is hovered/focused
+           (see .header-ritual-actions in app.css). -->
+      {#if $ritualDoStartupAvailable || $ritualCloseAvailable}
+        <div class="header-ritual-actions">
+          {#if $ritualDoStartupAvailable}
+            <button
+              type="button"
+              class="btn btn-primary ritual-resume"
+              onclick={() => requestStartup()}
+            >
+              <Sunrise size={13} />
+              {$t('ritual.doStartup')}
+            </button>
+          {/if}
 
-      <!-- #1813 — manual close stays reachable from every route once the
-           Startup is completed/skipped; the component also owns confirm and
-           end-of-day summary modals. -->
-      <CloseDayControls />
+          <!-- #1813 — manual close stays reachable from every route once the
+               Startup is completed/skipped; the component also owns confirm and
+               end-of-day summary modals. -->
+          <CloseDayControls />
+        </div>
+      {/if}
 
       {#if $appHeaderTabs}
         <div
@@ -555,11 +595,11 @@
         <div class="header-trailing">
           {#each $appHeaderTabs.trailing as control, ci (ci)}
             {#if control.type === 'segmented'}
-              <div class="header-segmented" role="group" aria-label={control.label}>
+              <div class="segctl header-seg" role="group" aria-label={control.label}>
                 {#each control.options as opt (opt.id)}
                   <button
                     type="button"
-                    class={['header-segmented-btn', { active: control.activeId === opt.id }]}
+                    class={['segctl-btn', { active: control.activeId === opt.id }]}
                     aria-pressed={control.activeId === opt.id}
                     title={opt.title}
                     onclick={() => control.onSelect(opt.id)}>{opt.label}</button
@@ -771,22 +811,7 @@
       <!-- Assigned GitHub PRs / Issues (#792) -->
       <StatusBarGitHub />
 
-      <!-- Mini global Pomodoro — links to the timers view (#1662) -->
-      <a
-        href={resolve('/timers')}
-        class={['mini-pomo', { 'is-running': $running, 'is-break': $phase !== 'work' }]}
-        title={$t('layout.globalTimer')}
-        aria-label="{$t('layout.globalTimer')} — {$t('layout.openTimers')}"
-      >
-        <span class="mono p-timer"
-          >{String(Math.floor($secondsLeft / 60)).padStart(2, '0')}:{String(
-            $secondsLeft % 60
-          ).padStart(2, '0')}</span
-        >
-        <span class={['p-dot', { beat: $running }]}></span>
-      </a>
-
-      <!-- Live timers/stopwatch/alarm widget (#1661) -->
+      <!-- Live timers/stopwatch/alarm/pomodoro widget (#1661, #2485) -->
       <StatusBarTimers />
 
       <!-- Sticky quick-capture note (#2468): toggles the floating scratch pad. -->

@@ -39,11 +39,17 @@ Endpoints without a user JWT (the `Auth` column shows `No`):
 | `POST /integrations/github/webhook` | `X-Hub-Signature-256` HMAC |
 | `GET`/`POST /integrations/strava/webhook` | Strava subscription verify token |
 | `POST /telegram/webhook` | Telegram secret-token header |
-| `POST /webhook/obsidian` | Shared secret, JWT fallback |
-| `WS /ws` | `Sec-WebSocket-Protocol` subprotocol `["bearer", token]` — the JWT is verified in the WebSocket handshake itself, not by the HTTP auth middleware (WebSocket routes are not in the OpenAPI schema). `?token=` query credentials are rejected (#1285); non-loopback clients need a valid token even in dev (#1282) |
+| `POST /webhook/vault` (deprecated alias `POST /webhook/obsidian`) | Shared secret, JWT fallback |
+| `WS /ws` | `Sec-WebSocket-Protocol` subprotocol `["bearer", token]` — the JWT is verified in the WebSocket handshake itself, not by the HTTP auth middleware (WebSocket routes are not in the OpenAPI schema). `?token=` query credentials are rejected (#1285); non-loopback clients need a valid token even in dev (#1282); the resolved account's `users` row is re-checked at handshake so deactivated/deleted accounts lose access (#2674) |
 
 Routes under `/notes` and `/vault` also accept the worker's
 `INTERNAL_API_TOKEN` as the Bearer token in place of a user JWT.
+
+`GET /vault/files/{path}` shows `Auth: No` in the table below only because it
+self-authenticates inside the handler instead of a router dependency — it
+requires a user JWT as `Authorization: Bearer` **or** a `?token=` query param
+(the latter so `<img>`/`<a>` embeds that cannot send headers still work), the
+same contract as the `/uploads` static mount (#1279, #2495).
 
 ---
 
@@ -67,7 +73,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 <!-- BEGIN GENERATED ENDPOINTS (api/scripts/gen_api_reference.py) -->
 <!-- Do not edit by hand: run `make api-docs` to regenerate. -->
 
-289 operations in 38 groups (grouped by OpenAPI tag; integrations by provider).
+367 operations in 47 groups (grouped by OpenAPI tag; integrations by provider).
 
 ### core
 
@@ -86,6 +92,33 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | GET | `/achievements/` | JWT | List the achievements unlocked by the authenticated user. | — | — | — |
 | POST | `/achievements/unlock` | JWT | Unlock an achievement (idempotent — replaying a key is a no-op). | — | `AchievementUnlock` | — |
 
+### agent
+
+| Method | Path | Auth | Summary | Query | Body | Response |
+|--------|------|------|---------|-------|------|----------|
+| GET | `/agent/docs` | JWT | Index of every document the agent can retrieve, optionally filtered. | `kind` | — | — |
+| GET | `/agent/skills` | JWT | The skill-pack index — the injection/registry surface for #2549. | — | — | — |
+| GET | `/agent/docs/{doc_id}` | JWT | Fetch one document by manifest id (e.g. `skills/obsidian-vault`). | `format` | — | — |
+
+### agent-tools
+
+| Method | Path | Auth | Summary | Query | Body | Response |
+|--------|------|------|---------|-------|------|----------|
+| GET | `/agent-tools` | JWT | Registered tools + effective enabled/auto-confirm state. | — | — | — |
+| GET | `/agent-tools/settings` | JWT | Get Settings | — | — | — |
+| PUT | `/agent-tools/settings` | JWT | Put Settings | — | `ToolSettingsIn` | — |
+| GET | `/agent-tools/actions` | JWT | Audit trail: pending confirmations + resolved write actions, scoped to the authenticated owner (#2552). | `status`, `limit` | — | — |
+| POST | `/agent-tools/actions/confirm` | JWT | Execute pending actions after explicit user approval. | — | `ConfirmActionsIn` | — |
+| POST | `/agent-tools/actions/{action_id}/reject` | JWT | Reject Action | — | — | — |
+| POST | `/agent-tools/chat` | JWT | Tool-calling chat: forwards the conversation to ai-service `/agent`. | — | `ChatRequest` | — |
+
+### agent-tools-internal
+
+| Method | Path | Auth | Summary | Query | Body | Response |
+|--------|------|------|---------|-------|------|----------|
+| GET | `/internal/agent-tools` | No | Advertise the registered tool specs (name → JSON schema). | — | — | — |
+| POST | `/internal/agent-tools/{tool_name}` | No | Validate arguments and run a registered read-only tool (#2549). | — | `ToolExecuteIn` | — |
+
 ### ai
 
 | Method | Path | Auth | Summary | Query | Body | Response |
@@ -99,6 +132,19 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | GET | `/ai/chat/history` | JWT | Return the user's most recent chat session so the UI can restore the conversation across reloads (#1131 AC2). | — | — | — |
 | DELETE | `/ai/chat/history` | JWT | Delete all of the user's chat sessions (the UI "clear conversation" action). | — | — | — |
 | POST | `/ai/plan-suggest` | JWT | AI planning suggestions (#1237): slot open tasks around busy blocks. | — | `PlanSuggestRequest` | — |
+
+### ai-memories
+
+| Method | Path | Auth | Summary | Query | Body | Response |
+|--------|------|------|---------|-------|------|----------|
+| GET | `/ai/memories` | JWT | List the caller's memories (active by default) + control settings. | `kind`, `include_expired` | — | — |
+| POST | `/ai/memories` | JWT | Create a memory manually (source `manual`). Content is redacted for secret shapes before persisting. | — | `MemoryCreateIn` | (201) |
+| DELETE | `/ai/memories` | JWT | Forget every memory, optionally only one category. | `kind` | — | — |
+| GET | `/ai/memories/export` | JWT | Full export — every memory including expired ones, plus settings. | — | — | — |
+| PATCH | `/ai/memories/{memory_id}` | JWT | Edit a memory's content, kind or expiry. | — | `MemoryUpdateIn` | — |
+| DELETE | `/ai/memories/{memory_id}` | JWT | Forget a single memory. | — | — | — |
+| PUT | `/ai/memories/settings` | JWT | Update the master switch, extraction flag and per-category toggles. | — | `MemorySettingsIn` | — |
+| POST | `/ai/memories/distill` | JWT | Opt-in distillation of a note's content into typed memories (#2551). | — | `MemoryDistillIn` | — |
 
 ### analytics
 
@@ -118,6 +164,9 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | POST | `/auth/refresh` | No | Exchange a valid refresh token for a new token pair (#1285, #1457). | — | `RefreshRequest` | `TokenResponse` |
 | POST | `/auth/logout` | No | Invalidate the active refresh-token family (#1457). | — | `LogoutRequest` | — |
 | GET | `/auth/status` | No | Check if authentication is configured. | — | — | — |
+| GET | `/auth/sessions` | JWT | List the caller's active sessions (live refresh-token families, #2588). | — | — | `SessionListResponse` |
+| DELETE | `/auth/sessions/others` | JWT | Revoke every session of the caller except the current one (#2730). | — | — | — |
+| DELETE | `/auth/sessions/{family_id}` | JWT | Revoke one of the caller's sessions by family id (#2588). | — | — | — |
 
 ### calendar
 
@@ -162,6 +211,17 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | GET | `/config/setup-status` | No | Setup Status | — | — | — |
 | POST | `/config/setup` | No | Perform Setup | — | `SetupRequest` | — |
 
+### diagnostics
+
+| Method | Path | Auth | Summary | Query | Body | Response |
+|--------|------|------|---------|-------|------|----------|
+| GET | `/diagnostics/logs/services` | JWT | List the whitelisted service logs with availability and size. | — | — | — |
+| GET | `/diagnostics/logs` | JWT | Tail a service log — `level` is a minimum severity, `search` a case-insensitive substring filter. Poll-on-open v1 (#2553). | `service`, `lines`, `level`, `search` | — | — |
+| GET | `/diagnostics/bundle` | JWT | Redacted diagnostics export for bug reports — never contains secrets. | — | — | — |
+| GET | `/diagnostics/agent-context` | JWT | Discovery payload for local AI agents: logs, ports, endpoints, docs. | — | — | — |
+| GET | `/diagnostics/log-level` | JWT | Effective and configured backend log level. | — | — | — |
+| POST | `/diagnostics/log-level` | JWT | Apply a new api log level now and persist `LOG_LEVEL` for restart. | — | `LogLevelRequest` | — |
+
 ### export
 
 | Method | Path | Auth | Summary | Query | Body | Response |
@@ -177,7 +237,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | GET | `/focus/sessions` | JWT | Session history, newest first. Counts ride along as headers (#579). | `limit`, `offset` | — | — |
 | POST | `/focus/sessions` | JWT | Start (or idempotently re-fetch) a focus session. | — | `SessionStart` | — |
 | POST | `/focus/sessions/{session_id}/events` | JWT | Record a distraction/return/heartbeat event; nag on distractions. | — | `FocusEventIn` | — |
-| POST | `/focus/sessions/{session_id}/finish` | JWT | Close a session. Clean completions award `focus_clean_session` XP. | — | `SessionFinish` | — |
+| POST | `/focus/sessions/{session_id}/finish` | JWT | Close a session. Clean completions award `focus_clean_session` XP; concept-linked completions also award `concept_study_session` (#2720). | — | `SessionFinish` | — |
 | GET | `/focus/stats` | JWT | Aggregated focus stats: totals, streak, per-day heatmap, best hours. | — | — | — |
 | GET | `/focus/rules` | JWT | The user's ruleset — created with the open-work default if absent. | — | — | — |
 | PUT | `/focus/rules` | JWT | Replace the ruleset after deterministic validation. | — | `RuleSetUpdate` | — |
@@ -191,6 +251,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 |--------|------|------|---------|-------|------|----------|
 | GET | `/folders/` | JWT | List Folders | — | — | — |
 | POST | `/folders/` | JWT | Create Folder | — | `FolderCreate` | — |
+| POST | `/folders/rename` | JWT | Move a vault folder on disk and keep managed-folder config in sync. | — | `FolderRename` | — |
 | DELETE | `/folders/{path}` | JWT | Delete Folder | — | — | — |
 
 ### gamification
@@ -220,6 +281,9 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | PUT | `/goals/review/settings` | JWT | Goal Review Settings | — | `GoalReviewSettingsUpdate` | — |
 | POST | `/goals/review/decision` | JWT | Goal Review Decision | — | `GoalReviewDecision` | — |
 | POST | `/goals/review/complete` | JWT | Goal Review Complete | — | `GoalReviewComplete` | — |
+| GET | `/goals/day-checks` | JWT | All goal day-checks for one local day (#2518). | `check_date` | — | — |
+| POST | `/goals/{goal_id}/checkin` | JWT | Mark a goal as done for the given local day (idempotent per goal+day). | — | `GoalDayCheckIn \| None` | — |
+| DELETE | `/goals/{goal_id}/checkin` | JWT | Remove a day's check-off (mis-tap). Idempotent — unchecking a day with no check is a no-op, mirroring DELETE /personal-streaks/{id}/checkin. | `check_date` | — | — |
 | POST | `/goals/{goal_id}/pause` | JWT | ACTIVE → PAUSED: drops the goal out of the execution queue and every active listing without cancelling it (#1817). | — | — | — |
 | POST | `/goals/{goal_id}/resume` | JWT | PAUSED → ACTIVE (#1817). | — | — | — |
 | GET | `/goals/{goal_id}/content` | JWT | Get Goal Content | — | — | — |
@@ -255,8 +319,8 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 |--------|------|------|---------|-------|------|----------|
 | POST | `/integrations/github/webhook` | No | Receive webhook events from GitHub. | — | — | — |
 | GET | `/integrations/github/status` | JWT | Github Status | — | — | — |
-| GET | `/integrations/github/user` | JWT | Get Current User | — | — | — |
-| GET | `/integrations/github/repos` | JWT | List Repos | `page`, `per_page`, `sort`, `is_dark` | — | — |
+| GET | `/integrations/github/user` | JWT | The GitHub profile behind the caller's credential (#2594). | — | — | — |
+| GET | `/integrations/github/repos` | JWT | List Repos | `page`, `per_page`, `sort`, `type`, `affiliation`, `is_dark` | — | — |
 | GET | `/integrations/github/repos/{owner}/{repo}` | JWT | Get Repo | — | — | — |
 | GET | `/integrations/github/repos/db` | JWT | List Repos In Db | `limit`, `offset` | — | — |
 | POST | `/integrations/github/repos/db` | JWT | Add Repo To Db | `full_name` | — | — |
@@ -324,7 +388,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | GET | `/integrations/google/auth` | JWT | Return the Google OAuth consent URL with a signed CSRF `state` (#1280). | — | — | `GoogleAuthUrl` |
 | GET | `/integrations/google/callback` | No | Handle the OAuth callback from Google. | `code`, `error`, `state` | — | — |
 | GET | `/integrations/google/status` | JWT | Check if Google integration can produce a usable access token. | — | — | — |
-| POST | `/integrations/google/disconnect` | JWT | Disconnect Google integration — removes stored tokens. | — | — | — |
+| POST | `/integrations/google/disconnect` | JWT | Disconnect Google integration — removes the caller's stored tokens. | — | — | — |
 | GET | `/integrations/google/calendars` | JWT | List Google Calendars. Uses the stored token. | — | — | — |
 | GET | `/integrations/google/calendars/{calendar_id}/events` | JWT | List events from a Google Calendar. Uses the stored token. | — | — | — |
 | GET | `/integrations/google/tasks` | JWT | List Google Tasks lists. Uses the stored token. | — | — | — |
@@ -336,6 +400,13 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | POST | `/integrations/google/calendar/events` | JWT | Create a Google Calendar event from joidy (write-back, #1233). | — | `GoogleEventWriteIn` | — |
 | PATCH | `/integrations/google/calendar/events/{google_event_id}` | JWT | Patch a Google Calendar event from joidy (write-back, #1233). | `calendar_id` | `GoogleEventPatchIn` | — |
 | DELETE | `/integrations/google/calendar/events/{google_event_id}` | JWT | Delete a Google Calendar event from joidy (write-back, #1233). | `calendar_id` | — | — |
+
+### integrations/health
+
+| Method | Path | Auth | Summary | Query | Body | Response |
+|--------|------|------|---------|-------|------|----------|
+| GET | `/integrations/health` | JWT | Last connection-health snapshot per integration. | — | — | — |
+| POST | `/integrations/health/check` | JWT | Run a connection-health sweep now and return the snapshot. | — | — | — |
 
 ### integrations/spotify
 
@@ -373,6 +444,28 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | POST | `/integrations/strava/sync` | JWT | Pull recent activities and award XP idempotently. | — | — | `StravaSyncResult` |
 | GET | `/integrations/strava/webhook` | No | Strava subscription handshake: echo `hub.challenge` only when `hub.verify_token` matches the configured secret (constant-time). | — | — | — |
 | POST | `/integrations/strava/webhook` | No | Receive Strava activity events and award XP idempotently. | — | — | — |
+
+### learn
+
+| Method | Path | Auth | Summary | Query | Body | Response |
+|--------|------|------|---------|-------|------|----------|
+| GET | `/learn/paths` | JWT | Visible learning paths (system catalog + own) with progress aggregates. | — | — | — |
+| POST | `/learn/paths` | JWT | Create a user-authored path; `slug` auto-derives from the title. | — | `PathCreate` | (201) |
+| GET | `/learn/graph` | JWT | Cheap global overview: per-path aggregates + rolled-up totals. | — | — | — |
+| GET | `/learn/next` | JWT | The study frontier: `available` concepts across visible paths. | `limit` | — | — |
+| GET | `/learn/paths/{slug}` | JWT | Path detail with each concept's per-user effective state. | — | — | — |
+| GET | `/learn/paths/{slug}/graph` | JWT | Nodes/edges for the canvas; `edge.source` requires `edge.target`. | — | — | — |
+| PATCH | `/learn/paths/{path_id}` | JWT | Update mutable fields of a user-owned path (`slug` is immutable). | — | `PathUpdate` | — |
+| DELETE | `/learn/paths/{path_id}` | JWT | Delete a user-owned path — cascades concepts, edges and progress. | — | — | (204) |
+| POST | `/learn/paths/{path_id}/concepts` | JWT | Add a concept to a user-owned path (403 on the system catalog). | — | `ConceptCreate` | (201) |
+| PATCH | `/learn/concepts/{concept_id}` | JWT | Update mutable fields of a concept inside a user-owned path. | — | `ConceptUpdate` | — |
+| DELETE | `/learn/concepts/{concept_id}` | JWT | Delete a concept — cascades its edges and progress rows. | — | — | (204) |
+| POST | `/learn/concepts/{concept_id}/requires` | JWT | Add a prerequisite edge; rejects self-edges, cycles and cross-path links. | — | `RequiresCreate` | — |
+| POST | `/learn/concepts/{concept_id}/open` | JWT | Idempotent open: materializes the progress row and returns the checklist. | — | — | — |
+| PUT | `/learn/concepts/{concept_id}/items` | JWT | Persist checked `study_items` indices; rejected while `locked`. | — | `ItemsUpdate` | — |
+| POST | `/learn/concepts/{concept_id}/master` | JWT | Mark the concept mastered and propagate availability to dependents. | — | — | — |
+| POST | `/learn/concepts/{concept_id}/reset` | JWT | Un-master a concept; dependents that are merely `available` re-lock. | — | — | — |
+| DELETE | `/learn/concepts/{concept_id}/progress` | JWT | Drop the user's progress row; state re-derives on the next read. | — | — | (204) |
 
 ### metrics
 
@@ -413,12 +506,6 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | DELETE | `/notes/embeddings/dead-letters` | JWT | Remove all dead-lettered embedding failures. | — | — | — |
 | POST | `/notes/embeddings/dead-letters/{note_id}/reset` | JWT | Reset a dead-lettered embedding failure so it can be retried. | — | — | — |
 
-### obsidian
-
-| Method | Path | Auth | Summary | Query | Body | Response |
-|--------|------|------|---------|-------|------|----------|
-| POST | `/webhook/obsidian` | No | Receive external Obsidian change notifications. | — | `ObsidianWebhookIn` | `ObsidianWebhookOut` |
-
 ### personal-streaks
 
 | Method | Path | Auth | Summary | Query | Body | Response |
@@ -457,10 +544,27 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 |--------|------|------|---------|-------|------|----------|
 | GET | `/ritual/today` | JWT | Current ritual day's session (created lazily), the applicable Startup steps, and whether the previous day's session is still open. | — | — | — |
 | POST | `/ritual/startup/step` | JWT | Persist step progress so a reload or a second device resumes in place. `data` (optional) stores the step's payload — e.g. the check-in energy. | — | `StartupStepPayload` | — |
-| POST | `/ritual/startup/complete` | JWT | Complete today's Startup. Idempotent; the plan is validated server-side (primary goal required, all goals must be plannable). | — | `CompletePayload` | — |
+| POST | `/ritual/startup/complete` | JWT | Complete today's Startup. Idempotent; the plan is validated server-side (`committed` mode requires a primary goal, `open` mode accepts none; all referenced goals must be plannable). | — | `CompletePayload` | — |
+| POST | `/ritual/startup/plan` | JWT | Commit a plan on today's `open`-mode session (#2510): `open → committed` by supplying a primary goal (`plan.plan_mode` is ignored — this endpoint always commits). Same-day only; a session whose Startup is not completed is rejected, and once committed the plan is terminal — later calls are idempotent no-ops. | — | `CompletePayload` | — |
 | POST | `/ritual/startup/skip` | JWT | Skip today — unlocks the app; the Startup can still be completed later the same ritual day. | — | — | — |
 | POST | `/ritual/close` | JWT | Close a ritual day. Today's close is `close_mode=manual`; passing a past `day` resolves that still-open session with `close_mode=auto` (the Startup step-0 path). Idempotent. | — | `ClosePayload \| None` | — |
 | GET | `/ritual/shortlist` | JWT | Ranked shortlist for the current ritual day. | `context` | — | — |
+
+### share-tunnel
+
+| Method | Path | Auth | Summary | Query | Body | Response |
+|--------|------|------|---------|-------|------|----------|
+| GET | `/share-tunnel/status` | JWT | Tunnel status for Settings/CLI: enabled flag, live URL, active state. | — | — | — |
+| POST | `/share-tunnel/enable` | JWT | Turn the share tunnel on at runtime (#2641). | — | — | — |
+| POST | `/share-tunnel/disable` | JWT | Turn the share tunnel off at runtime (#2641). | — | — | — |
+
+### share-tunnel-internal
+
+| Method | Path | Auth | Summary | Query | Body | Response |
+|--------|------|------|---------|-------|------|----------|
+| GET | `/internal/share-tunnel/enabled` | No | Poll target for the share-tunnel supervisor's runtime gate (#2641). | — | — | — |
+| POST | `/internal/share-tunnel/register` | No | Register the ephemeral `*.trycloudflare.com` URL assigned to this run. | — | `TunnelRegisterIn` | — |
+| POST | `/internal/share-tunnel/unregister` | No | Tear down tunnel state on shutdown; restores the previous public_url. | — | — | — |
 
 ### skills
 
@@ -511,13 +615,17 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | PUT | `/telegram/webhook` | JWT | Register `url` as the Telegram webhook via `setWebhook`. | — | `WebhookUrl` | — |
 | DELETE | `/telegram/webhook` | JWT | Remove the registered Telegram webhook. | — | — | — |
 | GET | `/telegram/status` | JWT | Report whether the bot is configured (no secrets disclosed). | — | — | — |
+| GET | `/telegram/link` | JWT | Whether the caller has a Telegram account linked. | — | — | — |
+| POST | `/telegram/link` | JWT | Mint a `/link` code for the caller. | — | — | — |
+| DELETE | `/telegram/link` | JWT | Remove the caller's Telegram link. | — | — | — |
 
 ### upload
 
 | Method | Path | Auth | Summary | Query | Body | Response |
 |--------|------|------|---------|-------|------|----------|
-| POST | `/upload/image` | JWT | Sube una imagen y devuelve la URL pública. | — | form | — |
-| POST | `/upload/file` | JWT | Sube un archivo adjunto y devuelve la URL pública. | — | form | — |
+| POST | `/upload/image` | JWT | Sube una imagen y devuelve la URL pública. | `target` | form | — |
+| POST | `/upload/file` | JWT | Sube un archivo adjunto y devuelve la URL pública. | `target` | form | — |
+| GET | `/vault/files/{path}` | No | Stream a vault file (attachment) to an authenticated client (#2495). | — | — | — |
 
 ### user-settings
 
@@ -526,6 +634,19 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | GET | `/user-settings/{key}` | JWT | Return the stored JSON value for `key`, or `null` if unset. | — | — | — |
 | PUT | `/user-settings/{key}` | JWT | Store `value` (any JSON) under `key`. Overwrites existing value. | — | `UserSettingPayload` | — |
 
+### users
+
+| Method | Path | Auth | Summary | Query | Body | Response |
+|--------|------|------|---------|-------|------|----------|
+| DELETE | `/users/{user_id}/sessions` | JWT | Revoke every session of `user_id` (admin only, #2588). | — | — | — |
+| GET | `/users/me` | JWT | Return the authenticated account's own profile. | — | — | `UserOut` |
+| PATCH | `/users/me` | JWT | Update the own profile (username — the first-entry rename included). | — | `ProfileUpdateRequest` | `UserOut` |
+| POST | `/users/me/password` | JWT | Set or rotate the own password; clears `must_set_password`. | — | `PasswordChangeRequest` | `UserOut` |
+| GET | `/users/` | JWT | List every registered account (admin only). | — | — | `list[UserOut]` |
+| POST | `/users/` | JWT | Create an account in the first-entry state (admin only). | — | `UserCreateRequest` | `UserOut` (201) |
+| PATCH | `/users/{user_id}` | JWT | Change an account's role and/or active flag (admin only). | — | `UserUpdateRequest` | `UserOut` |
+| DELETE | `/users/{user_id}` | JWT | Delete an account (admin only). Refuses to remove the last active admin. | — | — | (204) |
+
 ### vault
 
 | Method | Path | Auth | Summary | Query | Body | Response |
@@ -533,12 +654,15 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | POST | `/vault/write-daily` | JWT | Trigger Write Daily | — | — | — |
 | POST | `/vault/write-objectives` | JWT | Trigger Write Objectives | — | — | — |
 | POST | `/vault/write-skills` | JWT | Trigger Write Skills | — | — | — |
+| POST | `/vault/provision` | JWT | Materialize + seed the configured vault when it is missing or empty (#2491). | — | — | — |
 | POST | `/vault/restore-goals` | JWT | Restore goals from joidy_managed files in Objetivos/ (#504). | — | — | — |
+| GET | `/vault/doctor` | JWT | Validate the configured vault against the format spec (#2496). | — | — | — |
+| GET | `/vault/templates` | JWT | List note templates from the configured vault templates folder (#2530). | — | — | — |
 | POST | `/vault/git/link` | JWT | Link a GitHub repo as the vault's git remote (#768). | — | `VaultGitLinkRequest` | (201) |
 | DELETE | `/vault/git/link` | JWT | Remove the vault's git link; the worker stops syncing on next check. | `vault_id` | — | — |
 | GET | `/vault/git/status` | JWT | Stored git-sync state (branch, ahead/behind, dirty, conflict). | `vault_id` | — | — |
-| POST | `/vault/git/pull` | JWT | Manual pull trigger — proxied to the worker (#768). | — | — | — |
-| POST | `/vault/git/push` | JWT | Manual push trigger — proxied to the worker (#768). | — | — | — |
+| POST | `/vault/git/pull` | JWT | Manual pull trigger — proxied to the worker (#768). | `vault_id` | — | — |
+| POST | `/vault/git/push` | JWT | Manual push trigger — proxied to the worker (#768). | `vault_id` | — | — |
 | POST | `/vault/git/commit` | JWT | Manual commit trigger — proxied to the worker (#768). | — | `VaultGitCommitRequest \| None` | — |
 | GET | `/vault/git/conditions` | JWT | Return per-vault git-sync trigger conditions; always 200 (#772). | `vault_id` | — | `GitSyncConditions` |
 | PUT | `/vault/git/conditions` | JWT | Update per-vault git-sync trigger conditions; always 200 (#772). | `vault_id` | `GitSyncConditions` | `GitSyncConditions` |
@@ -546,7 +670,12 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | GET | `/vault/git/gitignore` | JWT | Read the vault-root `.gitignore` for the Git Sync settings editor. | — | — | — |
 | PUT | `/vault/git/gitignore` | JWT | Write the vault-root `.gitignore` from the Git Sync settings editor. | — | `VaultGitignorePayload` | — |
 | GET | `/vault/git/internal/link` | JWT | Worker-facing link lookup: repo coordinates, resolved auth token, and conditions. | `vault_id` | — | — |
+| GET | `/vault/git/internal/links` | JWT | Worker-facing discovery of every linked vault (#2595). | — | — | — |
 | POST | `/vault/git/internal/state` | JWT | Worker-facing sync-state report: persisted + broadcast as `vault.git.status` (and `notify_git_conflict` on conflicts) over WebSocket (#768, #772). | — | `VaultGitStateReport` | — |
+| POST | `/vault/import/notion` | JWT | Import a Notion export directory into the vault. | — | `NotionImportRequest` | — |
+| POST | `/vault/import/notion/upload` | JWT | Import a zipped Notion "Markdown & CSV" export uploaded from the UI (#2527). | — | form | — |
+| POST | `/webhook/vault` | No | Receive external vault change notifications. | — | `VaultWebhookIn` | `VaultWebhookOut` |
+| POST | `/webhook/obsidian` | No | Deprecated alias for `POST /webhook/vault` (#2492). | — | `VaultWebhookIn` | `VaultWebhookOut` |
 
 <!-- END GENERATED ENDPOINTS -->
 

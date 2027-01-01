@@ -1,11 +1,12 @@
-"""Publish joidy calendar tasks to Google Calendar as all-day events.
+"""Publish joidy calendar tasks to Google Calendar.
 
 Every scheduled task (``date`` set) is mirrored to the user's primary
-calendar as a single all-day event titled after the task, colored with the
-Google palette entry closest to the task's own color (or its priority when
-no custom color is set). Done tasks render transparent. Google Tasks were
-considered but rejected: the OAuth flow only holds ``tasks.readonly`` and
-Tasks never appear in the calendar grid anyway.
+calendar as a single event titled after the task — timed when
+``start_time`` is set, all-day otherwise — colored with the Google palette
+entry closest to the task's own color (or its priority when no custom color
+is set). Done tasks render transparent. Google Tasks were considered but
+rejected: the OAuth flow only holds ``tasks.readonly`` and Tasks never
+appear in the calendar grid anyway.
 
 The mirror is one-directional (joidy → Google) and never breaks task CRUD.
 Each change is flagged ``google_sync_pending`` before Google is contacted and
@@ -20,7 +21,8 @@ import asyncio
 import hashlib
 import logging
 import threading
-from datetime import timedelta
+from collections.abc import Coroutine
+from datetime import datetime, timedelta
 from typing import Any
 
 import httpx
@@ -31,6 +33,7 @@ from models.google_event_deletion import GoogleEventDeletion
 from services import google_calendar_service as gcs
 from services import google_service as gs
 from services.google_token_service import get_stored_token, get_valid_access_token
+from services.timezone_utils import get_user_tz
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -57,21 +60,42 @@ def task_color_id(task: CalendarTask) -> str:
 
 
 def _event_payload(task: CalendarTask) -> dict[str, Any]:
-    """All-day event resource for ``task`` (Google end date is exclusive)."""
+    """Event resource for ``task``.
+
+    A task with ``start_time`` publishes a TIMED event: ``dateTime`` +
+    ``timeZone`` (the configured user zone) anchor the naive local times —
+    flattening it to all-day used to drop the schedule and, worse, a push
+    triggered by re-linking ``google_event_id`` clobbered the timed event
+    the frontend had just created (#2483). Timeless tasks stay all-day;
+    Google's ``end.date`` is exclusive so it rolls to the next day. Tasks
+    carry ``end_time > start_time`` (the API rejects the rest), so the naive
+    combine is safe — there is no overnight concept. A missing ``end_time``
+    defaults to one hour, matching the editor's ``googleWindow``.
+    """
     if task.date is None:
         raise ValueError("cannot build event payload for an undated task")
     event: dict[str, Any] = {
         "summary": task.title,
-        "start": {"date": task.date.isoformat()},
-        "end": {"date": (task.date + timedelta(days=1)).isoformat()},
         "colorId": task_color_id(task),
         "transparency": "transparent" if task.done else "opaque",
     }
     if task.start_time:
-        when = task.start_time.strftime("%H:%M")
-        if task.end_time:
-            when += f" – {task.end_time.strftime('%H:%M')}"
-        event["description"] = when
+        start = datetime.combine(task.date, task.start_time)
+        end = datetime.combine(task.date, task.end_time) if task.end_time else start + timedelta(hours=1)
+        tz = get_user_tz().key
+        event["start"] = {"dateTime": start.isoformat(), "timeZone": tz}
+        event["end"] = {"dateTime": end.isoformat(), "timeZone": tz}
+    else:
+        event["start"] = {"date": task.date.isoformat()}
+        event["end"] = {"date": (task.date + timedelta(days=1)).isoformat()}
+    if task.description:
+        event["description"] = task.description
+    if task.location:
+        event["location"] = task.location
+    if task.attendees:
+        guests = gcs._google_attendees(task.attendees.split(","))
+        if guests:
+            event["attendees"] = guests
     return event
 
 
@@ -105,8 +129,7 @@ def _new_event_id(task: CalendarTask) -> str:
     return "jd" + hashlib.sha256(seed.encode()).hexdigest()[:40]
 
 
-async def _create(token: str, task: CalendarTask, payload: dict[str, Any]) -> str | None:
-    event_id = _new_event_id(task)
+async def _create(token: str, event_id: str, payload: dict[str, Any]) -> str | None:
     try:
         created = await gs.create_event(token, PUBLISH_CALENDAR_ID, {**payload, "id": event_id})
     except httpx.HTTPStatusError as exc:
@@ -132,36 +155,91 @@ async def _delete_remote(token: str, event_id: str) -> None:
             raise
 
 
+def _push_snapshot(task: CalendarTask) -> dict[str, Any] | None:
+    """Mirrorable state the push publishes — also the change-detection key.
+
+    Comparing the snapshot rebuilt from the re-locked row tells whether a
+    concurrent edit committed while the Google call was in flight; a bump on
+    fields Google does not mirror (``note_id``, ``goal_id``) does not count
+    as a change.
+    """
+    if task.date is None:
+        return None
+    return _event_payload(task)
+
+
 async def _push(db: Session, token: str, task_id: int) -> None:
     """Send the task's current state to Google and clear its pending flag.
 
-    The row stays locked during the request so an edit and a flush running at
-    the same time cannot leave the older version in Google.
+    The ``FOR UPDATE`` row lock is held only for the pre-flight snapshot and
+    the post-flight write-back — never across Google HTTP (#2272): a row
+    lock and its pooled connection sitting idle on a 30 s network call
+    serializes every concurrent task edit behind that response. An edit
+    committed mid-push re-flags ``google_sync_pending`` itself, so the
+    write-back re-locks, rebuilds the snapshot and only writes results when
+    the row still matches what was published.
     """
     task = db.query(CalendarTask).filter(CalendarTask.id == task_id).populate_existing().with_for_update().one_or_none()
     if task is None:
         return
+    # Snapshot under the lock, then release it before the network call.
+    snapshot = _push_snapshot(task)
+    pending_event_id = task.google_event_id
+    remote_id = _remote_id(task)
+    stable_id = _new_event_id(task)
+    db.commit()
+
+    created_id: str | None = None
     try:
-        if task.date is None:
-            event_id = _remote_id(task)
-            if event_id:
-                await _delete_remote(token, event_id)
-            task.google_event_id = None
+        if snapshot is None:
+            if remote_id:
+                await _delete_remote(token, remote_id)
+            result_event_id = None
         else:
-            payload = _event_payload(task)
+            result_event_id = pending_event_id
             patched = False
-            if task.google_event_id:
+            if pending_event_id:
                 try:
-                    await gs.patch_event(token, PUBLISH_CALENDAR_ID, task.google_event_id, payload)
+                    await gs.patch_event(token, PUBLISH_CALENDAR_ID, pending_event_id, snapshot)
                     patched = True
                 except httpx.HTTPStatusError as exc:
                     if not _is_gone(exc):
                         raise
             if not patched:
-                task.google_event_id = await _create(token, task, payload)
-            # Published again: an older queued deletion of this event is void.
-            db.query(GoogleEventDeletion).filter(GoogleEventDeletion.google_event_id == task.google_event_id).delete()
-        task.google_sync_pending = False
+                created_id = await _create(token, stable_id, snapshot)
+                result_event_id = created_id
+
+        # Re-lock to write results; verify the row still matches the snapshot
+        # that was published.
+        task = (
+            db.query(CalendarTask)
+            .filter(CalendarTask.id == task_id)
+            .populate_existing()
+            .with_for_update()
+            .one_or_none()
+        )
+        if task is None:
+            # Deleted mid-push — don't leave an orphaned event in Google.
+            if created_id:
+                db.merge(GoogleEventDeletion(google_event_id=created_id))
+                db.commit()
+            return
+        if task.google_event_id == pending_event_id and _push_snapshot(task) == snapshot:
+            task.google_event_id = result_event_id
+            task.google_sync_pending = False
+            if result_event_id:
+                # Published again: an older queued deletion of this event is void.
+                db.query(GoogleEventDeletion).filter(GoogleEventDeletion.google_event_id == result_event_id).delete()
+        elif created_id and task.google_event_id != created_id:
+            # A newer edit won the race: its pending flag delivers the newer
+            # state. Hand it the event we created so the re-push patches it
+            # instead of duplicating — unless the winner already installed
+            # another id, in which case our event is orphaned and queued for
+            # deletion.
+            if task.google_event_id in (None, pending_event_id):
+                task.google_event_id = created_id
+            else:
+                db.merge(GoogleEventDeletion(google_event_id=created_id))
         db.commit()
     except Exception as exc:
         db.rollback()
@@ -182,6 +260,17 @@ def _is_mirroring(db: Session) -> bool:
     """Google is, or was, linked. Without this, connecting for the first time
     would upload the user's whole task history."""
     return get_stored_token(db) is not None or db.query(GoogleCalendarSyncState.id).first() is not None
+
+
+def _connected_user_id(db: Session) -> int:
+    """Tenant whose Google account the mirror can publish to (#2592).
+
+    The stored token's owner is the only user whose tasks may reach Google.
+    ``get_stored_token`` still pins user 1 — when the token store becomes
+    per-user (#2594) this simply follows the token row.
+    """
+    token = get_stored_token(db)
+    return token.user_id if token is not None else 1
 
 
 async def _sync_async(db: Session, task: CalendarTask) -> None:
@@ -206,11 +295,46 @@ def queue_sync(db: Session, task: CalendarTask) -> bool:
     try:
         if (task.date is None and not _remote_id(task)) or not _is_mirroring(db):
             return False
+        if task.user_id != _connected_user_id(db):
+            # Cross-tenant tasks never mirror to the connected account (#2592).
+            return False
         task.google_sync_pending = True
         return True
     except Exception:
         logger.exception("[google] Failed to queue task %s for sync", task.id)
         return False
+
+
+# Dedicated event loop for Google sync (#2272): every push used to run on a
+# fresh ``asyncio.run`` loop, which made ``http_client`` detect a loop
+# mismatch and hand out a throwaway ``AsyncClient`` — each mutation paid a
+# fresh TCP+TLS handshake, defeating the #998 pooling. One long-lived loop
+# thread keeps the pooled connections alive across invocations. Daemon
+# thread: it dies with the process; ``aclose_pending_sync`` drains in-flight
+# work through the tracked flush wrappers during shutdown.
+_sync_loop: asyncio.AbstractEventLoop | None = None
+_sync_loop_guard = threading.Lock()
+
+
+def _sync_event_loop() -> asyncio.AbstractEventLoop:
+    """The shared Google-sync loop, started lazily on first use."""
+    global _sync_loop
+    with _sync_loop_guard:
+        if _sync_loop is None or _sync_loop.is_closed():
+            loop = asyncio.new_event_loop()
+            threading.Thread(target=loop.run_forever, name="google-sync-loop", daemon=True).start()
+            _sync_loop = loop
+    return _sync_loop
+
+
+def _run_on_sync_loop[T](coro: Coroutine[Any, Any, T]) -> T:
+    """Run ``coro`` on the shared sync loop and block until it finishes.
+
+    Same synchronous semantics as the old ``asyncio.run`` call sites, but
+    the loop — and the ``http_client`` pools bound to it — survives between
+    invocations.
+    """
+    return asyncio.run_coroutine_threadsafe(coro, _sync_event_loop()).result()
 
 
 def push_task(db: Session, task: CalendarTask) -> None:
@@ -223,7 +347,7 @@ def push_task(db: Session, task: CalendarTask) -> None:
     if not task.google_sync_pending:
         return
     try:
-        asyncio.run(_sync_async(db, task))
+        _run_on_sync_loop(_sync_async(db, task))
     except Exception:
         logger.exception("[google] Task publish crashed for task %s", task.id)
 
@@ -238,7 +362,7 @@ def sync_task(db: Session, task: CalendarTask) -> None:
     try:
         if queue_sync(db, task):
             db.commit()
-            asyncio.run(_sync_async(db, task))
+            _run_on_sync_loop(_sync_async(db, task))
     except Exception:
         logger.exception("[google] Task publish crashed for task %s", task.id)
 
@@ -260,7 +384,7 @@ def unpublish_task(db: Session, task: CalendarTask) -> None:
     if not event_id:
         return
     try:
-        deleted = asyncio.run(_unpublish_async(db, event_id))
+        deleted = _run_on_sync_loop(_unpublish_async(db, event_id))
     except Exception:
         logger.warning("[google] Event of task %s not deleted, queued for retry", task.id, exc_info=True)
         deleted = False
@@ -293,7 +417,11 @@ async def _flush_async(db: Session, limit: int) -> int:
             done += 1
         pending = (
             db.query(CalendarTask.id)
-            .filter(CalendarTask.google_sync_pending.is_(True))
+            .filter(
+                CalendarTask.google_sync_pending.is_(True),
+                # Only the connected tenant's tasks may reach Google (#2592).
+                CalendarTask.user_id == _connected_user_id(db),
+            )
             .order_by(CalendarTask.date, CalendarTask.id)
             .limit(limit - done)
             .all()
@@ -316,11 +444,11 @@ def pending_count(db: Session) -> int:
 def flush_pending(db: Session, limit: int = FLUSH_BATCH) -> int:
     """Send queued changes to Google; returns how many went through.
 
-    Runs its own event loop: call it from a worker thread.
+    Runs on the shared sync loop thread: call it from a worker thread.
     """
     if not pending_count(db):
         return 0
-    done = asyncio.run(_flush_async(db, limit))
+    done = _run_on_sync_loop(_flush_async(db, limit))
     if done:
         logger.info("[google] Sent %d pending calendar change(s)", done)
     return done

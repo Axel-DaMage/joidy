@@ -25,8 +25,9 @@ vi.mock('$lib/utils/logger', () => ({
 
 const STRINGS: Record<string, string> = {
   'vaultGit.status.notLinkedTitle': 'No repository linked',
-  'vaultGit.status.notLinkedDesc': 'Link a GitHub repository to synchronize your Obsidian vault via Git.',
+  'vaultGit.status.notLinkedDesc': 'Link a GitHub repository to synchronize your vault via Git.',
   'vaultGit.settings.linkRepoButton': 'Link notes repo',
+  'createRepo.button': 'Initialize vault on GitHub',
   'vaultGit.status.stateSynced': 'Synced',
   'vaultGit.status.pull': 'Pull',
   'vaultGit.status.push': 'Push',
@@ -108,6 +109,35 @@ describe('VaultSyncStatus.svelte (#769)', () => {
 
     await fireEvent.click(getByRole('button', { name: 'Link notes repo' }));
     expect(onOpenPicker).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a create-repo entry point in the empty state when provided', async () => {
+    apiMock.github.vault.status.mockResolvedValue({
+      ok: true,
+      linked: false,
+      repo_url: null,
+      detail: '',
+      lastSync: {
+        branch: null,
+        ahead: 0,
+        behind: 0,
+        dirty: false,
+        conflict_state: null,
+        last_commit_at: null,
+        last_push_at: null,
+        last_pull_at: null,
+      },
+    });
+    const onOpenCreate = vi.fn();
+
+    const { getByText, getByRole } = render(VaultSyncStatus, {
+      onOpenPicker: vi.fn(),
+      onOpenCreate,
+    });
+    await waitFor(() => expect(getByText('No repository linked')).toBeTruthy());
+
+    await fireEvent.click(getByRole('button', { name: 'Initialize vault on GitHub' }));
+    expect(onOpenCreate).toHaveBeenCalledTimes(1);
   });
 
   it('renders linked repo metadata and triggers pull, push, commit, and unlink', async () => {

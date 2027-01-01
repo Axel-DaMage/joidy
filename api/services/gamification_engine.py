@@ -85,6 +85,19 @@ DEFAULT_XP_TABLE = {
     # Focus Mode v2 (#1912): bonus for a session completed with zero
     # distractions, dedup-keyed per session id so replays never double-award.
     "focus_clean_session": 25,
+    # Learning Paths (#2720, epic #2713): mastery XP is evidence-scaled —
+    # completing a concept is always allowed, but the award scales with
+    # server-verifiable study evidence (persisted checklist, concept-linked
+    # focus sessions, managed-note edits), coordinated with this economy
+    # rather than parallel to it. The three concept_mastered_* tiers are the
+    # same logical award at different prices — dedup-keyed per concept so a
+    # reset → re-master cycle can never re-pay. concept_study_session is the
+    # repeatable one (decays within the day like all repeat work).
+    "concept_study_session": 10,
+    "concept_mastered_t1": 5,
+    "concept_mastered_t2": 50,
+    "concept_mastered_t3": 100,
+    "learning_path_completed": 150,
 }
 
 # Plant growth is re-keyed onto the 1–100 level curve (#1828): the seven
@@ -278,6 +291,16 @@ DEFAULT_STREAK_ADVANCING_EVENTS = frozenset(
         "ritual_startup_fast",
         "ritual_primary_completed",
         "ritual_day_closed",
+        # Learning Paths (#2720): a linked study session counts as the day's
+        # meaningful action — a distinct event type, not a literal
+        # daily_activity row (the daily bonus stays engine-derived). Mastery
+        # and path completion are real accomplishments on par with
+        # goal_completed.
+        "concept_study_session",
+        "concept_mastered_t1",
+        "concept_mastered_t2",
+        "concept_mastered_t3",
+        "learning_path_completed",
     }
 )
 
@@ -304,6 +327,13 @@ WEIGHTING_EXEMPT_EVENTS = frozenset(
         "ritual_streak_milestone_7",
         "ritual_streak_milestone_30",
         "ritual_streak_milestone_100",
+        # Learning Paths (#2720): mastery/path awards are dedup-keyed
+        # one-shots per concept/path — they can never repeat within a day,
+        # same contract as the other once-per-period rows above.
+        "concept_mastered_t1",
+        "concept_mastered_t2",
+        "concept_mastered_t3",
+        "learning_path_completed",
     }
 )
 
@@ -420,14 +450,16 @@ class GamificationResult:
     message: str = ""
 
 
-def _get_or_create_stats(db: Session) -> UserStats:
-    # Row lock (#2138): every mutation of the shared UserStats row goes
+def _get_or_create_stats(db: Session, user_id: int = 1) -> UserStats:
+    # Row lock (#2138): every mutation of the user's UserStats row goes
     # through this read, so concurrent process_event / consume_streak_freeze
     # calls serialize on SELECT ... FOR UPDATE instead of silently losing
     # each other's deltas. All ledger writes (total_xp, streak fields,
     # freeze counters, StreakRecord rows) commit inside the same
     # transaction while the lock is held, so they are covered transitively.
-    return UserStatsRepository(db).get_or_create(for_update=True)
+    # The row is per-user since #2593 — the lock only serializes writers of
+    # the same economy.
+    return UserStatsRepository(db).get_or_create(for_update=True, user_id=user_id)
 
 
 def level_snapshot(total_xp: int, db: Session | None = None) -> tuple[int, int | None, float]:
@@ -460,9 +492,10 @@ def _result_from_stats(stats: UserStats | None, message: str, db: Session | None
     )
 
 
-def no_award_result(db: Session, message: str = "") -> GamificationResult:
+def no_award_result(db: Session, message: str = "", user_id: int = 1) -> GamificationResult:
     """Zero-XP result for events that are replayed or not eligible (#1320)."""
-    return _result_from_stats(db.query(UserStats).first(), message, db)
+    stats = db.query(UserStats).filter(UserStats.user_id == user_id).first()
+    return _result_from_stats(stats, message, db)
 
 
 def _compute_plant_stage(total_xp: int, db: Session | None = None) -> tuple[int, str]:
@@ -521,17 +554,21 @@ def _logical_day_bounds_utc(day: date) -> tuple[datetime, datetime]:
     )
 
 
-def _same_type_count_today(db: Session, event_type: str, today: date) -> int:
+def _same_type_count_today(db: Session, event_type: str, today: date, user_id: int = 1) -> int:
     """Positive-XP awards of ``event_type`` already granted this logical day.
 
     Drives the within-day diminishing-returns weight (#1828). Zero-XP rows
     (substance-floored writes are not recorded, but a legitimate 0 award or
     an old-format row may exist) never consume decay budget.
+
+    Scoped per owner (#2593): one user's repeated activity never decays
+    another user's awards — each economy gets its own daily budget.
     """
     start_utc, end_utc = _logical_day_bounds_utc(today)
     return (
         db.query(func.count(XPEvent.id))
         .filter(
+            XPEvent.user_id == user_id,
             XPEvent.event_type == event_type,
             XPEvent.xp > 0,
             XPEvent.created_at >= start_utc,
@@ -598,6 +635,7 @@ def _advance_streak_for_gap(
             XPEvent(
                 event_type="streak_freeze_consumed",
                 xp=0,
+                user_id=stats.user_id,
                 metadata_json=json.dumps({"days_covered": uncovered, "gap_days": gap_days}),
             )
         )
@@ -624,7 +662,14 @@ def _earn_streak_freezes(
     stats.streak_freezes = stock + granted
     stats.streak_freezes_earned = (stats.streak_freezes_earned or 0) + granted
     meta = {"granted": granted, **({"note_id": note_id} if note_id is not None else {})}
-    xp_events.add(XPEvent(event_type="streak_freeze_earned", xp=0, metadata_json=json.dumps(meta)))
+    xp_events.add(
+        XPEvent(
+            event_type="streak_freeze_earned",
+            xp=0,
+            user_id=stats.user_id,
+            metadata_json=json.dumps(meta),
+        )
+    )
     return granted
 
 
@@ -633,11 +678,19 @@ def process_event(
     event_type: str,
     metadata: dict | None = None,
     dedup_key: str | None = None,
+    user_id: int = 1,
 ) -> GamificationResult:
+    """Award XP / advance streaks for the given owner's economy (#2593).
+
+    ``user_id`` is the account the event belongs to: every ledger row,
+    the per-user stats row and the daily decay budget are scoped by it —
+    two users run fully independent economies. Internal/background callers
+    that cannot resolve an owner fall back to the bootstrap admin (1).
+    """
     if metadata is None:
         metadata = {}
 
-    stats = _get_or_create_stats(db)
+    stats = _get_or_create_stats(db, user_id)
     today = _today_utc()
     cfg = get_economy_config(db)
     xp_events = XPEventRepository(db)
@@ -660,7 +713,7 @@ def process_event(
     # Idempotent awards (#1320): when the caller supplies a dedup key, an
     # already-recorded (event_type, dedup_key) row means the XP was granted
     # before — replaying the mutation must be a no-op, not another award.
-    if dedup_key is not None and xp_events.find_by_dedup_key(event_type, dedup_key) is not None:
+    if dedup_key is not None and xp_events.find_by_dedup_key(event_type, dedup_key, user_id) is not None:
         return _result_from_stats(stats, "Evento ya registrado", db)
 
     # Endgame cap (#1828): progression is bounded by the level curve; only
@@ -680,20 +733,23 @@ def process_event(
     # are exempt.
     xp = xp_for(event_type, db, 0)
     if event_type not in WEIGHTING_EXEMPT_EVENTS:
-        occurrence = _same_type_count_today(db, event_type, today) + 1
+        occurrence = _same_type_count_today(db, event_type, today, user_id) + 1
         xp = weighted_xp(xp, occurrence, cfg.decay_factor, cfg.decay_free_after)
     if xp <= 0:
         return _result_from_stats(stats, "", db)
 
-    # Record XP event. The partial unique index on (event_type, dedup_key) is
-    # the hard backstop for the pre-check above: a racing insert flips the
-    # flush into IntegrityError, which we translate into the same no-op.
-    event = XPEvent(event_type=event_type, xp=xp, metadata_json=json.dumps(metadata), dedup_key=dedup_key)
+    # Record XP event. The partial unique index on (user_id, event_type,
+    # dedup_key) is the hard backstop for the pre-check above: a racing
+    # insert flips the flush into IntegrityError, which we translate into
+    # the same no-op.
+    event = XPEvent(
+        event_type=event_type, xp=xp, user_id=user_id, metadata_json=json.dumps(metadata), dedup_key=dedup_key
+    )
     try:
         xp_events.add(event)
     except IntegrityError:
         db.rollback()
-        return no_award_result(db, "Evento ya registrado")
+        return no_award_result(db, "Evento ya registrado", user_id=user_id)
 
     old_plant_stage = stats.plant_stage
     old_level = stats.level or 1
@@ -726,13 +782,18 @@ def process_event(
             # race-safe (#2139): a concurrent insert under the unique
             # activity_date constraint yields the winner's row and skips
             # the bonus instead of raising IntegrityError.
-            _record, created_today = StreakRecordRepository(db).get_or_create_today(xp_earned=xp)
+            _record, created_today = StreakRecordRepository(db).get_or_create_today(xp_earned=xp, user_id=user_id)
             if created_today:
                 daily_xp = xp_for("daily_activity", db, 15)
                 stats.total_xp += daily_xp
                 xp += daily_xp
                 xp_events.add(
-                    XPEvent(event_type="daily_activity", xp=daily_xp, metadata_json=json.dumps(attributed_meta))
+                    XPEvent(
+                        event_type="daily_activity",
+                        xp=daily_xp,
+                        user_id=user_id,
+                        metadata_json=json.dumps(attributed_meta),
+                    )
                 )
             if new_streak > stats.longest_streak:
                 stats.longest_streak = new_streak
@@ -745,13 +806,14 @@ def process_event(
                     XPEvent(
                         event_type=f"streak_milestone_{new_streak}",
                         xp=milestone_xp,
+                        user_id=user_id,
                         metadata_json=json.dumps({"streak": new_streak, **attributed_meta}),
                     )
                 )
                 milestone_reached = new_streak
                 _earn_streak_freezes(stats, cfg, xp_events, trigger_note_id)
         else:
-            existing_streak_record = StreakRecordRepository(db).get_today()
+            existing_streak_record = StreakRecordRepository(db).get_today(user_id)
             if existing_streak_record:
                 existing_streak_record.xp_earned += xp
 
@@ -775,9 +837,9 @@ def process_event(
         from routers.websocket import broadcast_streak_updated, broadcast_xp_gained
 
         if xp > 0:
-            broadcast_xp_gained(xp, stats.total_xp, level=new_level)
+            broadcast_xp_gained(xp, stats.total_xp, level=new_level, user_id=user_id)
         if streak_changed:
-            broadcast_streak_updated(new_streak)
+            broadcast_streak_updated(new_streak, user_id=user_id)
     except Exception:
         logger.exception("Failed to broadcast gamification event")
 
@@ -820,7 +882,7 @@ def _build_message(
     return " · ".join(parts)
 
 
-def consume_streak_freeze(db: Session) -> dict:
+def consume_streak_freeze(db: Session, user_id: int = 1) -> dict:
     """Spend one stocked streak freeze to cover the current logical day.
 
     Mirrors the per-streak freeze semantics (#1828, global scope): the day
@@ -831,7 +893,7 @@ def consume_streak_freeze(db: Session) -> dict:
     already covered/active — consuming in that case would burn a shield for
     nothing.
     """
-    stats = _get_or_create_stats(db)
+    stats = _get_or_create_stats(db, user_id)
     today = _today_utc()
 
     stock = stats.streak_freezes or 0
@@ -847,12 +909,13 @@ def consume_streak_freeze(db: Session) -> dict:
     stats.streak_freezes = stock - 1
     stats.streak_freezes_used = (stats.streak_freezes_used or 0) + 1
     stats.last_activity_date = today
-    # Race-safe under the activity_date unique constraint (#2139).
-    StreakRecordRepository(db).get_or_create_today(xp_earned=0)
+    # Race-safe under the (user_id, activity_date) unique constraint (#2139).
+    StreakRecordRepository(db).get_or_create_today(xp_earned=0, user_id=user_id)
     XPEventRepository(db).add(
         XPEvent(
             event_type="streak_freeze_consumed",
             xp=0,
+            user_id=user_id,
             metadata_json=json.dumps({"day": today.isoformat(), "manual": True}),
         )
     )
@@ -873,9 +936,17 @@ def _ritual_day_str(ritual_day: date | str) -> str:
     return str(ritual_day)
 
 
-def ritual_dedup_key(event_type: str, ritual_day: date | str) -> str:
-    """Idempotency key for a ritual XP event: one award per event per ritual day."""
-    return f"ritual:{_ritual_day_str(ritual_day)}:{event_type}"
+def ritual_dedup_key(event_type: str, ritual_day: date | str, user_id: int | None = None) -> str:
+    """Idempotency key for a ritual XP event: one award per event per ritual day.
+
+    Per tenant (#2592): passing ``user_id`` scopes the key so two users
+    completing the same ritual day no longer starve each other's award.
+    ``None`` keeps the legacy global key for callers without user context.
+    """
+    day = _ritual_day_str(ritual_day)
+    if user_id is not None:
+        return f"ritual:{user_id}:{day}:{event_type}"
+    return f"ritual:{day}:{event_type}"
 
 
 def award_ritual_event(
@@ -883,6 +954,7 @@ def award_ritual_event(
     event_type: str,
     ritual_day: date | str,
     metadata: dict | None = None,
+    user_id: int | None = None,
 ) -> GamificationResult:
     """Award a daily-ritual XP event — at most once per ritual day (#1816).
 
@@ -891,9 +963,14 @@ def award_ritual_event(
     date — callers must pass the day of the session they are acting on so a
     Startup completed after midnight still counts for its own ritual day.
 
-    Idempotency is enforced by the (event_type, dedup_key) unique index on
-    xp_events: retried requests, replays and second devices acting on the same
-    ritual day collapse into a single award and return a zero-award result.
+    Idempotency is enforced by the (user_id, event_type, dedup_key) unique
+    index on xp_events: retried requests, replays and second devices acting on
+    the same ritual day collapse into a single award and return a zero-award
+    result. ``user_id`` embeds the tenant in the dedup key (#2592) and scopes
+    the ledger row itself (#2593) — the dedup is per (user, ritual day), not
+    global. Callers without user context (``user_id=None``) keep the legacy
+    global key — dedup-compatible with rows written before user scoping —
+    and the row falls back to the bootstrap admin (1).
     """
     if event_type not in RITUAL_EVENT_TYPES:
         raise ValueError(f"Not a ritual XP event: {event_type!r}")
@@ -902,5 +979,6 @@ def award_ritual_event(
         db,
         event_type,
         {**(metadata or {}), "ritual_day": day},
-        dedup_key=ritual_dedup_key(event_type, day),
+        dedup_key=ritual_dedup_key(event_type, day, user_id),
+        user_id=user_id if user_id is not None else 1,
     )

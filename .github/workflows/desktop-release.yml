@@ -15,9 +15,11 @@
 #   TAURI_SIGNING_PRIVATE_KEY_PASSWORD key password (empty is allowed)
 #   WINDOWS_CERTIFICATE               base64-encoded Authenticode PFX (optional)
 #   WINDOWS_CERTIFICATE_PASSWORD      PFX password (optional)
-# Without them the workflow still succeeds and uploads unsigned installers,
-# but no `latest.json` update manifest is produced and the in-app updater
-# can never verify an update.
+# TAURI_SIGNING_PRIVATE_KEY is mandatory: without it the job fails before
+# building — an unsigned bundle ships an updater that can never verify an
+# update and no `latest.json` manifest is produced. The only escape hatch is
+# a manual workflow_dispatch that explicitly sets `allow_unsigned` (pipeline
+# smoke tests; never for shipped releases).
 name: Desktop Release
 
 on:
@@ -37,6 +39,21 @@ on:
         type: boolean
         required: false
         default: true
+      allow_unsigned:
+        description: >-
+          Permit a build without TAURI_SIGNING_PRIVATE_KEY (pipeline smoke
+          tests only — the installers are unsigned and no latest.json updater
+          manifest is produced). Ignored on release events, which always fail
+          closed.
+        type: boolean
+        required: false
+        default: false
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # Serialize, never cancel (#2327): builds take ~90min and a mid-flight
+  # kill can leave a release with half its installer assets attached.
+  cancel-in-progress: false
 
 # Fail closed: every job must declare its own permissions explicitly
 # (same convention as release.yml).
@@ -64,7 +81,9 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '22.19.0'
+          # Repo-canonical pin (#2133): every other workflow resolves the
+          # latest 22.x — an exact patch pin only goes stale (#2327).
+          node-version: '22'
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -97,16 +116,25 @@ jobs:
         with:
           workspaces: desktop/src-tauri
 
-      # Unsigned installers still ship without the secret — the updater is
-      # the only feature lost — so warn loudly instead of failing the job.
+      # The updater signing key is mandatory (#2315): a bundle built without
+      # it ships an updater that can never verify an update and no
+      # `latest.json` manifest is produced — a missing secret must not
+      # silently degrade a security property, so the job fails closed. The
+      # only escape hatch is a workflow_dispatch run that explicitly opted in
+      # via `allow_unsigned` (pipeline smoke tests).
       - name: Check updater signing key is available
         id: desktop-config
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          ALLOW_UNSIGNED: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_unsigned }}
         shell: bash
         run: |
           if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
-            echo "::warning::TAURI_SIGNING_PRIVATE_KEY is not set — bundles will be unsigned and no 'latest.json' updater manifest will be attached to the release. See docs/desktop.md."
+            if [ "$ALLOW_UNSIGNED" != "true" ]; then
+              echo "::error::TAURI_SIGNING_PRIVATE_KEY is not set — refusing to ship installers whose updater can never verify an update. Configure the secret (see docs/desktop.md), or rerun via workflow_dispatch with allow_unsigned=true for a pipeline smoke test."
+              exit 1
+            fi
+            echo "::warning::allow_unsigned=true — building unsigned installers with no 'latest.json' updater manifest. Do not ship these builds to users. See docs/desktop.md."
             printf '%s\n' \
               '{' \
               '  "bundle": {"createUpdaterArtifacts": false},' \
@@ -172,6 +200,29 @@ jobs:
           }
           "tauri-args=$tauriArgs" >> $env:GITHUB_OUTPUT
 
+      # tauri-action v1 rewrites name+body of any published release it finds by
+      # tagName (getOrCreateRelease → updateRelease with an empty releaseBody),
+      # which wiped the canonical notes release.yml writes — v2.6.0/v2.6.1
+      # shipped titled "Joidy Desktop …" with empty bodies. Resolving the
+      # release ID up front and passing releaseId instead of tagName makes the
+      # action upload assets only, never touching release metadata.
+      - name: Resolve release target
+        id: release-target
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          TAG_NAME="${TAG_NAME#refs/tags/}"
+          if [ -n "$TAG_NAME" ] && RELEASE_ID=$(gh release view "$TAG_NAME" --json databaseId --jq .databaseId 2>/dev/null); then
+            echo "release ${TAG_NAME} exists (id ${RELEASE_ID}) — will upload by releaseId"
+            echo "release_id=${RELEASE_ID}" >> "$GITHUB_OUTPUT"
+            echo "tag_name=" >> "$GITHUB_OUTPUT"
+          else
+            echo "no existing release for '${TAG_NAME:-<none>}' — tauri-action will create/find it by tag"
+            echo "release_id=" >> "$GITHUB_OUTPUT"
+            echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build bundles and upload to release
         uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1.0.1
         env:
@@ -185,10 +236,14 @@ jobs:
         with:
           projectPath: desktop
           args: ${{ steps.windows-signing.outputs.tauri-args || steps.desktop-config.outputs.tauri-args }}
-          # Empty TAG_NAME falls back to the app version in tauri.conf.json
-          # inside the action (new draft release — dispatch smoke tests only).
-          tagName: ${{ env.TAG_NAME }}
-          releaseName: Joidy Desktop ${{ env.TAG_NAME }}
+          # releaseId (resolved above) makes the action upload assets only.
+          # tagName is passed only when no release exists yet, so tauri-action
+          # creates it (dispatch smoke tests) — give it the canonical
+          # 'Joidy <tag>' name and let GitHub generate the notes.
+          tagName: ${{ steps.release-target.outputs.tag_name }}
+          releaseId: ${{ steps.release-target.outputs.release_id }}
+          releaseName: Joidy ${{ env.TAG_NAME }}
+          generateReleaseNotes: 'true'
           prerelease: ${{ env.PRERELEASE }}
           # NSIS setup.exe is the preferred Windows updater artifact (MSI is
           # still uploaded to the release for manual installs).

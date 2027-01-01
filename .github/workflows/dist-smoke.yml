@@ -8,6 +8,12 @@
 #
 # Triggered on PRs/pushes that touch scripts/, aur/ or the release/publish
 # workflows, and on every published release.
+#
+# Per-job path gating (#perf-overhaul): the `changes` job computes which
+# distribution areas the diff touches and each job below only runs when
+# its area changed — a scripts/-only PR no longer pays for the Windows or
+# desktop legs. A gate failure fails open (every job runs), and
+# release/workflow_dispatch events always run the full matrix.
 name: Dist Smoke
 
 on:
@@ -54,8 +60,122 @@ permissions:
   contents: read
 
 jobs:
+  # Path gate (#perf-overhaul): computes which distribution areas the diff
+  # touches so the expensive legs below — install.ps1 on Windows,
+  # desktop-shell's WebKitGTK toolchain — only run when the change can
+  # actually affect them. Pull requests diff against the PR base; pushes
+  # diff against the last green PUSH run of this workflow (same rule as
+  # ci.yml's detect-docs-only — event.before would miss superseded pushes
+  # dropped by the concurrency queue). release/workflow_dispatch events
+  # carry no diff, so the `all` fallback marks every area true and the
+  # full matrix runs. A push with no known base also fails open to `all`.
+  # Downstream `if` lines fail open: a gate failure runs everything.
+  changes:
+    name: Detect changed paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      shell_scripts: ${{ steps.filter.outputs.shell_scripts || steps.all.outputs.shell_scripts }}
+      install_sh: ${{ steps.filter.outputs.install_sh || steps.all.outputs.install_sh }}
+      install_ps1: ${{ steps.filter.outputs.install_ps1 || steps.all.outputs.install_ps1 }}
+      aur: ${{ steps.filter.outputs.aur || steps.all.outputs.aur }}
+      desktop: ${{ steps.filter.outputs.desktop || steps.all.outputs.desktop }}
+      release_bump: ${{ steps.filter.outputs.release_bump || steps.all.outputs.release_bump }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      # Resolve the diff base. PRs use the PR base SHA; pushes use the head
+      # SHA of the most recent successful push run of THIS workflow on this
+      # branch (mirrors detect-docs-only in ci.yml — a docs/metadata push
+      # may be the first run to see earlier code commits). Any other event
+      # or lookup failure emits an empty base → the `all` fallback below.
+      - name: Resolve diff base
+        id: scope
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          BASE=""
+          case "$GITHUB_EVENT_NAME" in
+            pull_request)
+              BASE="$PR_BASE_SHA"
+              ;;
+            push)
+              WORKFLOW="${GITHUB_WORKFLOW_REF%%@*}"
+              WORKFLOW="${WORKFLOW##*/}"
+              BASE="$(gh api --method GET \
+                "repos/${GITHUB_REPOSITORY}/actions/workflows/${WORKFLOW}/runs" \
+                -f branch="$GITHUB_REF_NAME" -f event=push -f status=success -f per_page=1 \
+                --jq '.workflow_runs[0].head_sha // ""' 2>/dev/null || true)"
+              ;;
+          esac
+          echo "base=${BASE}" >> "$GITHUB_OUTPUT"
+          echo "diff base: ${BASE:-<none>} ($GITHUB_EVENT_NAME)"
+
+      - name: Full coverage when no diff base exists
+        id: all
+        if: steps.scope.outputs.base == ''
+        run: |
+          for f in shell_scripts install_sh install_ps1 aur desktop release_bump; do
+            echo "$f=true" >> "$GITHUB_OUTPUT"
+          done
+
+      - name: Detect changed paths
+        id: filter
+        if: steps.scope.outputs.base != ''
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          base: ${{ steps.scope.outputs.base }}
+          ref: ${{ github.sha }}
+          filters: |
+            shell_scripts:
+              - 'scripts/**'
+              - '.github/workflows/dist-smoke.yml'
+            install_sh:
+              - 'scripts/**'
+              - 'install*.sh'
+              - '.env.example'
+              - 'cli/**'
+              - '.github/workflows/dist-smoke.yml'
+            install_ps1:
+              - 'scripts/**'
+              - 'install*.ps1'
+              - '.github/workflows/dist-smoke.yml'
+            aur:
+              - 'aur/**'
+              - '.github/workflows/aur-publish.yml'
+              - '.github/workflows/dist-smoke.yml'
+            desktop:
+              - 'desktop/**'
+              - 'frontend/**'
+              - 'scripts/build_desktop_runtime.py'
+              - 'api/requirements*.txt'
+              - 'ai-service/requirements*.txt'
+              - 'worker/requirements*.txt'
+              - 'VERSION'
+              - '.github/workflows/desktop-release.yml'
+              - '.github/workflows/dist-smoke.yml'
+            release_bump:
+              - '.github/workflows/release.yml'
+              - '.github/workflows/aur-publish.yml'
+              - '.github/workflows/publish.yml'
+              - 'scripts/**'
+              - 'aur/**'
+              - 'VERSION'
+              - 'README.md'
+              - 'desktop/**'
+              - '.github/workflows/dist-smoke.yml'
+
   bash-scripts:
     name: Bash script checks
+    needs: changes
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.shell_scripts == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -84,6 +204,8 @@ jobs:
 
   install-sh:
     name: install.sh smoke (${{ matrix.distro }})
+    needs: changes
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.install_sh == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -193,6 +315,8 @@ jobs:
 
   install-ps1:
     name: PowerShell scripts (Windows)
+    needs: changes
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.install_ps1 == 'true')
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -278,6 +402,8 @@ jobs:
 
   aur-pkgbuild:
     name: AUR PKGBUILD / .SRCINFO
+    needs: changes
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.aur == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     container:
@@ -337,11 +463,15 @@ jobs:
       - name: makepkg downloads and extracts sources
         run: su builder -c "cd /tmp/aur-check && makepkg --nobuild --nodeps"
 
-  # Native desktop validation (#1943). Only runs when the workflow fires on a
-  # desktop/**-touching change (the path filters above), so unrelated PRs
-  # never pay for the WebKitGTK toolchain install.
+  # Native desktop validation (#1943). Now gated by the `desktop` path
+  # filter in `changes` — it only runs when the diff touches desktop/**,
+  # frontend/**, the runtime-staging script (scripts/build_desktop_runtime.py),
+  # a service requirements file, VERSION or desktop-release.yml — so
+  # unrelated PRs never pay for the WebKitGTK toolchain install.
   desktop-shell:
     name: Desktop shell (Tauri)
+    needs: changes
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.desktop == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -352,10 +482,10 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
-          cache-dependency-path: desktop/pglite-spike/package-lock.json
+          cache-dependency-path: desktop/pglite-runtime/package-lock.json
 
-      - name: Test PGlite compatibility spike
-        working-directory: desktop/pglite-spike
+      - name: Test PGlite runtime
+        working-directory: desktop/pglite-runtime
         run: npm ci && npm test
 
       # Cheap guards first: every desktop JSON must parse, and the fields the
@@ -408,10 +538,12 @@ jobs:
 
           # Least privilege: capabilities grant core + updater (+ restart) +
           # opener (default http/https/mailto/tel URLs only) + the debug MCP
-          # bridge, and only to loopback remote origins.
+          # bridge + the local tray commands (app-manifest ACL from
+          # permissions/tray.toml), and only to loopback remote origins.
           assert set(caps["permissions"]) <= {
               "core:default", "updater:default", "process:allow-restart",
               "opener:default", "mcp-bridge:default",
+              "allow-set-close-to-tray", "allow-get-tray-state",
           }, caps["permissions"]
           for url in caps["remote"]["urls"]:
               assert "localhost" in url or "127.0.0.1" in url or "[::1]" in url, url
@@ -471,6 +603,8 @@ jobs:
 
   release-bump-dry-run:
     name: release.yml bump dry run
+    needs: changes
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.release_bump == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

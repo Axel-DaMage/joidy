@@ -20,12 +20,13 @@
 # The stack runs under its own compose project (joidy-e2e-local) so the
 # default `down -v` teardown only ever removes THIS stack's volumes — a
 # running `make dev` stack's postgres_data is never touched. Published
-# ports can be moved with FRONTEND_PORT / API_PORT.
+# ports can be moved with FRONTEND_PORT / API_PORT / YJS_PORT.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 FRONTEND_PORT="${FRONTEND_PORT:-3000}"
 API_PORT="${API_PORT:-8000}"
+YJS_PORT="${YJS_PORT:-8003}"
 PROJECT="${JOIDY_E2E_PROJECT:-joidy-e2e-local}"
 COMPOSE_FILES=(-f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.e2e-ci.yml)
 
@@ -89,7 +90,7 @@ sedi \
     -e 's/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=joidy-ci/' \
     -e 's/^INTERNAL_SECRET=.*/INTERNAL_SECRET=joidy-ci-internal/' \
     -e 's/^SECRET_KEY=.*/SECRET_KEY=joidy-ci-secret-key-not-for-production/' \
-    -e 's|^OBSIDIAN_VAULT_PATH=.*|OBSIDIAN_VAULT_PATH=./data/vault|' \
+    -e 's|^JOIDY_VAULT_PATH=.*|JOIDY_VAULT_PATH=./data/vault|' \
     "$ENV_FILE"
 {
     # Same values boot-joidy-stack writes, plus the deterministic e2e login
@@ -101,18 +102,27 @@ sedi \
     echo "GIT_SHA=$(git rev-parse --short HEAD 2>/dev/null || echo local)"
     echo "FRONTEND_PORT=${FRONTEND_PORT}"
     echo "API_PORT=${API_PORT}"
+    echo "YJS_PORT=${YJS_PORT}"
 } >> "$ENV_FILE"
+
+# The API container reads secrets (AUTH_PASSWORD, SECRET_KEY, INTERNAL_SECRET)
+# from its mounted /app/.env, not from compose environment: — point the
+# ${JOIDY_ENV_FILE:-./.env} mount source at this generated file so the stack
+# gets exactly the CI env while the repo .env stays untouched (and may not
+# even exist in a fresh worktree, where Docker would mount /app/.env as a
+# directory and read_env() would return {} → login 500s).
+export JOIDY_ENV_FILE="$ENV_FILE"
 
 cleanup() {
     if [ "${KEEP_UP:-0}" = "1" ]; then
         echo "KEEP_UP=1 — stack left running (project ${PROJECT})."
         echo "  Re-run only playwright : cd frontend && CI=true PLAYWRIGHT_BASE_URL=http://localhost:${FRONTEND_PORT} PLAYWRIGHT_API_URL=http://localhost:${API_PORT} JOIDY_TEST_PASSWORD=joidy-e2e-ci npx playwright test"
-        echo "  Tear down when done     : ${DC[*]} --env-file <env> ${COMPOSE_FILES[*]} down -v --remove-orphans"
+        echo "  Tear down when done     : JOIDY_ENV_FILE=${ENV_FILE} ${DC[*]} --env-file ${ENV_FILE} ${COMPOSE_FILES[*]} down -v --remove-orphans"
     else
         echo "Tearing down e2e-local stack (project ${PROJECT}, volumes included)..."
         "${DC[@]}" --env-file "$ENV_FILE" "${COMPOSE_FILES[@]}" down -v --remove-orphans || true
+        rm -f "$ENV_FILE"
     fi
-    rm -f "$ENV_FILE"
 }
 trap cleanup EXIT
 
@@ -141,8 +151,10 @@ fi
 
 # --- Boot (same single `up` as boot-joidy-stack; --no-build turns a missing
 # image into a loud failure instead of a silent rebuild) ---------------------
+# yjs included (CI parity — collab-editing.spec.ts needs it; it was missing
+# here, which made the collab suite unreproducible locally).
 "${DC[@]}" --env-file "$ENV_FILE" "${COMPOSE_FILES[@]}" up -d --no-build \
-    postgres api ai-service worker frontend
+    postgres api ai-service worker yjs frontend
 
 wait_for() {
     local url="$1" what="$2"

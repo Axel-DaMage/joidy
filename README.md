@@ -130,8 +130,8 @@ Edita `.env` después de clonar:
 | Variable | Descripción | Fuente |
 |----------|-------------|--------|
 | `GEMINI_API_KEY` | Key del servicio de IA | [Google AI Studio](https://aistudio.google.com/app/apikey) |
-| `OBSIDIAN_VAULT_PATH` | Ruta a tu vault de Obsidian | ej. `/home/user/Documents/Obsidian` |
-| `OBSIDIAN_WEBHOOK_SECRET` | Secreto compartido para auth del webhook de Obsidian | Opcional, cualquier string aleatorio |
+| `JOIDY_VAULT_PATH` | Ruta a un vault existente (opcional — sin ella Joidy usa y siembra su vault integrado; `OBSIDIAN_VAULT_PATH` sigue como fallback deprecado) | ej. `/home/user/Documents/Obsidian` |
+| `VAULT_WEBHOOK_SECRET` | Secreto compartido para auth del webhook del vault (`OBSIDIAN_WEBHOOK_SECRET` sigue como fallback deprecado) | Opcional, cualquier string aleatorio |
 | `SECRET_KEY` | Clave de firma de sesiones | Se autogenera en la primera instalación |
 
 Opcionales:
@@ -239,11 +239,11 @@ instantáneo sin polling.
 
 #### Configuración
 
-1. Define `OBSIDIAN_WEBHOOK_SECRET` en `.env` con un string aleatorio
+1. Define `VAULT_WEBHOOK_SECRET` en `.env` con un string aleatorio
 2. Configura un plugin de Obsidian (ej. [Obsidian Webhook](https://github.com/)) para enviar eventos a:
 
 ```
-POST http://localhost:8000/webhook/obsidian
+POST http://localhost:8000/webhook/vault
 X-Webhook-Secret: TU_SECRETO
 ```
 
@@ -273,7 +273,7 @@ X-Webhook-Secret: TU_SECRETO
 
 #### Autenticación
 
-- Si `OBSIDIAN_WEBHOOK_SECRET` está definido: las requests deben incluir el header `X-Webhook-Secret: <secreto>`
+- Si `VAULT_WEBHOOK_SECRET` está definido: las requests deben incluir el header `X-Webhook-Secret: <secreto>`
 - Si no está definido pero `AUTH_PASSWORD` está configurado: se requiere auth JWT
 - Si ninguno está definido (modo dev): no se requiere auth solo desde loopback
 
@@ -285,7 +285,7 @@ X-Webhook-Secret: TU_SECRETO
 .
 ├── api/              Backend REST FastAPI
 ├── ai-service/       Servicio de IA (Gemini, OpenAI, etc.)
-├── worker/           Tareas en background (sync Obsidian, resúmenes diarios)
+├── worker/           Tareas en background (sync del vault, resúmenes diarios)
 ├── frontend/         Aplicación web SvelteKit
 ├── cli/              CLI joidy (install, up, backup, idle…)
 ├── desktop/          Shell de escritorio Tauri

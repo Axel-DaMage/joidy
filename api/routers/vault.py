@@ -6,26 +6,47 @@ import json
 import logging
 import os
 import secrets
+import shutil
 import stat
+import tempfile
 from datetime import datetime
-from typing import IO, Any
-from urllib.parse import urlparse
+from typing import IO, Annotated, Any
+from urllib.parse import urlencode, urlparse
 
+import aiofiles
 import httpx
 from config import settings
 from database import get_db
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
 from models.config import SystemConfig
 from models.vault_git import VaultGitLink, VaultGitSyncState
 from pydantic import BaseModel, ConfigDict, Field
-from services.auth_service import verify_internal_token
+from services import notion_import, template_service
+from services.auth_service import get_current_user_or_internal, verify_internal_token
 from services.http_client import internal_headers
-from services.joidy_vault_writer import restore_goals_from_vault, write_daily, write_objectives, write_skills
+from services.joidy_vault_writer import (
+    DAILY_DIR,
+    daily_note_date_patterns,
+    restore_goals_from_vault,
+    validate_managed_folder,
+    write_daily,
+    write_objectives,
+    write_skills,
+)
 from services.timezone_utils import get_logical_today
 from services.url_security import URLValidationError, validate_public_https_url
+from services.vault_doctor import run_vault_doctor
+from services.vault_paths import (
+    get_effective_vault_path,
+    normalize_source_path,
+    resolve_confined_source_path,
+    vault_id_for_user,
+)
+from services.vault_provision import provision_vault
 from sqlalchemy.orm import Session
 
 from routers import websocket
+from routers.upload import _UPLOAD_CHUNK_BYTES
 
 logger = logging.getLogger(__name__)
 
@@ -36,21 +57,43 @@ DEFAULT_VAULT_ID = "default"
 _WORKER_GIT_TIMEOUT = 130.0
 
 
+def _scoped_vault_id(user_id: int | None, requested: str = DEFAULT_VAULT_ID) -> str:
+    """``vault_id`` the caller may actually operate on (#2595).
+
+    The bootstrap owner keeps the historical multi-vault contract — they may
+    pass any ``vault_id`` (including ``user:{id}`` to manage a member's
+    linked repo). Every other user is pinned to their own tenancy-derived
+    id so a member can never reach another user's git link, conditions or
+    sync state.
+    """
+    if not user_id or int(user_id) <= 1:
+        return requested or DEFAULT_VAULT_ID
+    return vault_id_for_user(user_id)
+
+
 @router.post("/write-daily")
-def trigger_write_daily(db: Session = Depends(get_db)) -> Any:
+def trigger_write_daily(db: Session = Depends(get_db), user_id: int = Depends(get_current_user_or_internal)) -> Any:
     try:
-        ok = write_daily(db)
+        ok = write_daily(db, user_id=user_id)
     except Exception as exc:
         logger.exception("Failed to write daily note to vault")
         raise HTTPException(status_code=503, detail="Vault not ready") from exc
-    folder = settings.daily_notes_folder or "Diario"
-    return {"status": "ok" if ok else "no_vault", "file": f"{folder}/{get_logical_today().isoformat()}.md"}
+    # Report the RESOLVED folder + filename actually used (#2481, #2482):
+    # invalid persisted values fall back to the managed defaults inside
+    # write_daily, so echoing the raw setting would point clients at a file
+    # that was never written.
+    folder = validate_managed_folder(settings.daily_notes_folder, DAILY_DIR)
+    filename_pattern, _title_pattern = daily_note_date_patterns()
+    filename = f"{get_logical_today().strftime(filename_pattern)}.md"
+    return {"status": "ok" if ok else "no_vault", "folder": folder, "file": f"{folder}/{filename}"}
 
 
 @router.post("/write-objectives")
-def trigger_write_objectives(db: Session = Depends(get_db)) -> Any:
+def trigger_write_objectives(
+    db: Session = Depends(get_db), user_id: int = Depends(get_current_user_or_internal)
+) -> Any:
     try:
-        ok = write_objectives(db)
+        ok = write_objectives(db, user_id=user_id)
     except Exception as exc:
         logger.exception("Failed to write objective files to vault")
         raise HTTPException(status_code=503, detail="Vault not ready") from exc
@@ -58,23 +101,71 @@ def trigger_write_objectives(db: Session = Depends(get_db)) -> Any:
 
 
 @router.post("/write-skills")
-def trigger_write_skills(db: Session = Depends(get_db)) -> Any:
+def trigger_write_skills(db: Session = Depends(get_db), user_id: int = Depends(get_current_user_or_internal)) -> Any:
     try:
-        ok = write_skills(db)
+        ok = write_skills(db, user_id=user_id)
     except Exception as exc:
         logger.exception("Failed to write skills file to vault")
         raise HTTPException(status_code=503, detail="Vault not ready") from exc
     return {"status": "ok" if ok else "no_vault"}
 
 
+@router.post("/provision")
+def trigger_provision_vault(
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_or_internal),
+) -> Any:
+    """Materialize + seed the configured vault when it is missing or empty (#2491).
+
+    Idempotent and safe to call on demand: a non-empty vault is reported as
+    ``existing`` and never modified. See services/vault_provision.py.
+    Non-bootstrap users provision their own ``.users/{id}`` root (#2595).
+    """
+    try:
+        return provision_vault(db, user_id=user_id)
+    except Exception as exc:
+        logger.exception("Failed to provision vault")
+        raise HTTPException(status_code=503, detail="Vault not ready") from exc
+
+
 @router.post("/restore-goals")
-def trigger_restore_goals(db: Session = Depends(get_db)) -> Any:
+def trigger_restore_goals(
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_or_internal),
+) -> Any:
     """Restore goals from joidy_managed files in Objetivos/ (#504)."""
     try:
-        return restore_goals_from_vault(db)
+        return restore_goals_from_vault(db, user_id=user_id)
     except Exception:
         logger.exception("Failed to restore goals from vault")
         raise HTTPException(status_code=503, detail="Vault not ready")
+
+
+@router.get("/doctor")
+def vault_doctor(db: Session = Depends(get_db), user_id: int = Depends(get_current_user_or_internal)) -> Any:
+    """Validate the configured vault against the format spec (#2496).
+
+    Read-only health report: managed-folder resolution, orphan
+    ``joidy_managed``/``joidy_generated`` markers and managed sections, and
+    watcher-importable file counts — see ``docs/vault-format.md``.
+    """
+    try:
+        return run_vault_doctor(db, user_id=user_id)
+    except Exception as exc:
+        logger.exception("Vault doctor check failed")
+        raise HTTPException(status_code=503, detail="Vault not ready") from exc
+
+
+@router.get("/templates")
+def list_vault_templates(db: Session = Depends(get_db), user_id: int = Depends(get_current_user_or_internal)) -> Any:
+    """List note templates from the configured vault templates folder (#2530).
+
+    The folder is the DB-backed ``vault_templates_folder`` system_config key
+    (default ``Templates``, set via ``POST /config``); the listing is a
+    confined read of its direct ``.md`` children and always succeeds — an
+    unconfigured/missing vault or folder yields an empty list.
+    """
+    return template_service.list_templates(db, user_id=user_id)
 
 
 # ── Vault Git Sync (#768) ────────────────────────────────────────────────
@@ -225,8 +316,8 @@ def _write_raw_conditions(db: Session, vault_id: str, conditions: GitSyncConditi
     db.commit()
 
 
-def _open_vault_dir_fd() -> int:
-    vault = settings.obsidian_vault_path
+def _open_vault_dir_fd(user_id: int | None = 1) -> int:
+    vault = get_effective_vault_path(user_id)
     if not vault:
         raise PermissionError("Vault path is not configured")
     vault_real = os.path.realpath(vault)
@@ -236,9 +327,9 @@ def _open_vault_dir_fd() -> int:
     return os.open(vault_real, dir_flags)
 
 
-def _open_vault_gitignore_read() -> IO[str]:
+def _open_vault_gitignore_read(user_id: int | None = 1) -> IO[str]:
     """Open the vault-root ``.gitignore`` for reading without following a leaf symlink."""
-    dir_fd = _open_vault_dir_fd()
+    dir_fd = _open_vault_dir_fd(user_id)
     try:
         nofollow = getattr(os, "O_NOFOLLOW", 0)
         file_fd = os.open(".gitignore", os.O_RDONLY | nofollow, dir_fd=dir_fd)
@@ -254,9 +345,9 @@ def _open_vault_gitignore_read() -> IO[str]:
         raise
 
 
-def _write_vault_gitignore_atomic(content: str) -> None:
+def _write_vault_gitignore_atomic(content: str, user_id: int | None = 1) -> None:
     """Atomically replace the vault-root ``.gitignore`` without following a leaf symlink."""
-    dir_fd = _open_vault_dir_fd()
+    dir_fd = _open_vault_dir_fd(user_id)
     tmp_name: str | None = None
     try:
         try:
@@ -346,8 +437,14 @@ def _resolve_git_token(link: VaultGitLink) -> str | None:
 
     Only ``env:GITHUB_TOKEN`` exists today; the column leaves room for
     per-link credential sources later without a schema change.
+
+    ``env:GITHUB_TOKEN`` is the *bootstrap* credential (#2595 review): it
+    resolves only for the ``default`` vault. A ``user:{id}`` link resolves
+    to ``None`` until per-user git credentials exist — otherwise any
+    authenticated member could link a repo and have the worker clone or
+    push it with the owner's PAT (private-repo read, vault exfiltration).
     """
-    if link.auth_ref == "env:GITHUB_TOKEN":
+    if link.auth_ref == "env:GITHUB_TOKEN" and link.vault_id == DEFAULT_VAULT_ID:
         return settings.github_token or None
     return None
 
@@ -398,11 +495,18 @@ async def _notify_worker_reload() -> None:
 
 
 @router.post("/git/link", status_code=status.HTTP_201_CREATED)
-async def link_vault_repo(payload: VaultGitLinkRequest, db: Session = Depends(get_db)) -> Any:
+async def link_vault_repo(
+    payload: VaultGitLinkRequest,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_or_internal),
+) -> Any:
     """Link a GitHub repo as the vault's git remote (#768).
 
     One active link per vault — re-linking replaces the previous row.
+    Non-bootstrap users are pinned to their own ``user:{id}`` vault_id
+    (#2595).
     """
+    payload.vault_id = _scoped_vault_id(user_id, payload.vault_id)
     try:
         repo_url = validate_public_https_url(payload.repo_url.strip())
     except URLValidationError as exc:
@@ -444,8 +548,13 @@ def _link_vault_row(db: Session, payload: "VaultGitLinkRequest", repo_url: str) 
 
 
 @router.delete("/git/link")
-async def unlink_vault_repo(vault_id: str = DEFAULT_VAULT_ID, db: Session = Depends(get_db)) -> Any:
+async def unlink_vault_repo(
+    vault_id: str = DEFAULT_VAULT_ID,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_or_internal),
+) -> Any:
     """Remove the vault's git link; the worker stops syncing on next check."""
+    vault_id = _scoped_vault_id(user_id, vault_id)
     await asyncio.to_thread(_unlink_vault_row, db, vault_id)
     await _notify_worker_reload()
     return {"ok": True, "detail": "unlinked", "lastSync": None}
@@ -464,11 +573,16 @@ def _unlink_vault_row(db: Session, vault_id: str) -> None:
 
 
 @router.get("/git/status")
-async def vault_git_status(vault_id: str = DEFAULT_VAULT_ID, db: Session = Depends(get_db)) -> Any:
+async def vault_git_status(
+    vault_id: str = DEFAULT_VAULT_ID,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_or_internal),
+) -> Any:
     """Stored git-sync state (branch, ahead/behind, dirty, conflict)."""
+    vault_id = _scoped_vault_id(user_id, vault_id)
     payload = await asyncio.to_thread(_db_state_payload, db, vault_id)
     try:
-        live = await _worker_git("/git/status", timeout=5.0)
+        live = await _worker_git(f"/git/status?{urlencode({'vault_id': vault_id})}", timeout=5.0)
     except Exception:
         live = None
     if isinstance(live, dict):
@@ -490,27 +604,45 @@ async def _proxy_git_op(path: str, payload: dict | None = None) -> dict:
 
 
 @router.post("/git/pull")
-async def vault_git_pull() -> Any:
+async def vault_git_pull(
+    vault_id: str = DEFAULT_VAULT_ID,
+    user_id: int = Depends(get_current_user_or_internal),
+) -> Any:
     """Manual pull trigger — proxied to the worker (#768)."""
-    return await _proxy_git_op("/git/pull")
+    return await _proxy_git_op("/git/pull", {"vault_id": _scoped_vault_id(user_id, vault_id)})
 
 
 @router.post("/git/push")
-async def vault_git_push() -> Any:
+async def vault_git_push(
+    vault_id: str = DEFAULT_VAULT_ID,
+    user_id: int = Depends(get_current_user_or_internal),
+) -> Any:
     """Manual push trigger — proxied to the worker (#768)."""
-    return await _proxy_git_op("/git/push")
+    return await _proxy_git_op("/git/push", {"vault_id": _scoped_vault_id(user_id, vault_id)})
 
 
 @router.post("/git/commit")
-async def vault_git_commit(payload: VaultGitCommitRequest | None = None) -> Any:
+async def vault_git_commit(
+    payload: VaultGitCommitRequest | None = None,
+    user_id: int = Depends(get_current_user_or_internal),
+) -> Any:
     """Manual commit trigger — proxied to the worker (#768)."""
-    return await _proxy_git_op("/git/commit", {"message": payload.message if payload else None})
+    message = payload.message if payload else None
+    requested = payload.vault_id if payload else DEFAULT_VAULT_ID
+    return await _proxy_git_op(
+        "/git/commit",
+        {"message": message, "vault_id": _scoped_vault_id(user_id, requested)},
+    )
 
 
 @router.get("/git/conditions", response_model=GitSyncConditions)
-def get_vault_git_conditions(vault_id: str = DEFAULT_VAULT_ID, db: Session = Depends(get_db)) -> GitSyncConditions:
+def get_vault_git_conditions(
+    vault_id: str = DEFAULT_VAULT_ID,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_or_internal),
+) -> GitSyncConditions:
     """Return per-vault git-sync trigger conditions; always 200 (#772)."""
-    conditions, _ = _parse_conditions(_read_raw_conditions(db, vault_id))
+    conditions, _ = _parse_conditions(_read_raw_conditions(db, _scoped_vault_id(user_id, vault_id)))
     return conditions
 
 
@@ -519,8 +651,10 @@ async def update_vault_git_conditions(
     payload: GitSyncConditions,
     vault_id: str = DEFAULT_VAULT_ID,
     db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_or_internal),
 ) -> GitSyncConditions:
     """Update per-vault git-sync trigger conditions; always 200 (#772)."""
+    vault_id = _scoped_vault_id(user_id, vault_id)
     existing, existing_explicit = _parse_conditions(_read_raw_conditions(db, vault_id))
     merged, explicit = _merge_conditions(existing, existing_explicit, payload)
     _write_raw_conditions(db, vault_id, merged, explicit)
@@ -530,9 +664,12 @@ async def update_vault_git_conditions(
 
 @router.post("/git/conditions/reset", response_model=GitSyncConditions)
 async def reset_vault_git_conditions(
-    vault_id: str = DEFAULT_VAULT_ID, db: Session = Depends(get_db)
+    vault_id: str = DEFAULT_VAULT_ID,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_or_internal),
 ) -> GitSyncConditions:
     """Reset per-vault git-sync trigger conditions to defaults; always 200 (#772)."""
+    vault_id = _scoped_vault_id(user_id, vault_id)
     link = _get_link(db, vault_id)
     if link is not None:
         link.conditions = None
@@ -545,10 +682,10 @@ async def reset_vault_git_conditions(
 
 
 @router.get("/git/gitignore")
-def get_vault_gitignore() -> Any:
+def get_vault_gitignore(user_id: int = Depends(get_current_user_or_internal)) -> Any:
     """Read the vault-root ``.gitignore`` for the Git Sync settings editor."""
     try:
-        with _open_vault_gitignore_read() as f:
+        with _open_vault_gitignore_read(user_id) as f:
             content = f.read()
     except FileNotFoundError:
         return {"content": "", "exists": False}
@@ -558,12 +695,15 @@ def get_vault_gitignore() -> Any:
 
 
 @router.put("/git/gitignore")
-def update_vault_gitignore(payload: VaultGitignorePayload) -> Any:
+def update_vault_gitignore(
+    payload: VaultGitignorePayload,
+    user_id: int = Depends(get_current_user_or_internal),
+) -> Any:
     """Write the vault-root ``.gitignore`` from the Git Sync settings editor."""
     if "\x00" in payload.content:
         raise HTTPException(status_code=422, detail="Invalid .gitignore content")
     try:
-        _write_vault_gitignore_atomic(payload.content)
+        _write_vault_gitignore_atomic(payload.content, user_id)
     except OSError as exc:
         raise _vault_gitignore_unavailable(exc) from exc
     return {"content": payload.content, "exists": True}
@@ -590,6 +730,33 @@ def vault_git_internal_link(vault_id: str = DEFAULT_VAULT_ID, db: Session = Depe
         "conditions": conditions.model_dump() if link.conditions is not None else None,
         "explicit_fields": sorted(explicit),
     }
+
+
+@router.get("/git/internal/links", dependencies=[Depends(_require_internal)])
+def vault_git_internal_links(db: Session = Depends(get_db)) -> Any:
+    """Worker-facing discovery of every linked vault (#2595).
+
+    The git-sync watcher runs one sync loop per linked ``vault_id`` — the
+    bootstrap ``default`` root plus every ``user:{id}`` tenancy root. Only
+    existing link rows are returned (a ``vault_id`` without a row is
+    unlinked by definition); each entry mirrors the ``/git/internal/link``
+    payload so the worker needs no follow-up call to decide linkage.
+    """
+    links = []
+    for link in db.query(VaultGitLink).order_by(VaultGitLink.vault_id).all():
+        conditions, explicit = _parse_conditions(link.conditions if isinstance(link.conditions, dict) else None)
+        links.append(
+            {
+                "vault_id": link.vault_id,
+                "linked": True,
+                "repo_url": link.repo_url,
+                "branch": link.branch,
+                "token": _resolve_git_token(link),
+                "conditions": conditions.model_dump() if link.conditions is not None else None,
+                "explicit_fields": sorted(explicit),
+            }
+        )
+    return {"links": links}
 
 
 @router.post("/git/internal/state", dependencies=[Depends(_require_internal)])
@@ -621,3 +788,136 @@ def vault_git_internal_state(payload: VaultGitStateReport, db: Session = Depends
             }
         )
     return {"ok": True}
+
+
+# ── Notion export import (#2493) ──────────────────────────────────────────
+
+
+class NotionImportRequest(BaseModel):
+    """Import an unzipped Notion "Markdown & CSV" export staged in the vault."""
+
+    export_path: str = Field(min_length=1, max_length=1000)
+    target_folder: str | None = Field(default=None, max_length=255)
+    dry_run: bool = False
+
+
+@router.post("/import/notion")
+def import_notion_export(
+    payload: NotionImportRequest,
+    user_id: int = Depends(get_current_user_or_internal),
+) -> Any:
+    """Import a Notion export directory into the vault.
+
+    ``export_path`` may be vault-relative (``staging/notion-export``) or an
+    absolute path under the vault — it must always resolve *inside* the vault
+    root; the API never reads arbitrary host paths. Imported ``.md`` files are
+    written under ``target_folder`` (default ``Notion``) where the vault
+    watcher picks them up as regular imports.
+    """
+    normalized = normalize_source_path(payload.export_path, user_id)
+    resolved = resolve_confined_source_path(normalized, require_markdown=False, user_id=user_id)
+    # codeql[py/path-injection] — resolved is vault-confined by resolve_confined_source_path (realpath+commonpath)
+    if resolved is None or not os.path.isdir(resolved):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="export_path must be an existing directory inside the vault",
+        )
+    target = validate_managed_folder(payload.target_folder, notion_import.DEFAULT_TARGET_FOLDER)
+    target_resolved = resolve_confined_source_path(
+        os.path.join(get_effective_vault_path(user_id), *target.split("/")),
+        require_markdown=False,
+        user_id=user_id,
+    )
+    if target_resolved is not None and os.path.commonpath((resolved, target_resolved)) == resolved:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="target_folder must not be inside the export directory",
+        )
+    # codeql[py/path-injection] — resolved is vault-confined by resolve_confined_source_path (realpath+commonpath)
+    report = notion_import.run_import(resolved, target, dry_run=payload.dry_run, user_id=user_id)
+    return {
+        "export_path": resolved,
+        "target_folder": target,
+        "dry_run": payload.dry_run,
+        **report,
+    }
+
+
+# Browsers disagree on the zip media type (application/zip on Chrome,
+# application/octet-stream on Safari, x-zip-compressed elsewhere) — the gate
+# is the PK magic + valid-zipfile check downstream, not the declared type.
+_NOTION_ZIP_CONTENT_TYPES = {
+    "application/zip",
+    "application/x-zip-compressed",
+    "multipart/x-zip",
+    "application/octet-stream",
+}
+
+
+@router.post("/import/notion/upload")
+async def import_notion_export_upload(
+    file: UploadFile = File(...),
+    target_folder: Annotated[str | None, Form(max_length=255)] = None,
+    dry_run: Annotated[bool, Form()] = False,
+    user_id: int = Depends(get_current_user_or_internal),
+) -> Any:
+    """Import a zipped Notion "Markdown & CSV" export uploaded from the UI (#2527).
+
+    Streams the body under the ``upload_max_file_bytes`` cap — this route is
+    exempt from the global JSON body cap (``BodySizeLimitMiddleware``) and
+    enforces its own streamed gate like ``routers/upload.py`` — then unzips
+    into a hidden staging dir inside the vault (``/.joidy-notion-import-*``:
+    hidden segments are ignored by the vault watcher), runs the same
+    ``run_import`` pipeline as ``POST /vault/import/notion`` and always
+    removes the staging dir afterwards. Unsafe zip members (absolute paths,
+    ``..`` traversal, symlinks, decompression bombs) abort with 400 before a
+    single byte is extracted.
+    """
+    content_type = (file.content_type or "application/octet-stream").split(";")[0].strip().lower()
+    if content_type not in _NOTION_ZIP_CONTENT_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="El archivo debe ser un .zip de export de Notion",
+        )
+
+    vault_root = get_effective_vault_path(user_id)
+    vault_real = os.path.realpath(vault_root) if vault_root else ""
+    if not vault_real or not os.path.isdir(vault_real):
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Vault not ready")
+
+    target = validate_managed_folder(target_folder, notion_import.DEFAULT_TARGET_FOLDER)
+    # Hidden staging dir inside the vault: mkdtemp anchors it under the real
+    # vault root, and the dot prefix keeps it out of the watcher (#2527).
+    staging = tempfile.mkdtemp(prefix=".joidy-notion-import-", dir=vault_real)
+    try:
+        zip_path = os.path.join(staging, "export.zip")
+        extract_dir = os.path.join(staging, "tree")
+        os.makedirs(extract_dir)
+
+        # Same streamed gate as routers/upload._save_upload (#2273): the body
+        # cap middleware exempts this route, so this loop is the only bound —
+        # it aborts the moment the running total crosses the limit.
+        received = 0
+        async with aiofiles.open(zip_path, "wb") as dst:
+            while chunk := await file.read(_UPLOAD_CHUNK_BYTES):
+                received += len(chunk)
+                if received > settings.upload_max_file_bytes:
+                    raise HTTPException(status_code=413, detail="Archivo demasiado grande")
+                await dst.write(chunk)
+
+        try:
+            export_root = await asyncio.to_thread(notion_import.extract_export_zip, zip_path, extract_dir)
+        except notion_import.UnsafeZipEntryError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+        report = await asyncio.to_thread(
+            notion_import.run_import, export_root, target, dry_run=dry_run, user_id=user_id
+        )
+        return {
+            "filename": file.filename or "export.zip",
+            "target_folder": target,
+            "dry_run": dry_run,
+            **report,
+        }
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)

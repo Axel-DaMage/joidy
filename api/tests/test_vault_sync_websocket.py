@@ -234,6 +234,246 @@ class TestVaultSyncedBroadcast(VaultSyncBroadcastTestBase):
                 _teardown_client(client)
 
 
+class TestVaultEchoSuppression(VaultSyncBroadcastTestBase):
+    """Watcher echoes of Joidy's own writes must not broadcast (#2620).
+
+    Every ``write_to_vault`` output round-trips through the watcher ~2s
+    later as a ``from_vault`` PUT carrying the same file bytes. An
+    identical payload is an echo: it must not broadcast ``vault_synced``
+    and must not flip ``note.source`` to "obsidian".
+    """
+
+    def _create_joidy_vault_note(self, client, *, content: str = "milk\neggs\n\n# Tags: [[work]]") -> dict:
+        """Create a Joidy-authored note backed by a vault file."""
+        res = client.post(
+            "/notes/",
+            json={
+                "title": "Joidy Note",
+                "content": content,
+                "tags": ["work"],
+                "source": "joidy",
+                "source_path": "/vault/echo-note.md",
+            },
+        )
+        self.assertEqual(res.status_code, 201)
+        note: dict = res.json()
+        return note
+
+    def test_watcher_echo_broadcasts_nothing_and_flips_nothing(self) -> None:
+        with self.Session() as db:
+            client = _build_client(db)
+            try:
+                created = self._create_joidy_vault_note(client)
+                note_id = created["id"]
+
+                with (
+                    patch("routers.websocket.broadcast_vault_synced") as mock_vault,
+                    patch("routers.websocket.broadcast_note_updated") as mock_updated,
+                ):
+                    # The watcher re-sends the file Joidy just wrote. Its
+                    # derived fields legitimately differ from the stored
+                    # note — the title falls back to the filename stem and
+                    # the ``# Tags: [[work]]`` line is not a ``#tag`` — but
+                    # identical content + source_path is still an echo, so
+                    # none of it is applied and no frame fires.
+                    res = client.put(
+                        f"/notes/{note_id}",
+                        json={
+                            "title": "Echo Note",
+                            "content": "milk\neggs\n\n# Tags: [[work]]",
+                            "tags": [],
+                            "source": "obsidian",
+                            "source_path": "/vault/echo-note.md",
+                        },
+                        headers=_WORKER_HEADERS,
+                    )
+                    self.assertEqual(res.status_code, 200)
+                    mock_vault.assert_not_called()
+                    mock_updated.assert_not_called()
+
+                note = db.get(Note, note_id)
+                assert note is not None
+                self.assertEqual(note.source, "joidy")
+                self.assertEqual(note.title, "Joidy Note")
+                self.assertEqual([nt.tag.name for nt in note.tags], ["work"])
+            finally:
+                _teardown_client(client)
+
+    def test_watcher_echo_on_goal_marker_note(self) -> None:
+        """Notes carrying ``# Objetivo:`` markers (sync_goals_from_note)
+        get the same echo suppression (#2620 AC: objectives)."""
+        with self.Session() as db:
+            client = _build_client(db)
+            try:
+                created = self._create_joidy_vault_note(
+                    client,
+                    content="# Objetivo: Save money\n\nTrack expenses weekly.",
+                )
+                note_id = created["id"]
+
+                with (
+                    patch("routers.websocket.broadcast_vault_synced") as mock_vault,
+                    patch("routers.websocket.broadcast_note_updated") as mock_updated,
+                ):
+                    res = client.put(
+                        f"/notes/{note_id}",
+                        json={
+                            "title": "Joidy Note",
+                            "content": "# Objetivo: Save money\n\nTrack expenses weekly.",
+                            "tags": ["work"],
+                            "source": "obsidian",
+                            "source_path": "/vault/echo-note.md",
+                        },
+                        headers=_WORKER_HEADERS,
+                    )
+                    self.assertEqual(res.status_code, 200)
+                    mock_vault.assert_not_called()
+                    mock_updated.assert_not_called()
+
+                note = db.get(Note, note_id)
+                assert note is not None
+                self.assertEqual(note.source, "joidy")
+            finally:
+                _teardown_client(client)
+
+    def test_watcher_real_change_still_broadcasts(self) -> None:
+        """A genuine external vault change broadcasts vault_synced (#2620)."""
+        with self.Session() as db:
+            client = _build_client(db)
+            try:
+                created = self._create_joidy_vault_note(client)
+                note_id = created["id"]
+
+                with (
+                    patch("routers.websocket.broadcast_vault_synced") as mock_vault,
+                    patch("routers.websocket.broadcast_note_updated") as mock_updated,
+                ):
+                    res = client.put(
+                        f"/notes/{note_id}",
+                        json={
+                            "title": "Joidy Note",
+                            "content": "milk\neggs\nbutter — added in Obsidian\n\n# Tags: [[work]]",
+                            "tags": ["work"],
+                            "source": "obsidian",
+                            "source_path": "/vault/echo-note.md",
+                        },
+                        headers=_WORKER_HEADERS,
+                    )
+                    self.assertEqual(res.status_code, 200)
+                    mock_vault.assert_called_once()
+                    mock_updated.assert_not_called()
+
+                # The content changed, but provenance did not: a vault write
+                # can never re-provenance a Joidy-authored note, so later
+                # Joidy edits still broadcast ``note_updated`` (#2620).
+                note = db.get(Note, note_id)
+                assert note is not None
+                self.assertIn("butter", note.content)
+                self.assertEqual(note.source, "joidy")
+            finally:
+                _teardown_client(client)
+
+    def test_joidy_edit_after_echo_broadcasts_note_updated(self) -> None:
+        """End-to-end regression: after a suppressed echo, a normal Joidy
+        edit must emit ``note_updated`` — not ``vault_synced`` (#2620)."""
+        with self.Session() as db:
+            client = _build_client(db)
+            try:
+                created = self._create_joidy_vault_note(client)
+                note_id = created["id"]
+
+                # Watcher echo first — must be suppressed silently.
+                client.put(
+                    f"/notes/{note_id}",
+                    json={
+                        "title": "Echo Note",
+                        "content": "milk\neggs\n\n# Tags: [[work]]",
+                        "tags": [],
+                        "source": "obsidian",
+                        "source_path": "/vault/echo-note.md",
+                    },
+                    headers=_WORKER_HEADERS,
+                )
+
+                with (
+                    patch("routers.websocket.broadcast_vault_synced") as mock_vault,
+                    patch("routers.websocket.broadcast_note_updated") as mock_updated,
+                ):
+                    res = client.put(
+                        f"/notes/{note_id}",
+                        json={"content": "milk\neggs\nbutter\n\n# Tags: [[work]]"},
+                    )
+                    self.assertEqual(res.status_code, 200)
+                    mock_updated.assert_called_once()
+                    mock_vault.assert_not_called()
+            finally:
+                _teardown_client(client)
+
+    def test_watcher_create_of_goal_file_is_skipped(self) -> None:
+        """A ``joidy_managed`` goal file lives in the managed objectives
+        folder — Goal-owned, not a note: the watcher POST answers a quiet
+        204 (the event is resolved, not an error) and creates nothing."""
+        with self.Session() as db:
+            client = _build_client(db)
+            try:
+                with (
+                    patch("routers.websocket.broadcast_vault_synced") as mock_vault,
+                    patch("routers.websocket.broadcast_note_created") as mock_created,
+                ):
+                    res = client.post(
+                        "/notes/",
+                        json={
+                            "title": "1 my-goal",
+                            "content": (
+                                "---\ngoal_id: 7\njoidy_managed: true\nstate: ACTIVE\n"
+                                "---\n# My Goal\n\nDescription here"
+                            ),
+                            "tags": [],
+                            "source": "obsidian",
+                            "source_path": "/vault/Objetivos/7_my-goal.md",
+                        },
+                        headers=_WORKER_HEADERS,
+                    )
+                    self.assertEqual(res.status_code, 204)
+                    mock_vault.assert_not_called()
+                    mock_created.assert_not_called()
+
+                self.assertEqual(db.query(Note).count(), 0)
+            finally:
+                _teardown_client(client)
+
+    def test_watcher_post_for_known_source_path_dedups_silently(self) -> None:
+        """A watcher POST for an already-tracked file hits create_note's
+        source_path dedup — returns the note, broadcasts nothing."""
+        with self.Session() as db:
+            client = _build_client(db)
+            try:
+                created = self._create_joidy_vault_note(client)
+                note_id = created["id"]
+
+                with (
+                    patch("routers.websocket.broadcast_vault_synced") as mock_vault,
+                    patch("routers.websocket.broadcast_note_created") as mock_created,
+                ):
+                    res = client.post(
+                        "/notes/",
+                        json={
+                            "title": "Echo Note",
+                            "content": "milk\neggs\n\n# Tags: [[work]]",
+                            "tags": [],
+                            "source": "obsidian",
+                            "source_path": "/vault/echo-note.md",
+                        },
+                        headers=_WORKER_HEADERS,
+                    )
+                    self.assertEqual(res.status_code, 201)
+                    self.assertEqual(res.json()["id"], note_id)
+                    mock_vault.assert_not_called()
+                    mock_created.assert_not_called()
+            finally:
+                _teardown_client(client)
+
+
 class TestSyncStatusEndpoint(VaultSyncBroadcastTestBase):
     """GET /sync/status returns last_sync_time, pending_conflicts, total_synced."""
 

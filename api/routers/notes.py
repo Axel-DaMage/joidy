@@ -10,7 +10,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, 
 from models.note import EmbeddingFailure, Note, NoteTag, Tag
 from pydantic import BaseModel, Field, field_validator
 from services.ai_status import ai_module_available
-from services.auth_service import verify_internal_token
+from services.auth_service import get_current_user_or_internal, verify_internal_token
 from services.embedding_service import (
     get_dead_letter_entries,
     get_retryable_embedding_notes,
@@ -19,6 +19,7 @@ from services.embedding_service import (
     trigger_embedding,
 )
 from services.http_client import http_client, internal_headers
+from services.joidy_vault_writer import is_objectives_vault_path, objectives_folder_name
 from services.note_service import (
     accept_ai_tag as accept_ai_tag_service,
 )
@@ -53,7 +54,7 @@ from services.pagination import add_pagination_headers
 from services.response_cache import invalidate_cache_groups
 from services.sanitizer import MAX_TAG_LENGTH, sanitize_content, sanitize_tag, sanitize_title
 from services.vault_paths import normalize_source_path, resolve_confined_source_path
-from sqlalchemy import text
+from sqlalchemy import and_, not_, or_, text
 from sqlalchemy.orm import Session, defer, selectinload
 
 logger = logging.getLogger(__name__)
@@ -209,7 +210,7 @@ def _internal_service_request(request: Request) -> bool:
     return scheme.lower() == "bearer" and verify_internal_token(token)
 
 
-def _note_id_owning_resolved(db: Session, resolved: str, normalized: str | None = None) -> int | None:
+def _note_id_owning_resolved(db: Session, resolved: str, normalized: str | None = None, user_id: int = 1) -> int | None:
     """Id of the note whose stored ``source_path`` resolves to ``resolved``.
 
     Compares realpaths, not strings, so symlink aliases of the same file can
@@ -227,12 +228,18 @@ def _note_id_owning_resolved(db: Session, resolved: str, normalized: str | None 
     candidates = [resolved]
     if normalized and normalized != resolved:
         candidates.append(normalized)
-    candidate_rows = db.query(Note.id, Note.source_path).filter(Note.source_path.in_(candidates)).order_by(Note.id)
+    candidate_rows = (
+        db.query(Note.id, Note.source_path)
+        .filter(Note.user_id == user_id, Note.source_path.in_(candidates))
+        .order_by(Note.id)
+    )
     for note_id, stored in candidate_rows:
-        if stored and resolve_confined_source_path(stored) == resolved:
+        if stored and resolve_confined_source_path(stored, user_id=user_id) == resolved:
             return note_id
-    for note_id, stored in db.query(Note.id, Note.source_path).filter(Note.source_path.isnot(None)):
-        if stored and resolve_confined_source_path(stored) == resolved:
+    for note_id, stored in db.query(Note.id, Note.source_path).filter(
+        Note.user_id == user_id, Note.source_path.isnot(None)
+    ):
+        if stored and resolve_confined_source_path(stored, user_id=user_id) == resolved:
             return note_id
     return None
 
@@ -243,13 +250,14 @@ def _validated_source_path(
     *,
     note_id: int | None,
     writes_file: bool,
+    user_id: int = 1,
 ) -> None:
     """Reject an unsafe client-supplied ``source_path`` with a generic 400.
 
     The path must normalize onto the canonical vault domain and resolve,
     after ``realpath``, strictly inside the effective vault root as a ``.md``
     file outside hidden dirs (``.obsidian`` …) and hidden directories — so prefix
-    confusion, traversal, symlink escapes, and Joidy/Obsidian internals are
+    confusion, traversal, symlink escapes, and Joidy/editor internals are
     all refused (#1287, #1314).
 
     When the request could write the file (``writes_file`` — i.e. it did not
@@ -267,14 +275,14 @@ def _validated_source_path(
     """
     if source_path is None:
         return
-    normalized = normalize_source_path(source_path)
+    normalized = normalize_source_path(source_path, user_id)
     if normalized is None:
         return
-    resolved = resolve_confined_source_path(normalized)
+    resolved = resolve_confined_source_path(normalized, user_id=user_id)
     if resolved is None:
         raise HTTPException(status_code=400, detail="Invalid source_path")
     if writes_file and os.path.exists(resolved):
-        owner_id = _note_id_owning_resolved(db, resolved, normalized)
+        owner_id = _note_id_owning_resolved(db, resolved, normalized, user_id)
         if owner_id is None or (note_id is not None and owner_id != note_id):
             raise HTTPException(status_code=400, detail="Invalid source_path")
 
@@ -287,10 +295,29 @@ def list_notes(
     tag: str | None = None,
     source_path: str | None = None,
     db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_or_internal),
 ) -> Any:
-    query = db.query(Note).options(defer(Note.content), selectinload(Note.tags).selectinload(NoteTag.tag))
+    query = (
+        db.query(Note)
+        .options(defer(Note.content), selectinload(Note.tags).selectinload(NoteTag.tag))
+        .filter(Note.user_id == user_id)
+    )
+    # Goal files under the managed objectives folder are never notes:
+    # hide any residual row from the tree/dashboard/search surfaces. It also
+    # makes the watcher lookup see them as unimported, so a stale row
+    # self-heals into the create-side 204 skip instead of retrying a 404.
+    objectives_folder = objectives_folder_name()
+    query = query.filter(
+        or_(
+            Note.source_path.is_(None),
+            and_(
+                not_(Note.source_path.startswith(f"{objectives_folder}/", autoescape=True)),
+                not_(Note.source_path.contains(f"/{objectives_folder}/", autoescape=True)),
+            ),
+        )
+    )
     if tag:
-        query = query.join(NoteTag).join(Tag).filter(Tag.name == tag.lower())
+        query = query.join(NoteTag).join(Tag).filter(Tag.user_id == user_id, Tag.name == tag.lower())
     if source_path:
         query = query.filter(Note.source_path == source_path)
     total = query.count()
@@ -300,7 +327,10 @@ def list_notes(
 
 
 @router.get("/source-paths")
-def list_source_paths(db: Session = Depends(get_db)) -> Any:
+def list_source_paths(
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_or_internal),
+) -> Any:
     """Every non-null ``source_path`` currently stored in the notes table.
 
     The vault worker's initial scan calls this once per (re)start to learn
@@ -312,7 +342,20 @@ def list_source_paths(db: Session = Depends(get_db)) -> Any:
     user JWTs and the worker's service token can read it. Registered
     before ``/{note_id}`` so the literal segment is not parsed as an id.
     """
-    rows = db.query(Note.source_path).filter(Note.source_path.isnot(None)).all()
+    # Same objectives-folder exclusion as ``list_notes``: the
+    # watcher's fingerprint check treats goal files as unimported, which
+    # resolves their next event through the create-side 204 skip.
+    objectives_folder = objectives_folder_name()
+    rows = (
+        db.query(Note.source_path)
+        .filter(
+            Note.user_id == user_id,
+            Note.source_path.isnot(None),
+            not_(Note.source_path.startswith(f"{objectives_folder}/", autoescape=True)),
+            not_(Note.source_path.contains(f"/{objectives_folder}/", autoescape=True)),
+        )
+        .all()
+    )
     return [row[0] for row in rows]
 
 
@@ -328,6 +371,7 @@ class SemanticSearchRequest(BaseModel):
 async def semantic_search(
     req: SemanticSearchRequest,
     db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_or_internal),
 ) -> Any:
     """Semantic search over note embeddings using pgvector cosine similarity (#353).
 
@@ -362,20 +406,21 @@ async def semantic_search(
 
     # 2. Query pgvector for similar notes — sync DB work runs off the event
     # loop (``asyncio.to_thread``) so a slow vector scan cannot stall it.
-    return await asyncio.to_thread(_semantic_search_db, db, embedding, req.threshold, req.limit)
+    return await asyncio.to_thread(_semantic_search_db, db, embedding, req.threshold, req.limit, user_id)
 
 
-def _semantic_search_db(db: Session, embedding: list, threshold: float, limit: int) -> dict:
+def _semantic_search_db(db: Session, embedding: list, threshold: float, limit: int, user_id: int = 1) -> dict:
     """pgvector similarity scan + note hydration — runs off the event loop."""
     rows = db.execute(
         text("""
             SELECT ne.note_id, ne.embedding <=> :embedding AS distance
             FROM note_embeddings ne
-            WHERE ne.embedding <=> :embedding <= :threshold
+            WHERE ne.user_id = :user_id
+              AND ne.embedding <=> :embedding <= :threshold
             ORDER BY ne.embedding <=> :embedding ASC
             LIMIT :limit
         """),
-        {"embedding": str(embedding), "threshold": threshold, "limit": limit},
+        {"embedding": str(embedding), "threshold": threshold, "limit": limit, "user_id": user_id},
     ).fetchall()
 
     note_ids = [row[0] for row in rows]
@@ -385,7 +430,7 @@ def _semantic_search_db(db: Session, embedding: list, threshold: float, limit: i
     notes = (
         db.query(Note)
         .options(defer(Note.content), selectinload(Note.tags).selectinload(NoteTag.tag))
-        .filter(Note.id.in_(note_ids))
+        .filter(Note.user_id == user_id, Note.id.in_(note_ids))
         .all()
     )
     note_map = {n.id: n for n in notes}
@@ -403,9 +448,20 @@ def _semantic_search_db(db: Session, embedding: list, threshold: float, limit: i
 
 
 @router.get("/{note_id}")
-def get_note(note_id: int, db: Session = Depends(get_db)) -> Any:
-    note = db.query(Note).options(selectinload(Note.tags).selectinload(NoteTag.tag)).filter(Note.id == note_id).first()
-    if not note:
+def get_note(
+    note_id: int,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_or_internal),
+) -> Any:
+    note = (
+        db.query(Note)
+        .options(selectinload(Note.tags).selectinload(NoteTag.tag))
+        .filter(Note.id == note_id, Note.user_id == user_id)
+        .first()
+    )
+    # Goal files (managed objectives folder) are Goal-owned, not notes —
+    # they answer not-found so the API can never expose them.
+    if not note or is_objectives_vault_path(note.source_path, user_id):
         raise HTTPException(status_code=404, detail="Note not found")
     return note_to_response(note)
 
@@ -418,6 +474,7 @@ def create_note(
     x_bulk_import: str | None = Header(default=None, alias="X-Bulk-Import"),
     x_from_vault: str | None = Header(default=None, alias="X-From-Vault"),
     db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_or_internal),
 ) -> Any:
     # Trust headers are honored only for the internal service token — a
     # regular client sending them gets the normal (stricter) write path.
@@ -435,7 +492,7 @@ def create_note(
         try:
             from services.inbox_service import next_inbox_capture_path
 
-            data.source_path = next_inbox_capture_path(db, data.title)
+            data.source_path = next_inbox_capture_path(db, data.title, user_id)
         except Exception:
             logger.exception("Failed to route inbox capture to the managed folder")
     _validated_source_path(
@@ -443,6 +500,7 @@ def create_note(
         data.source_path,
         note_id=None,
         writes_file=not from_vault,
+        user_id=user_id,
     )
     note, gami = create_note_service(
         db,
@@ -453,7 +511,17 @@ def create_note(
         source_path=data.source_path,
         rebuild_derived_data=not bulk_import,
         from_vault=from_vault,
+        user_id=user_id,
     )
+    if note is None or gami is None:
+        # Goal files live in the managed objectives folder — Goal-owned,
+        # never notes. Watcher traffic gets a quiet 204 (the event is
+        # resolved by design, not an error — a 4xx would make the watcher
+        # retry forever); a direct client write is refused like any
+        # non-vault source_path.
+        if from_vault:
+            return Response(status_code=204)
+        raise HTTPException(status_code=400, detail="Invalid source_path")
     background_tasks.add_task(trigger_embedding, note.id, note.content)
 
     return {**note_to_response(note), "gamification": vars(gami)}
@@ -468,6 +536,7 @@ def update_note(
     x_bulk_import: str | None = Header(default=None, alias="X-Bulk-Import"),
     x_from_vault: str | None = Header(default=None, alias="X-From-Vault"),
     db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_or_internal),
 ) -> Any:
     # Same internal-token gating as create_note (#1332).
     internal = _internal_service_request(request)
@@ -479,6 +548,7 @@ def update_note(
         data.source_path,
         note_id=note_id,
         writes_file=not from_vault,
+        user_id=user_id,
     )
     note, gami = update_note_service(
         db,
@@ -490,6 +560,7 @@ def update_note(
         source=source,
         rebuild_derived_data=not bulk_import,
         from_vault=from_vault,
+        user_id=user_id,
     )
     if note is None or gami is None:
         raise HTTPException(status_code=404, detail="Note not found")
@@ -499,8 +570,11 @@ def update_note(
 
 
 @router.post("/rebuild-derived", status_code=202)
-def rebuild_derived(db: Session = Depends(get_db)) -> Any:
-    rebuild_note_derived_data(db)
+def rebuild_derived(
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_or_internal),
+) -> Any:
+    rebuild_note_derived_data(db, user_id)
     # Rebuild mutates tag_cooccurrences + skills; the tag graph and skills
     # caches must not serve the pre-rebuild snapshot (#1522).
     invalidate_cache_groups("notes")
@@ -508,25 +582,37 @@ def rebuild_derived(db: Session = Depends(get_db)) -> Any:
 
 
 @router.post("/bulk-delete", status_code=200)
-def bulk_delete(data: BulkIds, db: Session = Depends(get_db)) -> Any:
+def bulk_delete(
+    data: BulkIds,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_or_internal),
+) -> Any:
     # Batched in note_service: one IN fetch + set-level deletes + one commit
     # instead of a per-note query/commit loop (#1520).
-    deleted = bulk_delete_notes_service(db, data.ids)
+    deleted = bulk_delete_notes_service(db, data.ids, user_id)
     return {"deleted": deleted, "total": len(data.ids)}
 
 
 @router.post("/bulk-tag", status_code=200)
-def bulk_tag(data: BulkTagRequest, db: Session = Depends(get_db)) -> Any:
+def bulk_tag(
+    data: BulkTagRequest,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_or_internal),
+) -> Any:
     # Invalidation lives inside bulk_tag_notes_service (#1522) — same as the
     # single-note paths whose writes self-invalidate in note_service.
-    added = bulk_tag_notes_service(db, data.ids, data.tags)
+    added = bulk_tag_notes_service(db, data.ids, data.tags, user_id)
     return {"added": added, "notes": len(data.ids), "tags": data.tags}
 
 
 @router.post("/bulk-untag", status_code=200)
-def bulk_untag(data: BulkTagRequest, db: Session = Depends(get_db)) -> Any:
+def bulk_untag(
+    data: BulkTagRequest,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_or_internal),
+) -> Any:
     # Same as bulk_tag: invalidation lives inside the service (#1522).
-    removed = bulk_untag_notes_service(db, data.ids, data.tags)
+    removed = bulk_untag_notes_service(db, data.ids, data.tags, user_id)
     return {"removed": removed, "notes": len(data.ids), "tags": data.tags}
 
 
@@ -535,6 +621,7 @@ def delete_note_by_source_path(
     source_path: str = Query(..., max_length=1000),
     expected_updated_at: str | None = Query(default=None, max_length=64),
     db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_or_internal),
 ) -> Any:
     """Atomically delete the note whose ``source_path`` matches (#1302).
 
@@ -551,13 +638,13 @@ def delete_note_by_source_path(
     "by-path" would otherwise be swallowed by the ``{note_id}`` route and
     rejected as a 422.
     """
-    normalized = normalize_source_path(source_path)
-    if normalized is None or resolve_confined_source_path(normalized) is None:
+    normalized = normalize_source_path(source_path, user_id)
+    if normalized is None or resolve_confined_source_path(normalized, user_id=user_id) is None:
         # Generic detail — distinguishing "outside vault" from "missing"
         # would leak a file-existence oracle (#1314).
         raise HTTPException(status_code=400, detail="Invalid source_path")
 
-    note = db.query(Note).filter(Note.source_path == normalized).with_for_update().first()
+    note = db.query(Note).filter(Note.source_path == normalized, Note.user_id == user_id).with_for_update().first()
     if note is None:
         raise HTTPException(status_code=404, detail="Note not found")
 
@@ -574,15 +661,19 @@ def delete_note_by_source_path(
             raise HTTPException(status_code=409, detail="Note changed since lookup")
 
     note_id = note.id
-    deleted = delete_note_service(db, note_id)
+    deleted = delete_note_service(db, note_id, user_id=user_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Note not found")
     return {"deleted": note_id, "source_path": normalized}
 
 
 @router.delete("/{note_id}", status_code=204)
-def delete_note(note_id: int, db: Session = Depends(get_db)) -> None:
-    deleted = delete_note_service(db, note_id)
+def delete_note(
+    note_id: int,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_or_internal),
+) -> None:
+    deleted = delete_note_service(db, note_id, user_id=user_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Note not found")
 
@@ -593,22 +684,27 @@ def accept_ai_tag(
     background_tasks: BackgroundTasks,
     tag_name: str = Query(max_length=MAX_TAG_LENGTH),
     db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_or_internal),
 ) -> Any:
     clean_tag = sanitize_tag(tag_name)
     if not clean_tag:
         raise HTTPException(status_code=422, detail="Tag name is empty after sanitization")
-    tag, gami = accept_ai_tag_service(db, note_id, clean_tag)
+    tag, gami = accept_ai_tag_service(db, note_id, clean_tag, user_id)
     if tag is None or gami is None:
         raise HTTPException(status_code=404, detail="Note not found")
     return {"tag": clean_tag, "gamification": vars(gami)}
 
 
 @router.get("/{note_id}/backlinks")
-def get_backlinks(note_id: int, db: Session = Depends(get_db)) -> Any:
-    note = db.query(Note).filter(Note.id == note_id).first()
+def get_backlinks(
+    note_id: int,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_or_internal),
+) -> Any:
+    note = db.query(Note).filter(Note.id == note_id, Note.user_id == user_id).first()
     if not note:
         raise HTTPException(status_code=404, detail="Note not found")
-    backlinks = list_backlinks_service(db, note_id)
+    backlinks = list_backlinks_service(db, note_id, user_id)
     return [note_to_response(n) for n in backlinks]
 
 
@@ -617,17 +713,20 @@ def get_similar_notes(
     note_id: int,
     limit: int = Query(5, ge=1, le=100),
     db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_or_internal),
 ) -> Any:
     """Find semantically similar notes using pgvector cosine similarity (#393).
 
     Uses the note's stored embedding to find the top-K nearest neighbors.
     """
-    note = db.query(Note).filter(Note.id == note_id).first()
+    note = db.query(Note).filter(Note.id == note_id, Note.user_id == user_id).first()
     if not note:
         raise HTTPException(status_code=404, detail="Note not found")
     from models.note import NoteEmbedding
 
-    embedding_row = db.query(NoteEmbedding).filter(NoteEmbedding.note_id == note_id).first()
+    embedding_row = (
+        db.query(NoteEmbedding).filter(NoteEmbedding.note_id == note_id, NoteEmbedding.user_id == user_id).first()
+    )
     if not embedding_row or not embedding_row.embedding:
         return []
 
@@ -636,10 +735,16 @@ def get_similar_notes(
             SELECT ne.note_id, ne.embedding <=> :embedding AS distance
             FROM note_embeddings ne
             WHERE ne.note_id != :note_id
+              AND ne.user_id = :user_id
             ORDER BY ne.embedding <=> :embedding ASC
             LIMIT :limit
         """),
-        {"embedding": str(embedding_row.embedding), "note_id": note_id, "limit": limit},
+        {
+            "embedding": str(embedding_row.embedding),
+            "note_id": note_id,
+            "limit": limit,
+            "user_id": user_id,
+        },
     ).fetchall()
 
     note_ids = [row[0] for row in rows]
@@ -647,7 +752,10 @@ def get_similar_notes(
         return []
 
     notes = (
-        db.query(Note).options(selectinload(Note.tags).selectinload(NoteTag.tag)).filter(Note.id.in_(note_ids)).all()
+        db.query(Note)
+        .options(selectinload(Note.tags).selectinload(NoteTag.tag))
+        .filter(Note.user_id == user_id, Note.id.in_(note_ids))
+        .all()
     )
     note_map = {n.id: n for n in notes}
     results = []
@@ -668,24 +776,37 @@ def retry_failed_embeddings(
     background_tasks: BackgroundTasks,
     limit: int = 20,
     db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_or_internal),
 ) -> Any:
-    failures = get_retryable_embedding_notes(db, limit=limit)
+    failures = get_retryable_embedding_notes(db, limit=limit, user_id=user_id)
     queued = 0
     for note in failures:
         background_tasks.add_task(trigger_embedding, note.id, note.content)
         queued += 1
 
     db.commit()
-    return {"queued": queued, "remaining_failures": db.query(EmbeddingFailure).count()}
+    return {
+        "queued": queued,
+        "remaining_failures": db.query(EmbeddingFailure).filter(EmbeddingFailure.user_id == user_id).count(),
+    }
 
 
 @router.get("/embeddings/dead-letters")
-def list_dead_letters(limit: int = 50, db: Session = Depends(get_db)) -> Any:
+def list_dead_letters(
+    limit: int = 50,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_or_internal),
+) -> Any:
     """List embedding failures that exceeded max retry attempts."""
-    entries = get_dead_letter_entries(db, limit=limit)
+    entries = get_dead_letter_entries(db, limit=limit, user_id=user_id)
     note_ids = [e["note_id"] for e in entries]
     notes = (
-        {n.id: n.title for n in db.query(Note.id, Note.title).filter(Note.id.in_(note_ids)).all()} if note_ids else {}
+        {
+            n.id: n.title
+            for n in db.query(Note.id, Note.title).filter(Note.user_id == user_id, Note.id.in_(note_ids)).all()
+        }
+        if note_ids
+        else {}
     )
     for e in entries:
         e["note_title"] = notes.get(e["note_id"])
@@ -693,15 +814,22 @@ def list_dead_letters(limit: int = 50, db: Session = Depends(get_db)) -> Any:
 
 
 @router.post("/embeddings/dead-letters/{note_id}/reset")
-def reset_dead_letter(note_id: int, db: Session = Depends(get_db)) -> Any:
+def reset_dead_letter(
+    note_id: int,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_or_internal),
+) -> Any:
     """Reset a dead-lettered embedding failure so it can be retried."""
-    if not reset_dead_letter_entry(db, note_id):
+    if not reset_dead_letter_entry(db, note_id, user_id):
         raise HTTPException(status_code=404, detail="Dead letter entry not found")
     return {"status": "reset", "note_id": note_id}
 
 
 @router.delete("/embeddings/dead-letters")
-def purge_all_dead_letters(db: Session = Depends(get_db)) -> Any:
+def purge_all_dead_letters(
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_or_internal),
+) -> Any:
     """Remove all dead-lettered embedding failures."""
-    count = purge_dead_letters(db)
+    count = purge_dead_letters(db, user_id)
     return {"purged": count}

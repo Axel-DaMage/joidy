@@ -5,6 +5,7 @@
     "notes": "Notes",
     "graph": "Graph",
     "skills": "Skills",
+    "paths": "Paths",
     "ai": "AI",
     "goals": "Goals",
     "streaks": "Streaks",
@@ -316,10 +317,16 @@
       "watchStopped": "Watch stopped",
       "watchError": "Could not update the watch",
       "watchTopicLabel": "Pub/Sub topic",
-      "watchTopicHint": "Push notifications need a Pub/Sub topic. Create one in Google Cloud Console (Pub/Sub → Topics) and paste its full resource name here.",
-      "watchTopicLink": "Google Cloud Pub/Sub",
       "watchTopicSaved": "Pub/Sub topic saved",
-      "watchTopicError": "Could not save the Pub/Sub topic"
+      "watchTopicError": "Could not save the Pub/Sub topic",
+      "watchTopicInvalid": "Invalid format — expected projects/<project>/topics/<topic>",
+      "pushGuideTitle": "Set up push notifications",
+      "pushStep1": "Pick or create a Google Cloud project and enable the Gmail API on it — use the same project as your OAuth client.",
+      "pushStep1Link": "Enable the Gmail API",
+      "pushStep2": "Create a Pub/Sub topic in that project (Pub/Sub → Topics → Create topic) and paste its full resource name below.",
+      "pushStep2Link": "Open Pub/Sub topics",
+      "pushStep3": "On the topic, open Permissions and grant the Pub/Sub Publisher role to gmail-api-push@system.gserviceaccount.com — skipping this makes watch registration fail silently.",
+      "pushStep4": "Google delivers push events over HTTPS, so your Joidy API must be publicly reachable for real-time delivery (in local dev, expose it with a tunnel like cloudflared or ngrok). Polling keeps working either way."
     },
     "accounts": {
       "title": "Connected mailboxes",
@@ -403,7 +410,7 @@
     "previousStep": "Previous step",
     "nextStep": "Next step",
     "skipForNow": "Skip for now",
-    "configureObsidian": "Configure Obsidian",
+    "configureObsidian": "Configure vault",
     "interactHint": "The highlighted item is live — click it to try it now, or press Next to keep going.",
     "welcome": {
       "title": "Welcome to Joidy",
@@ -412,7 +419,7 @@
     },
     "notes": {
       "title": "Create your first note",
-      "content": "On the Notes page you can create and organize your knowledge. Each note supports tags, icons, and colors, and syncs with your Obsidian vault.",
+      "content": "On the Notes page you can create and organize your knowledge. Each note supports tags, icons, and colors, and syncs with your vault.",
       "hint": "Tap Notes in the sidebar to continue."
     },
     "tags": {
@@ -431,8 +438,8 @@
       "hint": "Tap Streaks in the sidebar to continue."
     },
     "obsidian": {
-      "title": "Connect Obsidian (optional)",
-      "content": "Joidy syncs with your Obsidian vault to keep your notes in Markdown format. You can set it up now from Settings, or skip this step and do it later.",
+      "title": "Connect your vault (optional)",
+      "content": "Joidy syncs with your vault to keep your notes in Markdown format. You can set it up now from Settings, or skip this step and do it later.",
       "hint": "Tap the Settings gear in the header to finish, or use the buttons below."
     }
   },
@@ -442,6 +449,7 @@
       "appearance": "Appearance",
       "advanced": "Advanced",
       "editor": "Editor",
+      "shortcuts": "Keyboard shortcuts",
       "vault": "Vault",
       "git-sync": "Git Sync",
       "integrations": "Integrations",
@@ -449,20 +457,23 @@
       "app": "App",
       "desktop": "Desktop",
       "session": "Session",
+      "users": "Users",
       "services": "Services",
       "developer": "Developer"
     },
     "descriptions": {
       "appearance": "Theme, time format, language, accent colors and icons.",
       "advanced": "Metadata, hidden folders, trash and the tags line.",
-      "editor": "Vim mode for the markdown editor.",
-      "vault": "Obsidian vault location and write mode.",
+      "editor": "Editing mode, vim, font, spellcheck, wrapping, typewriter and autosave.",
+      "shortcuts": "Rebind app and editor shortcuts. Changes sync with your account.",
+      "vault": "Vault location and write mode.",
       "git-sync": "Link the vault to GitHub and configure automatic commit, push, and pull.",
       "integrations": "Connections to GitHub, Google, Strava, contacts and Spotify.",
       "ai": "AI keys and models (Gemini, OpenAI-compatible, embeddings).",
       "app": "Install Joidy as an app on your device.",
       "desktop": "Desktop app version and updates.",
       "session": "Current user and sign out.",
+      "users": "Manage user accounts (admin only).",
       "services": "Status and control of Joidy services.",
       "developer": "Repository and development mode."
     },
@@ -480,19 +491,50 @@
       "downloadingPercent": "Downloading… {percent}%",
       "installed": "Update installed — restart to apply it",
       "restart": "Restart now",
-      "error": "Could not check for updates"
+      "error": "Could not check for updates",
+      "closeToTray": "Keep running in background",
+      "closeToTrayHint": "Closing the window keeps Joidy running in the system tray. Use the tray icon to show or quit the app."
     },
     "vault": {
       "inboxFolder": "Vault inbox folder",
-      "inboxFolderHint": "Managed folder inside your vault where quick captures and notes you drop from Obsidian land. Created automatically; changing the name renames (or adopts) the folder without deleting anything.",
+      "inboxFolderHint": "Managed folder inside your vault where quick captures and notes you drop from your editor land. Created automatically; changing the name renames (or adopts) the folder without deleting anything.",
+      "templatesFolder": "Templates folder",
+      "templatesFolderHint": "Vault folder your note templates live in (.md files). Insert them from the command palette → \"Insert template\"; supports {{date}}, {{time}} and {{title}} variables.",
       "directory": "Vault Directory",
       "directoryPlaceholder": "~/Documents/notes/my-vault",
       "dailyFolder": "Daily notes folder",
       "objectivesFolder": "Goals folder",
       "skillsFolder": "Skills folder",
       "dailyPlaceholder": "Example/Daily",
+      "dailyDateFormat": "Daily note date format",
+      "dailyDateFormatHint": "Preset used for daily-note filenames and titles. The frontmatter `date:` always stays ISO.",
+      "folderNewOption": "+ New folder…",
+      "folderPickExisting": "Choose existing",
+      "folderInvalid": "Not a valid vault-relative folder path.",
       "writeHint": "Joidy writes its generated files to the folders configured above. User notes are never overwritten.",
+      "foldersLoadError": "Could not load the vault folder list — the pickers below may not offer existing folders.",
       "directoryHint": "Path to your vault from your `home`. E.g. `~/Documents/notes/my-vault`. After saving, `joidy up` expands `~` automatically.",
+      "import": {
+        "title": "Import from Notion",
+        "targetFolder": "Target folder",
+        "pathLabel": "Staged export path",
+        "pathPlaceholder": "staging/notion-export",
+        "run": "Import",
+        "running": "Importing…",
+        "zipButton": "Choose Notion export (.zip)",
+        "dryRun": "Dry run (no writes)",
+        "hint": "Upload the .zip of a Notion \"Markdown & CSV\" export. User files are never overwritten.",
+        "advanced": "Advanced",
+        "pathHint": "For large exports that exceed the upload limit: unzip the export inside your vault and point this field at that folder, then press Import.",
+        "report": "Import report",
+        "dryRunReport": "Dry-run report — nothing was written",
+        "created": "{count} created",
+        "updated": "{count} updated",
+        "skipped": "{count} skipped",
+        "failed": "{count} failed",
+        "more": "+{count} more",
+        "error": "Import failed"
+      },
       "gitConditions": {
         "title": "Automation",
         "loading": "Loading conditions…",
@@ -562,17 +604,82 @@
     "editor": {
       "title": "Editor",
       "vimMode": "Vim mode",
-      "vimModeHint": "Modal NORMAL/INSERT editing in the markdown editor (hjkl, dd, yy, p, i, Esc).",
-      "vimModeTouchHint": "Not available on touch-only devices.",
       "on": "on",
-      "off": "off"
+      "off": "off",
+      "defaultMode": "Default mode",
+      "defaultModeHint": "Editing surface each note opens on.",
+      "modeVisual": "Visual",
+      "modeRaw": "Markdown",
+      "fontFamily": "Font family",
+      "fontMono": "Monospace",
+      "fontSans": "Sans-serif",
+      "fontSerif": "Serif",
+      "fontSize": "Font size",
+      "fontSizeHint": "Editor font size in pixels (10–24).",
+      "spellcheck": "Spellcheck",
+      "spellcheckHint": "Browser spellchecking in the note editor.",
+      "lineNumbers": "Line numbers",
+      "lineNumbersHint": "Line-number gutter in the raw editor.",
+      "wordWrap": "Word wrap",
+      "wordWrapHint": "Wrap long lines in the raw editor instead of scrolling sideways.",
+      "tabSize": "Tab size",
+      "tabSizeHint": "Tab display width in the raw editor.",
+      "typewriterMode": "Typewriter mode",
+      "typewriterModeHint": "Centered readable column with dimmed margins.",
+      "autosaveDelay": "Autosave delay",
+      "autosaveDelayHint": "Idle time before edits save automatically.",
+      "previewLabel": "Preview"
+    },
+    "shortcuts": {
+      "hint": "Click + to record a new binding. \"Ctrl\" means Ctrl on Windows/Linux or ⌘ on macOS. Conflicts are warnings — the first matching command wins.",
+      "vimHint": "Vim NORMAL/INSERT columns bind commands only while that mode is active. Vim’s own motions (hjkl, dd…) are fixed — bare-letter bindings there only fire while focus is outside the editor text, so prefer modifier chords.",
+      "groupGlobal": "Global",
+      "groupEditor": "Editor",
+      "colEditor": "Editor",
+      "colVimNormal": "Vim Normal",
+      "colVimInsert": "Vim Insert",
+      "customized": "{count} customized",
+      "resetAll": "Reset all",
+      "resetDefault": "Reset to default",
+      "addBinding": "Add binding",
+      "removeBinding": "Remove {chord}",
+      "unbound": "Unbound",
+      "recording": "Press keys…",
+      "bareChordRejected": "{chord} needs a modifier (Ctrl/⌘ or Alt) outside vim scopes.",
+      "conflict": "{chord} conflicts with {commands}"
     },
     "session": {
       "title": "Session",
       "logout": "Log out",
       "noUser": "No session",
       "loggedOut": "Signed out",
-      "hint": "Log out to go back to the login screen."
+      "hint": "Log out to go back to the login screen.",
+      "profileTitle": "Profile",
+      "username": "Username",
+      "usernamePh": "Your login name",
+      "saveProfile": "Save profile",
+      "profileSaved": "Profile updated",
+      "passwordTitle": "Change password",
+      "currentPassword": "Current password",
+      "newPassword": "New password",
+      "confirmPassword": "Confirm password",
+      "passwordMismatch": "Passwords do not match",
+      "passwordEmpty": "Enter a new password",
+      "changePassword": "Change password",
+      "passwordChanged": "Password updated",
+      "sessionsTitle": "Active sessions",
+      "sessionsLoading": "Loading sessions…",
+      "sessionEntry": "Session",
+      "currentDevice": "This device",
+      "lastActive": "Last active",
+      "firstSeen": "First seen",
+      "expires": "Expires",
+      "revoke": "Revoke",
+      "revokeOthers": "Revoke all others",
+      "sessionRevoked": "Session revoked",
+      "sessionsEmpty": "No active sessions found.",
+      "apiDown": "Profile and password management need the users API, which is not available on this backend yet.",
+      "sessionsApiDown": "The sessions API is not available on this backend yet."
     },
     "status": {
       "connected": "Connected",
@@ -656,14 +763,10 @@
       "hiddenFem": "hidden",
       "visible": "visible"
     },
-    "publicUrl": {
-      "title": "Public URL",
-      "placeholder": "https://notes.example.com",
-      "hint": "Externally reachable base URL of this Joidy instance. Share links and live-collaboration WebSockets use it so remote guests can connect; leave empty for local-only installs."
-    },
     "app": {
       "hint": "Install Joidy on your device for quick, offline access.",
-      "install": "Install Joidy"
+      "install": "Install Joidy",
+      "installed": "Joidy is installed on this device."
     },
     "iconPackDefault": "Lucide (Default)",
     "iconPack": "Icon Set (Emoji Alternative)",
@@ -704,7 +807,17 @@
       "openOauthApps": "Open GitHub Developer Settings to manage OAuth Apps",
       "patLabel": "Personal Access Token (PAT)",
       "clientIdLabel": "GitHub OAuth Client ID",
-      "clientSecretLabel": "GitHub OAuth Client Secret"
+      "clientSecretLabel": "GitHub OAuth Client Secret",
+      "reauthTitle": "Reconnect GitHub",
+      "reconnect": "Reconnect",
+      "reconnecting": "Reconnecting…",
+      "reauthCodeHint": "Enter this code on the GitHub page that just opened:",
+      "connectTitle": "Connect GitHub",
+      "enterCode": "Enter this code on the GitHub page to authorize Joidy:",
+      "copyCode": "Copy code",
+      "copied": "Copied",
+      "openGithub": "Open GitHub",
+      "waitingAuth": "Waiting for authorization on GitHub…"
     },
     "google": {
       "connected": "Google connected successfully",
@@ -718,6 +831,8 @@
       "testing": "Testing...",
       "testGmail": "Test Gmail",
       "connect": "Connect with Google",
+      "reauthRequired": "Reconnect required",
+      "reauthRequiredHint": "Google revoked the connection (expired grant). Reconnect to keep Calendar, Gmail and Contacts working.",
       "pasteCredentials": "Paste your Google Client ID and Secret, then save",
       "configure": "Configure",
       "advancedCredentials": "Advanced Google credentials (saved automatically when you Connect, or with Ctrl+S):",
@@ -748,7 +863,45 @@
       "shuttingDown": "Shutting down…",
       "confirmShutdown": "Confirm shutdown",
       "dockerUnavailable": "Docker is not available. Use the CLI (`joidy down`) to stop services.",
-      "hint": "Hibernate: stops AI Service and Worker (the API and the database stay available). Shut down: stops everything except the API and the database — use `joidy up` to restart."
+      "hint": "Hibernate: stops AI Service and Worker (the API and the database stay available). Shut down: stops everything except the API and the database — use `joidy up` to restart.",
+      "tunnelTitle": "Share tunnel (public note links)",
+      "tunnelStatusError": "Could not get the share tunnel status",
+      "tunnelDisabled": "Share tunnel is off — shared-note links only work on this network. Enable it to make them reachable from the internet (no router or firewall changes needed).",
+      "tunnelPending": "Share tunnel is enabled but has not registered a public URL yet — it appears here once cloudflared connects (see `joidy logs share-tunnel`).",
+      "tunnelCopy": "Copy public URL",
+      "tunnelHint": "Share links are exposed through an ephemeral `*.trycloudflare.com` tunnel that only serves shared-note pages — the URL changes on every restart and links from previous sessions stop working.",
+      "tunnelEnable": "Enable public access",
+      "tunnelEnableConfirm": "Confirm — expose shared notes publicly",
+      "tunnelDisable": "Disable public access",
+      "tunnelWorking": "Applying…",
+      "tunnelOnToast": "Share tunnel enabled — assigning a public URL",
+      "tunnelOffToast": "Share tunnel disabled",
+      "tunnelToggleError": "Could not update the share tunnel"
+    },
+    "roles": {
+      "admin": "Admin",
+      "editor": "Editor",
+      "commenter": "Commenter",
+      "viewer": "Viewer"
+    },
+    "users": {
+      "usernamePh": "New username",
+      "role": "Role",
+      "create": "Create user",
+      "createHint": "The new user chooses their password on first login.",
+      "created": "User \"{name}\" created",
+      "you": "you",
+      "passwordPending": "Password pending",
+      "active": "Active",
+      "inactive": "Inactive",
+      "revokeSessions": "Sign out everywhere",
+      "sessionsRevoked": "All sessions of \"{name}\" revoked",
+      "delete": "Delete user",
+      "deleteConfirm": "Delete \"{name}\"? This cannot be undone.",
+      "deleted": "User \"{name}\" deleted",
+      "empty": "No users found.",
+      "loading": "Loading users…",
+      "apiDown": "The users API is not available on this backend yet."
     }
   },
   "quickCapture": {
@@ -764,8 +917,12 @@
     "toggle": "Sticky note",
     "toggleTitle": "Sticky note — quick capture (Ctrl+Shift+N)",
     "minimize": "Minimize note",
+    "expand": "Expand sticky note",
+    "expandPreview": "Expand sticky note: {preview}",
+    "clear": "Clear sticky note",
+    "clearConfirmTitle": "Clear sticky note?",
+    "clearConfirmMessage": "This empties the sticky note draft. Notes you already saved are kept.",
     "placeholder": "Jot something down...",
-    "hint": "Ctrl+Enter to save · Esc minimizes",
     "defaultTitle": "Sticky note",
     "created": "Note created!",
     "error": "Could not create note"
@@ -779,10 +936,8 @@
       "title": "Startup",
       "loading": "Checking today's ritual…",
       "unavailable": "The daily ritual isn't available yet — it turns on when the startup service ships.",
-      "pending": "Your startup ritual is waiting for you.",
-      "in_progress": "Startup in progress — pick up where you left off.",
-      "completed": "Startup completed. Have a great day.",
-      "closed": "The day is closed. See you tomorrow.",
+      "valueProp": "Define your day in ~5 min",
+      "skipToday": "Skip for today",
       "status": {
         "pending": "Pending",
         "in_progress": "In progress",
@@ -807,11 +962,17 @@
       "title": "Today's goals",
       "empty": "Nothing planned for today yet.",
       "primary": "Primary",
+      "checkLabel": "Check off today: {name}",
+      "uncheckLabel": "Undo today's check: {name}",
       "source": {
         "ritual": "From your startup plan",
         "planned": "Planned for today",
         "active": "Active goals"
       }
+    },
+    "complete": {
+      "title": "Day complete",
+      "summary": "{streaks} streaks alive · {goals} goals checked"
     }
   },
   "mood": {
@@ -1161,7 +1322,7 @@
       "strava": "Strava",
       "tag": "Tags",
       "topic_connected": "Connections",
-      "note_imported_obsidian": "Obsidian",
+      "note_imported_obsidian": "Vault",
       "day_fully_planned": "Planning"
     },
     "goals": {
@@ -1445,10 +1606,9 @@
     "recent": "Recent",
     "calculator": "Calculator",
     "createFolderError": "Could not create the folder",
+    "renameFolderError": "Could not rename the folder",
     "expandAll": "Expand all",
     "collapseAll": "Collapse all",
-    "folderView": "Folder view",
-    "listView": "List view",
     "deselectAll": "Deselect all",
     "selectAll": "Select all",
     "addTags": "Tag",
@@ -1458,6 +1618,43 @@
     "resultCount": "{count, plural, one {# result} other {# results}}",
     "saveError": "Could not save the note. Please try again.",
     "momentaryTitle": "Ephemeral Draft"
+  },
+  "commands": {
+    "app": {
+      "commandPalette": "Toggle command palette",
+      "openSettings": "Open settings"
+    },
+    "editor": {
+      "save": "Save note",
+      "undo": "Undo",
+      "redo": "Redo",
+      "togglePreview": "Toggle preview",
+      "toggleWysiwyg": "Toggle raw / visual editor",
+      "toggleZen": "Toggle zen mode",
+      "exitZen": "Exit zen mode",
+      "prevNote": "Previous note",
+      "nextNote": "Next note",
+      "insertTemplate": "Insert template",
+      "format": {
+        "bold": "Format: bold",
+        "italic": "Format: italic",
+        "strikethrough": "Format: strikethrough",
+        "h1": "Format: heading 1",
+        "h2": "Format: heading 2",
+        "h3": "Format: heading 3",
+        "ul": "Format: bulleted list",
+        "ol": "Format: numbered list",
+        "link": "Format: link",
+        "quote": "Format: quote",
+        "code": "Format: code block"
+      },
+      "insertImage": "Insert image",
+      "insertFile": "Attach file",
+      "exportMarkdown": "Export note as Markdown",
+      "exportHtml": "Export note as HTML",
+      "copyMarkdown": "Copy note as Markdown",
+      "delete": "Delete note"
+    }
   },
   "treeContextMenu": {
     "newNoteHere": "New note here",
@@ -1645,18 +1842,28 @@
     "streakDays": "{days}-day streak!",
     "xpToLevel": "+{xp} XP to LVL {level}",
     "maxLevel": "MAX LEVEL",
-    "freezeAction": "Use a streak freeze",
-    "freezeTitle": "Streak freeze — protects your streak if you miss a day",
-    "freezeEmpty": "No streak freezes stocked yet",
     "freezeUsed": "Streak freeze equipped",
     "freezeError": "Could not use the streak freeze."
   },
-  "noteCard": {
-    "customize": "Customize",
-    "select": "Select note {title}"
-  },
   "modalDialog": {
     "close": "Close"
+  },
+  "integrations": {
+    "health": {
+      "navAlert": "An integration needs attention",
+      "offline": "Disconnected",
+      "offlineTitle": "{name} disconnected — open Settings to reconnect",
+      "disconnected": "{name} connection lost — reconnect in Settings",
+      "reauth": "{name} needs re-authorization — reconnect in Settings",
+      "recovered": "{name} is connected again",
+      "names": {
+        "github": "GitHub",
+        "google": "Google",
+        "gmail": "Gmail",
+        "spotify": "Spotify",
+        "strava": "Strava"
+      }
+    }
   },
   "iconPicker": {
     "title": "Icons",
@@ -1710,6 +1917,26 @@
     "fileUploaded": "File uploaded",
     "visualPlaceholder": "Write something... (autosaved)",
     "markdownPlaceholder": "Write in markdown... (autosaved, Ctrl+P to preview)",
+    "suggestNotesLabel": "Note suggestions",
+    "suggestCommandsLabel": "Slash commands",
+    "suggestNoNotes": "No matching notes",
+    "suggestNoCommands": "No matching commands",
+    "suggestCreate": "Create \"{title}\"",
+    "suggestCreateFailed": "Could not create the note",
+    "slash": {
+      "heading1": "Heading 1",
+      "heading2": "Heading 2",
+      "heading3": "Heading 3",
+      "bulletList": "Bulleted list",
+      "orderedList": "Numbered list",
+      "taskList": "Task list",
+      "quote": "Quote",
+      "callout": "Callout",
+      "codeBlock": "Code block",
+      "table": "Table",
+      "divider": "Divider",
+      "dailyNote": "Daily note link"
+    },
     "backlinks": "BACKLINKS",
     "relatedNotes": "RELATED NOTES (SEMANTIC)",
     "customizeIcon": "Customize icon",
@@ -1731,23 +1958,14 @@
     "close": "Close",
     "titlePlaceholder": "Goal title...",
     "contentPlaceholder": "Write in markdown... (auto-saved)",
-    "properties": "Properties",
-    "savingProps": "Saving…",
-    "propertiesEmpty": "Save the goal first to edit its properties.",
-    "deadline": "Deadline",
-    "created": "Created",
-    "completedAt": "Completed",
-    "milestones": "Milestones",
-    "progress": "Progress",
-    "linkedNotes": "Linked notes",
-    "autoTracking": "Auto-tracking",
     "tabEditor": "Editor",
-    "tabProperties": "Properties",
-    "paneSwitcher": "Editor panes",
     "editorPaneLabel": "Markdown editor",
-    "propertiesPaneLabel": "Goal properties",
     "markPending": "Mark as pending",
-    "deleteConfirmMessage": "Delete goal \"{title}\"? This action cannot be undone."
+    "deleteConfirmMessage": "Delete goal \"{title}\"? This action cannot be undone.",
+    "pomodoro": "Pomodoro",
+    "pomodoroDuration": "Pomodoro length",
+    "pomodoroLinked": "Session linked to this goal’s note",
+    "pomodoroCreateNote": "Create linked note"
   },
   "goalFilters": {
     "searchPlaceholder": "Search goals...",
@@ -1824,17 +2042,32 @@
     "emptyHint": "Ask about your notes, goals and progress. Joidy uses your personal context to answer.",
     "contactError": "Sorry, something went wrong while contacting the assistant.",
     "responseError": "Could not get a response from the assistant.",
-    "responseReady": "Assistant response ready"
+    "responseReady": "Assistant response ready",
+    "agentMode": "Agent mode (the assistant can use tools and propose actions)",
+    "agent": {
+      "approve": "Approve",
+      "approveAll": "Approve all actions",
+      "reject": "Reject",
+      "actionDone": "Action executed.",
+      "actionFailed": "The action could not be executed.",
+      "status": {
+        "pending": "Pending approval",
+        "executed": "Executed",
+        "rejected": "Rejected",
+        "failed": "Failed",
+        "expired": "Expired"
+      }
+    }
   },
   "conflict": {
     "title": "Sync Conflict",
     "file": "File",
     "local": "Local (Joidy)",
-    "remote": "Remote (Obsidian)",
+    "remote": "Remote (vault)",
     "keepLocal": "Keep Local",
-    "keepLocalDesc": "Discard Obsidian changes, keep Joidy",
+    "keepLocalDesc": "Discard vault changes, keep Joidy",
     "keepRemote": "Keep Remote",
-    "keepRemoteDesc": "Overwrite Joidy with Obsidian content",
+    "keepRemoteDesc": "Overwrite Joidy with vault content",
     "mergeManual": "Merge Manually",
     "mergeManualDesc": "Edit the combined content",
     "mergedContent": "Merged content",
@@ -1843,7 +2076,7 @@
     "resolving": "Resolving...",
     "resolve": "Resolve",
     "morePending": "{count, plural, one {# more pending conflict} other {# more pending conflicts}}",
-    "description": "Simultaneous changes to \"{title}\" were detected from Joidy and Obsidian. Choose how to resolve the conflict.",
+    "description": "Simultaneous changes to \"{title}\" were detected from Joidy and the vault. Choose how to resolve the conflict.",
     "resolved": "Conflict resolved",
     "resolveError": "Could not resolve the conflict",
     "pending": "{count, plural, one {# pending sync conflict} other {# pending sync conflicts}}"
@@ -1859,8 +2092,11 @@
     "confirmPassword": "Confirm Password",
     "back": "Back",
     "next": "Next",
-    "vaultTitle": "Connect your Vault (Optional)",
-    "vaultDesc": "If you use Obsidian, enter the path to your vault (e.g. ~/Documents/notes/my-vault). Otherwise, leave it blank and Joidy will use its internal storage.",
+    "vaultTitle": "Your Vault",
+    "vaultDesc": "Joidy works out of the box with its own vault — plain markdown, no external tools needed.",
+    "vaultUseDefault": "Use the default location (recommended)",
+    "vaultUseDefaultHint": "Joidy creates a ready-to-use vault for you. You can point to an existing folder later in Settings.",
+    "vaultAdvanced": "Advanced: use an existing folder",
     "vaultPath": "Vault Path (e.g. ~/Documents/notes/my-vault)",
     "vaultPathPlaceholder": "~/Documents/notes/my-vault",
     "vaultPathHint": "Example: ~/Documents/notes/my-vault — joidy up expands ~ automatically",
@@ -1929,7 +2165,14 @@
     "entering": "Logging in...",
     "enter": "Log in",
     "error": "Could not log in. Check your credentials and try again.",
-    "success": "Logged in successfully"
+    "success": "Logged in successfully",
+    "setPasswordHint": "This account was created by an administrator — set your password to continue.",
+    "newPassword": "New password",
+    "confirmPassword": "Confirm password",
+    "passwordMismatch": "Passwords do not match",
+    "passwordEmpty": "Enter a new password",
+    "setPassword": "Set password",
+    "passwordSet": "Password set — welcome!"
   },
   "focus": {
     "modeLabel": "Focus mode",
@@ -2030,7 +2273,8 @@
       "navigation": "Navigation",
       "actions": "Actions",
       "tags": "Tags",
-      "notes": "Notes"
+      "notes": "Notes",
+      "editor": "Editor"
     },
     "items": {
       "goDashboard": "Go to Dashboard",
@@ -2053,9 +2297,21 @@
       "toggleDevMode": "Toggle dev mode",
       "exportNotes": "Export notes",
       "exportHint": "Export",
+      "insertTemplate": "Insert template",
+      "insertTemplateHint": "Note",
       "closeDay": "Close day",
       "closeDayHint": "Ritual"
     }
+  },
+  "templates": {
+    "title": "Insert template",
+    "searchLabel": "Search templates",
+    "searchPlaceholder": "Search templates...",
+    "listLabel": "Templates",
+    "loading": "Loading templates…",
+    "loadError": "Could not load templates",
+    "noMatches": "No templates match",
+    "empty": "No templates found in \"{folder}\" — drop .md files into that vault folder."
   },
   "topicClusters": {
     "analyzing": "Analyzing...",
@@ -2230,13 +2486,77 @@
     "emptyTree": "Add 3+ notes with a tag to unlock a skill.",
     "empty": "No skills yet."
   },
+  "learn": {
+    "pageTitle": "Learning Paths",
+    "construction": "Under Construction",
+    "constructionHint": "Enable Dev Mode in Settings to access Learning Paths.",
+    "loading": "Loading learning paths…",
+    "loadError": "Couldn't load learning paths.",
+    "loadingGraph": "Loading graph…",
+    "empty": "No learning paths yet.",
+    "emptyHint": "Seeded curricula will appear here once the catalog loads.",
+    "pathNotFound": "Learning path not found.",
+    "backToPaths": "All paths",
+    "totals": "{concepts} concepts · {mastered} mastered · {available} available",
+    "nextUp": "Next up",
+    "continue": "Continue",
+    "masteredProgress": "{mastered}/{total} mastered",
+    "availableNow": "{count} available",
+    "searchConcepts": "Search concepts…",
+    "clearSearch": "Clear search",
+    "allStates": "All",
+    "noResults": "No concepts match.",
+    "legendHint": "Scroll to zoom · drag to pan · click a node for details",
+    "states": {
+      "locked": "Locked",
+      "available": "Available",
+      "mastered": "Mastered"
+    },
+    "graph": {
+      "summary": "Learning graph: {total} concepts — {mastered} mastered, {available} available, {locked} locked.",
+      "empty": "This path has no concepts yet.",
+      "expandHint": "+{count} hidden — click the badge to expand"
+    },
+    "detail": {
+      "checklist": "Study checklist",
+      "progress": "{done}/{total}",
+      "prereqCount": "{count} prerequisites",
+      "note": "Vault note: {path}",
+      "markMastered": "Mark as mastered",
+      "reset": "Reset progress",
+      "lockedHint": "Master the prerequisites first to unlock this concept.",
+      "mutationError": "The change could not be saved."
+    },
+    "study": {
+      "panelTitle": "Study session",
+      "timer": "Study timer",
+      "startFocus": "Start focus session",
+      "pause": "Pause timer",
+      "resume": "Resume timer",
+      "focusLockedHint": "Unlock this concept to start a linked session.",
+      "focusLinked": "Focus session linked to this concept",
+      "focusUnlinked": "Focus session active — not linked to this concept",
+      "focusOther": "Focus session active — linked to another concept",
+      "noItems": "No study items yet.",
+      "note": "Vault note",
+      "noteLoading": "Loading note…",
+      "noteError": "Couldn't load the vault note.",
+      "noteMissing": "The managed note isn't available — the vault may not be mounted.",
+      "evidence": "XP scales with evidence: checklist items, linked focus sessions and edits to the managed note.",
+      "xpAwarded": "+{xp} XP",
+      "masteredAt": "Mastered {date}",
+      "resetCount": "{count} resets",
+      "deleteProgress": "Delete progress",
+      "deleteTitle": "Delete concept progress?",
+      "deleteMessage": "Checklist state and mastery for this concept will be removed. The catalog concept is kept."
+    }
+  },
   "layout": {
     "testNotification": "Click for test notification",
     "testNotifInfo": "Test notification - Info",
     "testNotifSuccess": "Test notification - Success",
     "testNotifLevel": "Test notification - Level up!",
     "currentStatus": "Current status",
-    "globalTimer": "Global timer",
     "skipToContent": "Skip to main content",
     "offlineNotice": "Offline — changes are saved locally",
     "onlineNotice": "Connection restored",
@@ -2247,7 +2567,6 @@
     "openTasks": "Open current tasks",
     "openStreaks": "Open streaks",
     "noteCreated": "New note created: \"{title}\"",
-    "noteUpdated": "Note updated: \"{title}\"",
     "xpGained": "+{xp} XP!",
     "streakReached": "{days}-day streak! 🔥",
     "pendingStreaksToday": "You have {count} pending streaks today!",
@@ -2284,7 +2603,43 @@
     "estimatedCost": "Estimated cost:",
     "yes": "Yes",
     "no": "No",
-    "statusUnavailable": "Could not fetch status."
+    "statusUnavailable": "Could not fetch status.",
+    "memory": {
+      "title": "Agent memory",
+      "help": "Facts the agent remembers between conversations. Everything below stays on your instance and can be deleted at any time.",
+      "loading": "Loading memories…",
+      "loadError": "Could not load memories.",
+      "enabled": "Memory enabled",
+      "extraction": "Auto-extract memories from chats",
+      "categories": "Categories",
+      "kindLabel": "Memory category",
+      "contentPlaceholder": "e.g. I prefer concise answers",
+      "expiresLabel": "Expires on (optional)",
+      "expiresOn": "expires {date}",
+      "add": "Remember",
+      "filterLabel": "Filter by category",
+      "filterAll": "All categories",
+      "showExpired": "Show expired",
+      "empty": "No memories yet.",
+      "expired": "expired",
+      "edit": "Edit",
+      "forget": "Forget",
+      "forgetAll": "Forget all",
+      "forgetAllTitle": "Forget all memories?",
+      "forgetAllMessage": "This permanently deletes every stored agent memory. This cannot be undone.",
+      "export": "Export",
+      "kinds": {
+        "fact": "Fact",
+        "preference": "Preference",
+        "commitment": "Commitment",
+        "person": "Person"
+      },
+      "sources": {
+        "conversation": "chat",
+        "note": "note",
+        "manual": "manual"
+      }
+    }
   },
   "aiDisclosure": {
     "notice": "AI-generated — may be inaccurate. Data is sent to the configured AI provider.",
@@ -2317,7 +2672,6 @@
     "checkInAllBtn": "Check in all",
     "randomStreak": "Enter a random streak",
     "randomStreakBtn": "Random streak",
-    "selectStreakHint": "Select a streak to see details",
     "deleteStreak": "Delete streak",
     "deleteConfirmPrefix": "Are you sure you want to delete",
     "deleteConfirmSuffix": "?",
@@ -2421,7 +2775,6 @@
       "minute": "Minute",
       "inactive": "Inactive",
       "nextIn": "in {time}",
-      "emptyHint": "An alarm goes off at a set time, once or on the days you pick. Start from one of these and adjust it:",
       "suggestions": "Suggested alarms",
       "suggest": {
         "wake": "Wake up",
@@ -2438,12 +2791,6 @@
       "reset": "Reset",
       "plusOne": "+1 min",
       "done": "Done",
-      "hours": "Hours",
-      "minutes": "Minutes",
-      "seconds": "Seconds",
-      "hoursShort": "h",
-      "minutesShort": "m",
-      "secondsShort": "s",
       "stepUp": "Increase",
       "stepDown": "Decrease",
       "presets": "Presets",
@@ -2452,11 +2799,6 @@
       "longBreak": "Long break",
       "color": "Color",
       "colorDefault": "Default color",
-      "linkGoal": "Link goal",
-      "noGoal": "No goal",
-      "linkNote": "Link note",
-      "notePlaceholder": "Search notes…",
-      "awardXp": "Award XP",
       "awardXpHint": "Award focus-session XP when it finishes (≥20 min)",
       "repeat": "Auto-restart",
       "repeatHint": "Restart automatically each time it fires",
@@ -2479,8 +2821,7 @@
       "delta": "Diff",
       "copy": "Copy laps",
       "copied": "Laps copied to clipboard",
-      "currentLap": "Now",
-      "hint": "Time how long something takes and mark laps to compare."
+      "currentLap": "Now"
     },
     "alert": {
       "alarmTitle": "Alarm",
@@ -2497,8 +2838,6 @@
     },
     "now": {
       "title": "Now",
-      "idleTitle": "Nothing running",
-      "idleHint": "Pick a duration below and it starts counting right away.",
       "nextAlarm": "Next alarm at {time}, in {in}",
       "endsAt": "Ends at {time}",
       "others": "Also active",
@@ -2506,8 +2845,8 @@
     },
     "launcher": {
       "title": "New timer",
-      "options": "Options",
       "custom": "Other duration",
+      "durationPlaceholder": "25, 1:30 or 1:30:00",
       "namePlaceholder": "What is it for? (optional)",
       "oneMinute": "One minute",
       "shortTask": "Short task",
@@ -2822,8 +3161,8 @@
     "error": "Could not create the goal. Please try again.",
     "goalTitle": "Goal title",
     "description": "Description",
-    "temporalityLabel": "Temporalidad",
-    "measurementLabel": "Medición",
+    "temporalityLabel": "Frequency",
+    "measurementLabel": "Measurement",
     "targetValue": "Target value",
     "color": "Color",
     "temporality": {
@@ -2915,6 +3254,56 @@
         "label": "Launch",
         "title": "Launch your day",
         "hint": "All set. One last look and enter focus mode."
+      },
+      "goals_review": {
+        "label": "Goals review",
+        "title": "Review your goals",
+        "hint": "A quick pass over your active goals before the day starts."
+      },
+      "daily_note": {
+        "label": "Daily note",
+        "title": "Today's note",
+        "hint": "A scratchpad for the day — capture whatever you need.",
+        "exists": "Today's note is ready — {title}",
+        "pending": "It doesn't exist yet — open it to start writing.",
+        "notConfigured": "Daily notes aren't configured — opening takes you to Settings.",
+        "previewLabel": "Preview",
+        "open": "Open daily note"
+      },
+      "emails": {
+        "label": "Emails",
+        "title": "Morning mail",
+        "hint": "Triage what landed in your inbox overnight.",
+        "unread": "{count, plural, one {# unread} other {# unread}}",
+        "noUnread": "Inbox is clear — nothing unread.",
+        "unknown": "See what's waiting in your inbox.",
+        "open": "Open Gmail"
+      }
+    },
+    "routes": {
+      "label": "Startup mode",
+      "title": "How are you starting today?",
+      "hint": "Pick today's Startup route. You can change it anytime before finishing.",
+      "suggested": "Suggested",
+      "remember": "Remember my choice",
+      "change": "Change route",
+      "finishDay": "Start the day",
+      "finishEarly": "Finish startup",
+      "focus": {
+        "name": "Focus",
+        "desc": "The full pipeline: empty the inbox, choose goals, schedule and launch."
+      },
+      "admin": {
+        "name": "Admin",
+        "desc": "Orientation first: inbox, goals, note and mail — then plan if you want."
+      },
+      "light": {
+        "name": "Light",
+        "desc": "Just a check-in and your daily note."
+      },
+      "decide_later": {
+        "name": "Decide later",
+        "desc": "Clear the inbox and start the day; plan when you're ready."
       }
     },
     "choose": {
@@ -2968,6 +3357,22 @@
         "goal": "Goal",
         "vault_note": "Vault note"
       }
+    },
+    "goalsReview": {
+      "activeTitle": "Active goals",
+      "inboxLabel": "Goal inbox",
+      "createLabel": "Capture a new goal",
+      "createPlaceholder": "Goal title…",
+      "temporalityLabel": "Horizon",
+      "createAction": "Create",
+      "createError": "Couldn't create the goal.",
+      "activate": "Activate",
+      "snooze": "Snooze",
+      "dismiss": "Dismiss",
+      "openEditor": "Editor",
+      "openEditorHint": "Open the full editor in a new tab",
+      "allTriaged": "Goal inbox clear. Nice work!",
+      "triageError": "Couldn't update the goal."
     },
     "launch": {
       "blocks": "Scheduled blocks",
@@ -3054,10 +3459,10 @@
     "button": "Initialize vault on GitHub",
     "title": "Create GitHub repository for vault",
     "nameLabel": "Repository name",
-    "namePlaceholder": "my-obsidian-vault",
+    "namePlaceholder": "my-vault",
     "nameError": "Use lowercase letters, numbers, and hyphens (must start and end with a letter or number, at least 2 characters).",
     "descriptionLabel": "Description (optional)",
-    "descriptionPlaceholder": "Personal Obsidian vault synced with Joidy",
+    "descriptionPlaceholder": "Personal vault synced with Joidy",
     "visibilityLabel": "Visibility",
     "private": "Private",
     "public": "Public",
@@ -3121,10 +3526,15 @@
     "updateRoleError": "Error updating role",
     "revokeError": "Error revoking share link"
   },
+  "shareModal": {
+    "publicHint": "Share links are only reachable from your own devices for now.",
+    "publicEnable": "Make links publicly reachable",
+    "publicEnabling": "Enabling…",
+    "publicEnabled": "Public access enabled — links will work publicly in a few seconds.",
+    "publicEnableError": "Could not enable public access"
+  },
   "relativeTime": {
-    "today": "today",
     "yesterday": "yesterday",
-    "daysLong": "{count} days ago",
     "now": "now",
     "minutes": "{count}m ago",
     "hours": "{count}h ago",
@@ -3190,6 +3600,18 @@
     "plant_tree": {
       "title": "Tree",
       "description": "Your plant reaches the tree stage"
+    },
+    "first_concept_mastered": {
+      "title": "First Concept",
+      "description": "Master your first concept"
+    },
+    "ten_concepts_mastered": {
+      "title": "Scholar",
+      "description": "Master 10 concepts"
+    },
+    "path_complete": {
+      "title": "Pathfinder",
+      "description": "Complete a learning path"
     }
   },
   "colorNames": {
@@ -3207,7 +3629,11 @@
     "gold": "Gold",
     "green": "Green",
     "purple": "Purple",
-    "orange": "Orange"
+    "orange": "Orange",
+    "yellow": "Yellow",
+    "sky": "Sky blue",
+    "indigo": "Indigo",
+    "crimson": "Crimson"
   },
   "apiErrors": {
     "sessionExpired": "Your session has expired. Please log in again.",
@@ -3227,11 +3653,58 @@
     "roleTitle": "{name} ({role})"
   },
   "sharedNote": {
-    "loading": "Loading shared note…",
     "notFound": "Shared note not found",
     "missingToken": "Missing share token",
     "loadError": "Unable to load shared note",
     "canEdit": "Can edit",
-    "viewOnly": "View only"
+    "viewOnly": "View only",
+    "namePromptTitle": "Choose a display name",
+    "namePromptBody": "Other collaborators will see this name while you work on this note.",
+    "nameLabel": "Display name",
+    "namePlaceholder": "e.g. Alex",
+    "nameContinue": "Continue",
+    "continueAnonymously": "Continue anonymously",
+    "changeName": "Change display name",
+    "setName": "Set name"
+  },
+  "developer": {
+    "logLevelFrontend": "Frontend log level",
+    "logLevelDefault": "default",
+    "logLevelFrontendHint": "Console verbosity for this app (localStorage key 'joidy-log-level'). Takes effect after a reload.",
+    "logLevelBackend": "Backend log level",
+    "logLevelBackendHint": "API log verbosity. Persisted as LOG_LEVEL in .env; other services pick it up on restart.",
+    "logLevelRuntimeOnly": "Applied for this session only — could not persist to .env.",
+    "logLevelSaved": "Log level updated.",
+    "logLevelError": "Could not update the log level.",
+    "logs": "Service logs",
+    "level": "Log level",
+    "allLevels": "All levels",
+    "refresh": "Refresh",
+    "searchLogs": "Search logs…",
+    "noLogs": "No log file for this service yet — it appears once the service writes its first entry.",
+    "logsEmpty": "No matching log lines.",
+    "logsError": "Could not load logs.",
+    "showingLines": "Showing {shown} of {matched} lines",
+    "logTruncated": "older lines truncated",
+    "diagnostics": "Diagnostics",
+    "exportDiagnostics": "Download bundle",
+    "reportIssue": "Report issue",
+    "diagnosticsHint": "Exports versions, redacted environment, health checks and recent errors — safe to attach to a bug report (secrets are always stripped).",
+    "diagnosticsExported": "Diagnostics bundle downloaded.",
+    "diagnosticsError": "Could not build the diagnostics bundle.",
+    "agentContext": "Agent context",
+    "copyAgentContext": "Copy",
+    "agentContextHint": "Copies machine-readable context (log locations, ports, endpoints, docs) for AI agents working on this instance.",
+    "copied": "Copied to clipboard.",
+    "copyFailed": "Could not copy to clipboard.",
+    "contextError": "Could not fetch agent context.",
+    "debugInfo": "Debug info",
+    "debugError": "/debug unavailable (production mode).",
+    "docs": "Docs & troubleshooting",
+    "docsStartup": "Startup problems",
+    "docsApi": "API problems",
+    "docsWorker": "Worker problems",
+    "docsAi": "AI service problems",
+    "docsDb": "Database problems"
   }
 }

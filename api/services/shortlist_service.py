@@ -37,8 +37,7 @@ from models.calendar_task import CalendarTask
 from models.goal import Goal, GoalContext, GoalState, GoalTemporality
 from models.google_calendar_event import GoogleCalendarEvent
 from models.planning import PlanningAssignment
-from repositories import ConfigRepository
-from services import google_token_service
+from services import google_token_service, kv_settings
 from services.timezone_utils import get_local_now, get_user_tz
 from sqlalchemy import MetaData, Table, inspect
 from sqlalchemy.exc import SQLAlchemyError
@@ -221,19 +220,28 @@ def _carry_over_goal_ids(db: Session, user_id: int, today: date) -> set[int]:
 # ─── Signal readers ──────────────────────────────────────────────────────────
 
 
-def _assigned_today_goal_ids(db: Session, today: date) -> set[int]:
+def _assigned_today_goal_ids(db: Session, user_id: int, today: date) -> set[int]:
     """Goals already assigned to today via planning or a calendar task."""
-    assigned = {r.goal_id for r in db.query(PlanningAssignment.goal_id).filter(PlanningAssignment.date == today).all()}
+    assigned = {
+        r.goal_id
+        for r in db.query(PlanningAssignment.goal_id)
+        .filter(PlanningAssignment.user_id == user_id, PlanningAssignment.date == today)
+        .all()
+    }
     assigned |= {
         r.goal_id
         for r in db.query(CalendarTask.goal_id)
-        .filter(CalendarTask.date == today, CalendarTask.goal_id.isnot(None))
+        .filter(
+            CalendarTask.user_id == user_id,
+            CalendarTask.date == today,
+            CalendarTask.goal_id.isnot(None),
+        )
         .all()
     }
     return assigned
 
 
-def _completion_rate(db: Session, today: date) -> tuple[float | None, int, int]:
+def _completion_rate(db: Session, user_id: int, today: date) -> tuple[float | None, int, int]:
     """(rate | None, chosen count, completed count) over the last 7 days.
 
     APPROXIMATION until daily_sessions land: "chosen" = goals assigned to a
@@ -245,7 +253,11 @@ def _completion_rate(db: Session, today: date) -> tuple[float | None, int, int]:
     chosen = {
         r.goal_id
         for r in db.query(PlanningAssignment.goal_id)
-        .filter(PlanningAssignment.date >= start, PlanningAssignment.date < today)
+        .filter(
+            PlanningAssignment.user_id == user_id,
+            PlanningAssignment.date >= start,
+            PlanningAssignment.date < today,
+        )
         .distinct()
         .all()
     }
@@ -256,6 +268,7 @@ def _completion_rate(db: Session, today: date) -> tuple[float | None, int, int]:
     completed = (
         db.query(Goal.id)
         .filter(
+            Goal.user_id == user_id,
             Goal.id.in_(chosen),
             Goal.completed_at.isnot(None),
             Goal.completed_at >= start_dt,
@@ -267,8 +280,10 @@ def _completion_rate(db: Session, today: date) -> tuple[float | None, int, int]:
     return completed / len(chosen), len(chosen), completed
 
 
-def _json_setting(db: Session, storage_key: str) -> Any:
-    raw = ConfigRepository(db).get(storage_key)
+def _json_setting(db: Session, user_id: int, storage_key: str) -> Any:
+    # ``storage_key`` constants keep the historical ``user_settings:<name>``
+    # shape; kv_settings resolves them per-user (#2594).
+    raw = kv_settings.get(db, user_id, kv_settings.legacy_key(storage_key))
     if raw is None:
         return None
     try:
@@ -277,7 +292,7 @@ def _json_setting(db: Session, storage_key: str) -> Any:
         return None
 
 
-def _manual_secondary_limit(db: Session) -> int | None:
+def _manual_secondary_limit(db: Session, user_id: int = 1) -> int | None:
     """Manual override from Settings, or None when unset/invalid.
 
     Stored via ``PUT /user-settings/ritual_secondary_limit``; accepts a bare
@@ -285,7 +300,7 @@ def _manual_secondary_limit(db: Session) -> int | None:
     anything outside [0, MANUAL_LIMIT_MAX] so a corrupt blob falls back to
     the computed limit rather than breaking the ritual.
     """
-    value = _json_setting(db, MANUAL_LIMIT_STORAGE_KEY)
+    value = _json_setting(db, user_id, MANUAL_LIMIT_STORAGE_KEY)
     if isinstance(value, dict):
         value = value.get("value", value.get("limit"))
     if isinstance(value, bool) or not isinstance(value, int | float):
@@ -294,9 +309,9 @@ def _manual_secondary_limit(db: Session) -> int | None:
     return n if 0 <= n <= MANUAL_LIMIT_MAX else None
 
 
-def _pomodoro_minutes(db: Session) -> int:
+def _pomodoro_minutes(db: Session, user_id: int = 1) -> int:
     """Work-block length from the pomodoro prefs blob, default 25."""
-    prefs = _json_setting(db, POMODORO_PREFS_STORAGE_KEY)
+    prefs = _json_setting(db, user_id, POMODORO_PREFS_STORAGE_KEY)
     if isinstance(prefs, dict):
         work = prefs.get("workMins")
         if isinstance(work, int | float) and not isinstance(work, bool) and 1 <= work <= 180:
@@ -357,7 +372,11 @@ def _free_minutes_today(db: Session, user_id: int, today: date, now_local: datet
         if end > window_start and start < window_end:
             busy.append((max(start, window_start), min(end, window_end)))
 
-    for task in db.query(CalendarTask).filter(CalendarTask.date == today, CalendarTask.start_time.isnot(None)):
+    for task in db.query(CalendarTask).filter(
+        CalendarTask.user_id == user_id,
+        CalendarTask.date == today,
+        CalendarTask.start_time.isnot(None),
+    ):
         # start_time/end_time are Time columns — the model annotates them as
         # datetime, but the driver hands back ``time`` objects.
         task_start = cast("time", task.start_time)
@@ -383,10 +402,10 @@ def _capacity_limit(
     ``None`` limit when no calendar is connected — the capacity step does not
     apply and ``limit_source`` can never be ``capacity`` there.
     """
-    if not google_token_service.is_connected(db):
+    if not google_token_service.is_connected(db, user_id):
         return None, None, None
     free = _free_minutes_today(db, user_id, today, now_local)
-    pomodoro = _pomodoro_minutes(db)
+    pomodoro = _pomodoro_minutes(db, user_id)
     return free // pomodoro, free, pomodoro
 
 
@@ -444,9 +463,11 @@ def build_shortlist(
     resolved = _resolve_context(now_local, context)
 
     carry_ids = _carry_over_goal_ids(db, user_id, today)
-    assigned_ids = _assigned_today_goal_ids(db, today)
+    assigned_ids = _assigned_today_goal_ids(db, user_id, today)
 
-    active_q = db.query(Goal).filter(Goal.state == GoalState.ACTIVE, Goal.is_completed.is_(False))
+    active_q = db.query(Goal).filter(
+        Goal.user_id == user_id, Goal.state == GoalState.ACTIVE, Goal.is_completed.is_(False)
+    )
     active_count = active_q.count()
     # Candidate pool = the execution queue's pool: active, uncompleted goals
     # matching the resolved context (ANY goals appear in every queue).
@@ -459,6 +480,7 @@ def build_shortlist(
         pool += list(
             db.query(Goal)
             .filter(
+                Goal.user_id == user_id,
                 Goal.id.in_(missing_carry),
                 Goal.state.in_(_PLANNABLE_STATES),
                 Goal.is_completed.is_(False),
@@ -501,11 +523,11 @@ def build_shortlist(
     ranked = _rank_candidates(candidates)
     serialized = [_serialize_candidate(c) for c in ranked]
 
-    completion_rate, chosen_7d, completed_7d = _completion_rate(db, today)
+    completion_rate, chosen_7d, completed_7d = _completion_rate(db, user_id, today)
     capacity, free_minutes, pomodoro = _capacity_limit(db, user_id, today, now_local)
     limit, limit_source = resolve_secondary_limit(
         active_goal_count=active_count,
-        manual_override=_manual_secondary_limit(db),
+        manual_override=_manual_secondary_limit(db, user_id),
         completion_rate=completion_rate,
         capacity_limit=capacity,
     )

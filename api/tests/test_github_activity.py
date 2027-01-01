@@ -64,7 +64,7 @@ def test_fetch_weekly_activity_uses_events_and_caches(monkeypatch):
     monkeypatch.setattr(gh.settings, "github_username", "octo")
     calls = {"n": 0}
 
-    async def fake_events(login):
+    async def fake_events(login, token=None):
         calls["n"] += 1
         assert login == "octo"
         return [_ev("PushEvent", "2026-11-20")]
@@ -75,6 +75,29 @@ def test_fetch_weekly_activity_uses_events_and_caches(monkeypatch):
     assert first["available"] is True and first["source"] == "events" and first["login"] == "octo"
     assert first["weekly"][-1]["pushes"] == 1
     assert second is first and calls["n"] == 1
+    gh.clear_cache()
+
+
+def test_fetch_weekly_activity_coalesces_concurrent_misses(monkeypatch):
+    """Concurrent misses share a single upstream fetch (#2276)."""
+    gh.clear_cache()
+    monkeypatch.setattr(gh.settings, "github_token", "")
+    monkeypatch.setattr(gh.settings, "github_username", "octo")
+    calls = {"n": 0}
+
+    async def fake_events(login, token=None):
+        calls["n"] += 1
+        await asyncio.sleep(0.05)  # keep the miss open so callers overlap
+        return [_ev("PushEvent", "2026-11-20")]
+
+    monkeypatch.setattr(gh, "fetch_user_events", fake_events)
+
+    async def _run():
+        return await asyncio.gather(*(gh.fetch_weekly_activity(TODAY) for _ in range(4)))
+
+    results = asyncio.run(_run())
+    assert calls["n"] == 1
+    assert all(r is results[0] for r in results)
     gh.clear_cache()
 
 
@@ -97,7 +120,7 @@ def test_fetch_weekly_activity_reports_error_when_api_fails(monkeypatch):
     monkeypatch.setattr(gh.settings, "github_token", "")
     monkeypatch.setattr(gh.settings, "github_username", "octo")
 
-    async def boom(login):
+    async def boom(login, token=None):
         raise _http_error(403, {"x-ratelimit-remaining": "0"})
 
     monkeypatch.setattr(gh, "fetch_user_events", boom)
@@ -110,7 +133,7 @@ def test_fetch_weekly_activity_serves_stale_cache_on_failure(monkeypatch):
     monkeypatch.setattr(gh.settings, "github_token", "")
     monkeypatch.setattr(gh.settings, "github_username", "octo")
 
-    async def ok(login):
+    async def ok(login, token=None):
         return [_ev("PushEvent", "2026-11-20")]
 
     monkeypatch.setattr(gh, "fetch_user_events", ok)
@@ -119,7 +142,7 @@ def test_fetch_weekly_activity_serves_stale_cache_on_failure(monkeypatch):
     key = next(iter(gh._cache))
     gh._cache[key] = (gh._cache[key][0] - gh.CACHE_TTL - 1, first)
 
-    async def boom(login):
+    async def boom(login, token=None):
         raise _http_error(403, {"x-ratelimit-remaining": "0"})
 
     monkeypatch.setattr(gh, "fetch_user_events", boom)
@@ -173,10 +196,10 @@ def test_fetch_weekly_activity_prefers_graphql_with_token(monkeypatch):
     monkeypatch.setattr(gh.settings, "github_token", "t0ken")
     monkeypatch.setattr(gh.settings, "github_username", "")
 
-    async def fake_graphql(today, now):
+    async def fake_graphql(today, now, token=None):
         return "octo", gh.parse_graphql_weeks({}, gh.week_starts(today))
 
-    async def no_events(login):
+    async def no_events(login, token=None):
         raise AssertionError("Events API must not be used when GraphQL works")
 
     monkeypatch.setattr(gh, "fetch_graphql_weekly", fake_graphql)
@@ -191,13 +214,13 @@ def test_fetch_weekly_activity_falls_back_to_events_when_graphql_fails(monkeypat
     monkeypatch.setattr(gh.settings, "github_token", "t0ken")
     monkeypatch.setattr(gh.settings, "github_username", "octo")
 
-    async def bad_graphql(today, now):
+    async def bad_graphql(today, now, token=None):
         raise RuntimeError("graphql down")
 
-    async def fake_events(login):
+    async def fake_events(login, token=None):
         return [_ev("PushEvent", "2026-11-20")]
 
-    async def fake_login():
+    async def fake_login(token=None):
         return "octo"
 
     monkeypatch.setattr(gh, "fetch_graphql_weekly", bad_graphql)
@@ -217,7 +240,7 @@ def test_endpoint_prefers_api_activity(client: TestClient, monkeypatch):
         "truncated": False,
     }
 
-    async def fake():
+    async def fake(token=None, user_id=1):
         return payload
 
     monkeypatch.setattr("routers.analytics.fetch_weekly_activity", fake)
@@ -225,7 +248,7 @@ def test_endpoint_prefers_api_activity(client: TestClient, monkeypatch):
 
 
 def test_endpoint_falls_back_to_webhook_events(client: TestClient, monkeypatch):
-    async def none():
+    async def none(token=None, user_id=1):
         return None
 
     monkeypatch.setattr("routers.analytics.fetch_weekly_activity", none)
@@ -236,7 +259,7 @@ def test_endpoint_falls_back_to_webhook_events(client: TestClient, monkeypatch):
 
 
 def test_endpoint_reports_error_reason_with_webhook_fallback(client: TestClient, monkeypatch):
-    async def failed():
+    async def failed(token=None, user_id=1):
         return {
             "available": False,
             "source": None,
@@ -357,10 +380,10 @@ def test_fetch_weekly_activity_includes_summary_when_graphql_ok(monkeypatch):
     monkeypatch.setattr(gh.settings, "github_token", "t0ken")
     monkeypatch.setattr(gh.settings, "github_username", "")
 
-    async def fake_weekly(today, now):
+    async def fake_weekly(today, now, token=None):
         return "octo", []
 
-    async def fake_extras(login, today, now):
+    async def fake_extras(login, today, now, token=None):
         return {"marker": login}
 
     monkeypatch.setattr(gh, "fetch_graphql_weekly", fake_weekly)
