@@ -378,19 +378,24 @@ describe('WysiwygEditor suggest popup DOM interception (#2557)', () => {
   // Open the `[[` popup for real: insert the trigger, then move a focused DOM
   // selection past the token and let ProseMirror's own selectionchange →
   // onSelectionUpdate → refreshSuggest pipeline compute the caret position.
-  const openSuggest = async () => {
-    const { container, component } = render(WysiwygEditor, { content: 'body' });
+  const openSuggest = async (
+    props: Record<string, unknown> = {},
+    triggerText = ' [[Al'
+  ) => {
+    const { container, component } = render(WysiwygEditor, { content: 'body', ...props });
     await tick();
     const pm = container.querySelector('.tiptap-prose') as HTMLElement;
-    component.insertContent(' [[Al');
+    component.insertContent(triggerText);
     await tick();
     pm.focus();
     const textNode = pm.querySelector('p')!.firstChild!;
-    document.getSelection()!.setPosition(textNode, 4);
+    document
+      .getSelection()!
+      .setPosition(textNode, Math.min(4, textNode.textContent?.length ?? 0));
     document.dispatchEvent(new Event('selectionchange'));
     await tick();
     await tick();
-    return { pm };
+    return { pm, component };
   };
 
   const pressKey = (pm: HTMLElement, key: string) => {
@@ -505,5 +510,40 @@ describe('WysiwygEditor suggest popup DOM interception (#2557)', () => {
     expect(pm.getAttribute('aria-expanded')).toBe('false');
     expect(pm.getAttribute('aria-controls')).toBeNull();
     expect(pm.getAttribute('aria-activedescendant')).toBeNull();
+  });
+
+  it('omits aria-activedescendant while the menu shows its empty row (#2685)', async () => {
+    // No notes + empty `[[` query → the menu renders only the empty-state
+    // row, which has no option id to point at.
+    notesStore.set([]);
+    const { pm } = await openSuggest({}, ' [[');
+    const menu = document.querySelector('.esm-menu');
+    expect(menu).not.toBeNull();
+    expect(document.querySelector('.esm-empty')).not.toBeNull();
+    expect(document.querySelectorAll('.esm-option')).toHaveLength(0);
+
+    expect(pm.getAttribute('aria-expanded')).toBe('true');
+    expect(pm.getAttribute('aria-controls')).toBe(document.querySelector('.esm-list')?.id);
+    expect(pm.getAttribute('aria-activedescendant')).toBeNull();
+  });
+
+  it('serializes an accepted [[ suggestion as a live wikilink (#2687)', async () => {
+    const onContentChange = vi.fn();
+    const { pm } = await openSuggest({ onContentChange });
+    expect(document.querySelector('.esm-menu')).not.toBeNull();
+
+    // Enter accepts the first row (Alpha) — inserts `[[Alpha]]` as text.
+    pressKey(pm, 'Enter');
+    await tick();
+
+    // The markdown mirror debounces by 150ms — wait for the real timer.
+    await new Promise((r) => setTimeout(r, 250));
+    await tick();
+
+    const mirrored = onContentChange.mock.calls.map((c) => c[0] as string).join('\n');
+    // Pre-fix the mirror emitted \[\[Alpha\]\] — dead text extractWikilinks
+    // could never match. Now the link must survive verbatim.
+    expect(mirrored).toContain('[[Alpha]]');
+    expect(mirrored).not.toContain('\\[');
   });
 });

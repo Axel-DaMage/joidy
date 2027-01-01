@@ -112,6 +112,13 @@
   }
 </script>
 
+<!-- role=document (not button): the preview hosts enabled task checkboxes
+     and backlink buttons, so a button role would nest interactive elements
+     (#2685). Enter/Space and double-click still exit preview via the
+     handlers below — the tabindex/handlers are the intended "activate to
+     keep editing" convention, so the noninteractive-element lints are
+     suppressed deliberately. -->
+<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <div
   class="preview"
   bind:this={previewEl}
@@ -125,7 +132,7 @@
       previewMode = false;
     }
   }}
-  role="button"
+  role="document"
   tabindex="0"
 >
   <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized upstream (DOMPurify/escapeHtml) -->

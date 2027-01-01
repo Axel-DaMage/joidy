@@ -517,6 +517,56 @@ export function restoreCalloutMarkers(md: string): string {
 }
 
 /**
+ * Inverse of turndown's `\[`/`\]` escaping for wikilinks and embeds: literal
+ * `[[target]]` / `![[file]]` text in the editor document serializes as
+ * `\[\[target\]\]`, which {@link extractWikilinks} can no longer match — a
+ * WYSIWYG save would corrupt the Obsidian syntax, turning every link/embed
+ * into dead text and dropping its graph edge (#2687).
+ *
+ * The escaped shape is restored only when the bracket content is a plausible
+ * wikilink target — non-empty after unescaping, no `]`/`|` inside the target
+ * (same charset {@link extractWikilinks} accepts), bounded in length — and
+ * `\X` escapes turndown added inside it (`\*`, `\_`, `\`` …) are undone so
+ * titles round-trip verbatim. Fenced code blocks are skipped so code that
+ * documents the literal `\[\[…\]\]` escape syntax is never rewritten.
+ *
+ * Known blind spot: a source containing literal `\[\[x\]\]` escapes renders
+ * identically to a real `[[x]]` once marked consumes the backslashes, so the
+ * two are indistinguishable inside the editor document and both serialize
+ * back to `[[x]]`. Same trade-off {@link restoreCalloutMarkers} already
+ * makes for `\[!type\]`.
+ */
+const WIKILINK_ESCAPED_RE = /(!?)\\\[\\\[([^\]|]{1,300})(?:\|([^\]]{1,300}))?\\\]\\\]/g;
+const WIKILINK_FENCE_RE = /^[ \t]{0,3}(?:>[ \t]*)*(`{3,}|~{3,})/;
+
+export function restoreWikilinks(md: string): string {
+  let fenceChar = '';
+  return md
+    .split('\n')
+    .map((line) => {
+      const fence = WIKILINK_FENCE_RE.exec(line);
+      if (fence) {
+        if (!fenceChar) fenceChar = fence[1][0];
+        else if (fence[1][0] === fenceChar) fenceChar = '';
+        return line;
+      }
+      if (fenceChar) return line;
+      return line.replace(
+        WIKILINK_ESCAPED_RE,
+        (match, bang: string, target: string, alias: string | undefined) => {
+          const cleanTarget = target.replace(/\\(.)/g, '$1');
+          if (!cleanTarget.trim()) return match;
+          const cleanAlias = alias?.replace(/\\(.)/g, '$1');
+          return cleanAlias !== undefined
+            ? `${bang}[[${cleanTarget}|${cleanAlias}]]`
+            : `${bang}[[${cleanTarget}]]`;
+        }
+      );
+    })
+    .join('\n');
+}
+
+/**
  * `/uploads/` is auth-gated (#1279): the API requires a valid JWT as an
  * `Authorization: Bearer` header or a `?token=` query param (see
  * SafeStaticFiles in api/main.py — same pattern as the `/ws` endpoint).

@@ -376,6 +376,9 @@
   const suggestUid = nextSuggestMenuId();
   let suggestSuppressed = false;
   let notesRequested = false;
+  // Bounded scan window for refreshSuggest — comfortably larger than the
+  // longest possible trigger (`[[` + MAX_WIKILINK_QUERY = 122 chars).
+  const TRIGGER_SCAN_WINDOW = 256;
 
   const suggestItems = $derived<SuggestMenuItem[]>(buildSuggestItems(suggest));
 
@@ -431,20 +434,44 @@
       suggest = null;
       return;
     }
-    const t = detectEditorTrigger(textareaEl.value.slice(0, pos));
+    // Trigger detection only needs the text just before the caret: the
+    // wikilink/slash regexes are end-anchored and bounded by
+    // MAX_WIKILINK_QUERY / MAX_SLASH_QUERY (editorSuggest.ts), so the last
+    // ~256 chars always contain a live trigger. Copying the whole buffer
+    // prefix was O(note size) on every input/keyup/click (#2685). `from`
+    // comes back window-relative and is rebased onto the buffer below.
+    const start = Math.max(0, pos - TRIGGER_SCAN_WINDOW);
+    const before = textareaEl.value.slice(start, pos);
+    const t = detectEditorTrigger(before);
     if (!t) {
       suggest = null;
       return;
     }
+    // A '/' at the window's left edge is a real line start only when the
+    // char just outside the window is a newline — otherwise the truncated
+    // prefix would fake a mid-line slash trigger.
+    if (
+      start > 0 &&
+      t.kind === 'slash' &&
+      t.from === 0 &&
+      textareaEl.value[start - 1] !== '\n'
+    ) {
+      suggest = null;
+      return;
+    }
+    const from = start + t.from;
     if (t.kind === 'wikilink' && !notesRequested) {
       notesRequested = true;
       if ($notesStore.length === 0) void loadNotes();
     }
-    const c = textareaCaretCoords(textareaEl, t.from);
+    const c = textareaCaretCoords(textareaEl, from);
     const y = c.top + c.lineHeight + 4;
     suggest = {
       ...t,
-      x: Math.min(c.left, window.innerWidth - 330),
+      from,
+      // Same 8px left floor as the WYSIWYG twin — without it the fixed menu
+      // slides off-screen left on viewports narrower than ~330px (#2685).
+      x: Math.max(8, Math.min(c.left, window.innerWidth - 330)),
       y,
       flip: y + 260 > window.innerHeight,
     };
@@ -696,7 +723,7 @@
         aria-haspopup="listbox"
         aria-expanded={suggest ? 'true' : 'false'}
         aria-controls={suggest ? `${suggestUid}-list` : undefined}
-        aria-activedescendant={suggest ? `${suggestUid}-opt-${suggestIndex}` : undefined}
+        aria-activedescendant={suggest && suggestItems.length > 0 ? `${suggestUid}-opt-${suggestIndex}` : undefined}
         spellcheck={$editorPrefs.spellcheck}></textarea>
       {#if suggest}
         <EditorSuggestMenu

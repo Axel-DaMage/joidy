@@ -30,6 +30,7 @@
     authorizeUploadUrls,
     resolveVaultFileUrls,
     restoreCalloutMarkers,
+    restoreWikilinks,
     stripUploadAuth,
     stripVaultFileUrls,
     tagCalloutBlockquotes,
@@ -263,11 +264,15 @@
   // injected above so the JWT can't round-trip into note content (#1279);
   // restoreCalloutMarkers undoes turndown's \[ \] escaping on `> [!type]`
   // markers, which would otherwise corrupt callouts on save (#2528);
+  // restoreWikilinks does the same for literal `[[target]]`/`![[file]]` text,
+  // which turndown escapes into dead `\[\[…\]\]` text (#2687);
   // stripVaultFileUrls restores the vault-relative path so the serialized
   // markdown stays portable (#2495).
   function htmlToMarkdown(html: string): string {
-    return restoreCalloutMarkers(
-      turndown.turndown(stripVaultFileUrls(stripUploadAuth(html)))
+    return restoreWikilinks(
+      restoreCalloutMarkers(
+        turndown.turndown(stripVaultFileUrls(stripUploadAuth(html)))
+      )
     );
   }
 
@@ -865,7 +870,14 @@
     if (suggest) {
       dom.setAttribute('aria-expanded', 'true');
       dom.setAttribute('aria-controls', `${suggestUid}-list`);
-      dom.setAttribute('aria-activedescendant', `${suggestUid}-opt-${suggestIndex}`);
+      // With zero matching items the menu renders only its empty-state row,
+      // which carries no option id — pointing activedescendant at the
+      // nonexistent `-opt-0` would be a dangling reference (#2685).
+      if (suggestItems.length > 0) {
+        dom.setAttribute('aria-activedescendant', `${suggestUid}-opt-${suggestIndex}`);
+      } else {
+        dom.removeAttribute('aria-activedescendant');
+      }
     } else {
       dom.setAttribute('aria-expanded', 'false');
       dom.removeAttribute('aria-controls');
