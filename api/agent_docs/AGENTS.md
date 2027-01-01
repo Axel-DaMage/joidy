@@ -113,11 +113,11 @@ reverse-proxy/TLS or split-host collab deployments.
 ```
 main.py → routers/*.py → services/*.py → models/*.py
 ```
-- **routers/**: 40 HTTP routers (`notes.py`, `collaboration.py`, `goals.py`, `personal_streaks.py`, `system.py`, `ai.py`, `tags.py`, `config.py`, `sync.py`, `websocket.py`, `agent_docs.py`, `agent_tools.py`, `agent_memories.py`, `diagnostics.py`, `internal_tools.py`, `share_tunnel.py`, `users.py`, `sessions.py`, etc.) plus 7 more under `routers/integrations/`, Pydantic validation only
-- **services/**: 65 business logic + DB service modules (`goal_service.py`, `note_service.py`, `gamification_engine.py`, `personal_streak_service.py`, `sync_service.py`, `response_cache.py`, `joidy_vault_writer.py`, `vault_doctor.py`, `vault_provision.py`, `notion_import.py`, `template_service.py`, `integration_health_service.py`, `event_retention.py`, `diagnostics_service.py`, `agent_tools.py`, `share_tunnel.py`, `kv_settings.py`, `agent_memory_service.py`, `locale_service.py`, `learn_seed_service.py`, etc.)
+- **routers/**: 41 HTTP routers (`notes.py`, `collaboration.py`, `goals.py`, `personal_streaks.py`, `system.py`, `ai.py`, `tags.py`, `config.py`, `sync.py`, `websocket.py`, `agent_docs.py`, `agent_tools.py`, `agent_memories.py`, `diagnostics.py`, `internal_tools.py`, `share_tunnel.py`, `users.py`, `sessions.py`, etc.) plus 7 more under `routers/integrations/`, Pydantic validation only
+- **services/**: 66 business logic + DB service modules (`goal_service.py`, `note_service.py`, `gamification_engine.py`, `personal_streak_service.py`, `sync_service.py`, `response_cache.py`, `joidy_vault_writer.py`, `vault_doctor.py`, `vault_provision.py`, `notion_import.py`, `template_service.py`, `integration_health_service.py`, `event_retention.py`, `diagnostics_service.py`, `agent_tools.py`, `share_tunnel.py`, `kv_settings.py`, `agent_memory_service.py`, `locale_service.py`, `learn_seed_service.py`, etc.)
 - **models/**: SQLAlchemy ORM models registered in `models/__init__.py`
 - **alembic/versions/**: 62 migration files (`make migrate`)
-- **tests/**: 165 test files (`api/tests/`, pytest with unittest-compatible fixtures)
+- **tests/**: 166 test files (`api/tests/`, pytest with unittest-compatible fixtures)
 
 Internal comms:
 - API → AI: `http://ai-service:8002`

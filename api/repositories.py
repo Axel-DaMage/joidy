@@ -244,6 +244,17 @@ class ConceptRepository(BaseRepository[Concept]):
             self._db.query(Concept).filter(Concept.path_id == path_id).order_by(Concept.sort_order, Concept.title).all()
         )
 
+    def list_by_paths(self, path_ids: list[int]) -> list[Concept]:
+        """Concepts across several paths in one query (catalog-wide reads)."""
+        if not path_ids:
+            return []
+        return (
+            self._db.query(Concept)
+            .filter(Concept.path_id.in_(path_ids))
+            .order_by(Concept.sort_order, Concept.title)
+            .all()
+        )
+
     def list_edges(self, path_id: int) -> list[tuple[int, int]]:
         """``(concept_id, prerequisite_id)`` pairs for every concept in a path."""
         return [
@@ -251,6 +262,18 @@ class ConceptRepository(BaseRepository[Concept]):
             for row in self._db.query(concept_prerequisites)
             .join(Concept, Concept.id == concept_prerequisites.c.concept_id)
             .filter(Concept.path_id == path_id)
+            .all()
+        ]
+
+    def list_edges_for_paths(self, path_ids: list[int]) -> list[tuple[int, int]]:
+        """``(concept_id, prerequisite_id)`` pairs across several paths in one query."""
+        if not path_ids:
+            return []
+        return [
+            (row.concept_id, row.prerequisite_id)
+            for row in self._db.query(concept_prerequisites)
+            .join(Concept, Concept.id == concept_prerequisites.c.concept_id)
+            .filter(Concept.path_id.in_(path_ids))
             .all()
         ]
 

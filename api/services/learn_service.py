@@ -1,0 +1,742 @@
+"""Learning Paths domain service — catalog reads, progress state machine and
+the mastery unlock engine (#2716, epic #2713).
+
+State machine — ``locked → available → mastered`` (``models.learn``):
+
+- A concept with **no** ``ConceptProgress`` row can never be ``mastered``;
+  it derives ``available`` iff every prerequisite has a *mastered* progress
+  row for the user, else ``locked``. Concepts without prerequisites are
+  therefore always available — they are the frontier.
+- ``mastered`` is sticky: only an explicit ``reset`` un-masters a concept,
+  never a prerequisite change (a learner keeps earned mastery even when a
+  dependency is reset).
+- ``ConceptProgress.state`` is the denormalized mirror of
+  :func:`effective_state`, refreshed in batch by
+  :func:`refresh_availability` after every mutation that can change it
+  (master/reset, edge additions, concept deletes). Checklist edits
+  (``done_items``) never change state.
+
+``progress_pct`` convention (documented per #2716's spec): per concept it is
+``round(100 * done / total)`` over the ``study_items`` checklist — ``0`` when
+the checklist is empty. Per path it is ``round(100 * mastered / total)``
+over the concept count. The two are deliberately *not* blended: checklist
+fraction measures effort inside a concept, mastery fraction measures
+coverage across the path.
+
+Edges are intra-path by construction (the seed validator and
+:func:`add_requirement` both enforce it); readers still tolerate a stray
+cross-path edge by loading progress for every referenced id, so one can
+never crash or mis-derive a state.
+
+Errors are transport-agnostic ``DomainError`` subclasses (#2049):
+``ResourceNotFoundError`` → 404, ``ValidationError`` → 400,
+``ConflictError`` → 409, ``ForbiddenError`` → 403.
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
+
+from models.learn import Concept, ConceptProgress, LearningPath
+from repositories import ConceptProgressRepository, ConceptRepository, LearningPathRepository
+from services.exceptions import (
+    ConflictError,
+    ForbiddenError,
+    ResourceNotFoundError,
+    ValidationError,
+)
+from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+# Same shape the seed validator enforces on slugs (lowercase kebab-case,
+# leading alphanumeric) so API-authored content validates identically.
+SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+
+MAX_SLUG_LENGTH = 100
+MAX_CONCEPT_SLUG_LENGTH = 150
+MAX_STUDY_ITEMS = 200
+
+
+def _slugify(title: str) -> str:
+    """Derive a kebab-case slug candidate from a title (may be empty)."""
+    return re.sub(r"-+", "-", re.sub(r"[^a-z0-9]+", "-", title.lower())).strip("-")
+
+
+def _require_slug(raw: str | None, *, title: str, max_length: int, what: str) -> str:
+    """Validate an explicit slug or derive one from ``title``."""
+    slug = (raw or "").strip() or _slugify(title)
+    if not slug or len(slug) > max_length or not SLUG_RE.match(slug):
+        raise ValidationError(
+            f"Invalid {what} slug {slug!r} — expected lowercase kebab-case "
+            f"(≤{max_length} chars); provide one explicitly"
+        )
+    return slug
+
+
+# ─── Unlock engine ───────────────────────────────────────────────────────────
+
+
+def _prereqs_mastered(prereq_ids: Iterable[int], progress_map: dict[int, ConceptProgress]) -> bool:
+    """True iff every prerequisite has a *mastered* progress row.
+
+    A concept without a progress row is never mastered — absence is not
+    mastery (the lazy-materialization contract).
+    """
+    for pid in prereq_ids:
+        prog = progress_map.get(pid)
+        if prog is None or prog.state != "mastered":
+            return False
+    return True
+
+
+def effective_state(
+    concept_id: int,
+    prereq_ids: list[int],
+    progress_map: dict[int, ConceptProgress],
+) -> str:
+    """Derive the caller's effective state for one concept.
+
+    ``mastered`` iff the progress row says so (sticky, per the state machine);
+    else ``available`` iff every prerequisite is mastered; else ``locked``.
+    """
+    prog = progress_map.get(concept_id)
+    if prog is not None and prog.state == "mastered":
+        return "mastered"
+    return "available" if _prereqs_mastered(prereq_ids, progress_map) else "locked"
+
+
+def refresh_availability(db: Session, user_id: int, path_id: int) -> None:
+    """Recompute denormalized ``state`` for the user's progress rows in a path.
+
+    ``mastered`` rows are left alone (mastery is sticky); every other row is
+    recomputed as ``available`` iff its prerequisites are mastered, else
+    ``locked``. Loads concepts, edges and progress once and mutates in memory
+    so the caller pays one flush. Called after master/reset, edge additions
+    and concept deletes — the only operations that can shift availability.
+    """
+    concept_repo = ConceptRepository(db)
+    concepts = concept_repo.list_by_path(path_id)
+    edges = concept_repo.list_edges(path_id)
+
+    # Load progress for every referenced id — a hypothetical cross-path edge
+    # would otherwise mis-derive its foreign prerequisite as unmastered.
+    referenced = {c.id for c in concepts}
+    for cid, pid in edges:
+        referenced.add(cid)
+        referenced.add(pid)
+    progress_map = ConceptProgressRepository(db).get_many(user_id, list(referenced))
+
+    prereqs: dict[int, list[int]] = {}
+    for cid, pid in edges:
+        prereqs.setdefault(cid, []).append(pid)
+
+    for concept in concepts:
+        prog = progress_map.get(concept.id)
+        if prog is None or prog.state == "mastered":
+            continue
+        new_state = "available" if _prereqs_mastered(prereqs.get(concept.id, []), progress_map) else "locked"
+        if prog.state != new_state:
+            prog.state = new_state
+    db.flush()
+
+
+# ─── Serialization ───────────────────────────────────────────────────────────
+
+
+def _progress_pct(done_items: list | None, study_items: list | None) -> int:
+    """Checklist fraction — see the module docstring for the convention."""
+    total = len(study_items or [])
+    if not total:
+        return 0
+    return round(100 * len(done_items or []) / total)
+
+
+def _path_summary(
+    path: LearningPath,
+    concepts: list[Concept],
+    prereqs: dict[int, list[int]],
+    progress_map: dict[int, ConceptProgress],
+) -> dict[str, Any]:
+    states = [effective_state(c.id, prereqs.get(c.id, []), progress_map) for c in concepts]
+    total = len(states)
+    mastered = sum(1 for s in states if s == "mastered")
+    return {
+        "id": path.id,
+        "slug": path.slug,
+        "title": path.title,
+        "domain": path.domain,
+        "icon": path.icon,
+        "description": path.description,
+        "sort_order": path.sort_order,
+        "is_custom": not path.is_system,
+        "total_concepts": total,
+        "mastered_count": mastered,
+        "available_count": sum(1 for s in states if s == "available"),
+        # Path pct = mastered fraction of the concept count (0 on empty paths).
+        "progress_pct": round(100 * mastered / total) if total else 0,
+    }
+
+
+def _concept_node(
+    concept: Concept,
+    prereqs: dict[int, list[int]],
+    progress_map: dict[int, ConceptProgress],
+) -> dict[str, Any]:
+    """Compact graph-node payload — no checklist content."""
+    prog = progress_map.get(concept.id)
+    items = concept.study_items or []
+    done = sorted(prog.done_items or []) if prog else []
+    return {
+        "id": concept.id,
+        "slug": concept.slug,
+        "title": concept.title,
+        "summary": concept.summary,
+        "state": effective_state(concept.id, prereqs.get(concept.id, []), progress_map),
+        "progress_pct": _progress_pct(done, items),
+        "done_items": done,
+        "total_items": len(items),
+        "is_custom": not concept.is_system,
+    }
+
+
+def _concept_detail(
+    concept: Concept,
+    prereqs: dict[int, list[int]],
+    progress_map: dict[int, ConceptProgress],
+) -> dict[str, Any]:
+    """Full concept payload — checklist + progress bookkeeping."""
+    node = _concept_node(concept, prereqs, progress_map)
+    prog = progress_map.get(concept.id)
+    node.update(
+        {
+            "path_id": concept.path_id,
+            "sort_order": concept.sort_order,
+            "study_items": concept.study_items or [],
+            "prerequisite_ids": sorted(prereqs.get(concept.id, [])),
+            # Vault note wiring is a follow-up child (#2717) — the field is
+            # part of the contract already, always null until then.
+            "note_path": prog.note_path if prog else None,
+            "mastered_at": prog.mastered_at.isoformat() if prog and prog.mastered_at else None,
+            "reset_count": prog.reset_count if prog else 0,
+        }
+    )
+    return node
+
+
+# ─── Catalog loading (O(1) in catalog size: one query per table) ─────────────
+
+
+def _prereq_index(edges: list[tuple[int, int]]) -> dict[int, list[int]]:
+    prereqs: dict[int, list[int]] = {}
+    for cid, pid in edges:
+        prereqs.setdefault(cid, []).append(pid)
+    return prereqs
+
+
+def _load_catalog(
+    db: Session, user_id: int
+) -> tuple[list[LearningPath], list[Concept], dict[int, list[int]], dict[int, ConceptProgress]]:
+    """Visible paths + their concepts/edges/progress in exactly 4 queries."""
+    path_repo = LearningPathRepository(db)
+    concept_repo = ConceptRepository(db)
+    paths = path_repo.list_visible(user_id)
+    path_ids = [p.id for p in paths]
+    concepts = concept_repo.list_by_paths(path_ids)
+    edges = concept_repo.list_edges_for_paths(path_ids)
+    referenced = {c.id for c in concepts}
+    for cid, pid in edges:
+        referenced.add(cid)
+        referenced.add(pid)
+    progress_map = ConceptProgressRepository(db).get_many(user_id, list(referenced))
+    return paths, concepts, _prereq_index(edges), progress_map
+
+
+def _load_path_graph(
+    db: Session, path: LearningPath, user_id: int
+) -> tuple[list[Concept], dict[int, list[int]], dict[int, ConceptProgress]]:
+    """Concepts/edges/progress for one path in exactly 3 queries."""
+    concept_repo = ConceptRepository(db)
+    concepts = concept_repo.list_by_path(path.id)
+    edges = concept_repo.list_edges(path.id)
+    referenced = {c.id for c in concepts}
+    for cid, pid in edges:
+        referenced.add(cid)
+        referenced.add(pid)
+    progress_map = ConceptProgressRepository(db).get_many(user_id, list(referenced))
+    return concepts, _prereq_index(edges), progress_map
+
+
+def _get_visible_path_by_slug(db: Session, user_id: int, slug: str) -> LearningPath:
+    path = LearningPathRepository(db).get_by_slug(slug)
+    if path is None or (path.user_id is not None and path.user_id != user_id):
+        raise ResourceNotFoundError("Learning path not found")
+    return path
+
+
+def _get_visible_concept(db: Session, user_id: int, concept_id: int) -> Concept:
+    """Catalog or own-path concept — anything else is a 404, not a 403."""
+    concept = db.get(Concept, concept_id)
+    if concept is None:
+        raise ResourceNotFoundError("Concept not found")
+    path = db.get(LearningPath, concept.path_id)
+    if path is None or (path.user_id is not None and path.user_id != user_id):
+        raise ResourceNotFoundError("Concept not found")
+    return concept
+
+
+def _get_owned_path(db: Session, user_id: int, path_id: int) -> LearningPath:
+    """Path the caller may mutate: 404 outside their scope, 403 for catalog."""
+    path = db.get(LearningPath, path_id)
+    if path is None or (path.user_id is not None and path.user_id != user_id):
+        raise ResourceNotFoundError("Learning path not found")
+    if path.user_id is None:
+        raise ForbiddenError("System catalog paths are read-only")
+    return path
+
+
+def _get_owned_concept(db: Session, user_id: int, concept_id: int) -> Concept:
+    """Concept the caller may mutate — its parent path must be theirs."""
+    concept = db.get(Concept, concept_id)
+    if concept is None:
+        raise ResourceNotFoundError("Concept not found")
+    path = db.get(LearningPath, concept.path_id)
+    if path is None or (path.user_id is not None and path.user_id != user_id):
+        raise ResourceNotFoundError("Concept not found")
+    if path.user_id is None:
+        raise ForbiddenError("System catalog concepts are read-only")
+    return concept
+
+
+def _concept_with_context(db: Session, user_id: int, concept: Concept) -> dict[str, Any]:
+    """Detail payload for one concept — loads its path graph context once."""
+    concepts, prereqs, progress_map = _load_path_graph(db, _path_of(db, concept), user_id)
+    del concepts  # the caller already holds the ORM row
+    return _concept_detail(concept, prereqs, progress_map)
+
+
+def _path_of(db: Session, concept: Concept) -> LearningPath:
+    path = db.get(LearningPath, concept.path_id)
+    if path is None:  # pragma: no cover — FK makes this unreachable
+        raise ResourceNotFoundError("Learning path not found")
+    return path
+
+
+# ─── Read payloads ───────────────────────────────────────────────────────────
+
+
+def list_path_summaries(db: Session, user_id: int) -> list[dict[str, Any]]:
+    """GET /learn/paths — every visible path with aggregate progress."""
+    paths, concepts, prereqs, progress_map = _load_catalog(db, user_id)
+    by_path: dict[int, list[Concept]] = {}
+    for concept in concepts:
+        by_path.setdefault(concept.path_id, []).append(concept)
+    return [_path_summary(p, by_path.get(p.id, []), prereqs, progress_map) for p in paths]
+
+
+def get_path_detail(db: Session, user_id: int, slug: str) -> dict[str, Any]:
+    """GET /learn/paths/{slug} — path metadata + per-concept effective state."""
+    path = _get_visible_path_by_slug(db, user_id, slug)
+    concepts, prereqs, progress_map = _load_path_graph(db, path, user_id)
+    detail = _path_summary(path, concepts, prereqs, progress_map)
+    detail["concepts"] = [_concept_detail(c, prereqs, progress_map) for c in concepts]
+    return detail
+
+
+def get_path_graph(db: Session, user_id: int, slug: str) -> dict[str, Any]:
+    """GET /learn/paths/{slug}/graph — nodes/edges for the canvas.
+
+    Edge direction: ``source`` is the dependent concept, ``target`` the
+    prerequisite it requires — i.e. ``source`` cannot unlock before
+    ``target`` is mastered.
+    """
+    path = _get_visible_path_by_slug(db, user_id, slug)
+    concepts, prereqs, progress_map = _load_path_graph(db, path, user_id)
+    nodes = [_concept_node(c, prereqs, progress_map) for c in concepts]
+    edges = [{"source": cid, "target": pid} for cid, pids in prereqs.items() for pid in pids]
+    return {"path": _path_summary(path, concepts, prereqs, progress_map), "nodes": nodes, "edges": edges}
+
+
+def get_global_graph(db: Session, user_id: int) -> dict[str, Any]:
+    """GET /learn/graph — cheap catalog-wide overview.
+
+    Per-path aggregates plus rolled-up totals only; the full node/edge graph
+    stays per-path (``/learn/paths/{slug}/graph``) so this stays O(1) in
+    queries and light on the wire.
+    """
+    summaries = list_path_summaries(db, user_id)
+    return {
+        "paths": summaries,
+        "totals": {
+            "paths": len(summaries),
+            "concepts": sum(p["total_concepts"] for p in summaries),
+            "mastered": sum(p["mastered_count"] for p in summaries),
+            "available": sum(p["available_count"] for p in summaries),
+        },
+    }
+
+
+def get_frontier(db: Session, user_id: int, limit: int) -> list[dict[str, Any]]:
+    """GET /learn/next — the user's study frontier.
+
+    Every concept whose effective state is ``available`` across all visible
+    paths, ordered by path ``sort_order`` then concept ``sort_order``.
+    """
+    paths, concepts, prereqs, progress_map = _load_catalog(db, user_id)
+    path_by_id = {p.id: p for p in paths}
+    available = [c for c in concepts if effective_state(c.id, prereqs.get(c.id, []), progress_map) == "available"]
+    available.sort(key=lambda c: (path_by_id[c.path_id].sort_order, c.sort_order, c.id))
+    return [
+        {
+            **_concept_node(c, prereqs, progress_map),
+            "path_slug": path_by_id[c.path_id].slug,
+            "path_title": path_by_id[c.path_id].title,
+        }
+        for c in available[:limit]
+    ]
+
+
+# ─── Progress & study mutations ──────────────────────────────────────────────
+
+
+def _get_or_create_progress(db: Session, user_id: int, concept_id: int, state: str) -> ConceptProgress:
+    """Materialize the progress row exactly once (race-safe insert).
+
+    Mirrors ``StreakRecordRepository.get_or_create_today``: the INSERT runs
+    in a SAVEPOINT so a losing concurrent insert is translated into re-reading
+    the winner under the ``uq_concept_progress_user_concept`` backstop.
+    """
+    repo = ConceptProgressRepository(db)
+    prog = repo.get_for(user_id, concept_id)
+    if prog is not None:
+        return prog
+    prog = ConceptProgress(user_id=user_id, concept_id=concept_id, state=state)
+    try:
+        with db.begin_nested():
+            db.add(prog)
+            db.flush()
+    except IntegrityError:
+        if prog in db:
+            db.expunge(prog)
+        winner = repo.get_for(user_id, concept_id)
+        if winner is None:
+            raise
+        return winner
+    return prog
+
+
+def open_concept(db: Session, user_id: int, concept_id: int) -> dict[str, Any]:
+    """POST …/open — idempotent materialization + checklist detail."""
+    concept = _get_visible_concept(db, user_id, concept_id)
+    prereqs = _prereq_index(ConceptRepository(db).list_edges(concept.path_id))
+    progress_map = ConceptProgressRepository(db).get_many(user_id, [concept_id, *prereqs.get(concept_id, [])])
+    state = effective_state(concept_id, prereqs.get(concept_id, []), progress_map)
+    prog = _get_or_create_progress(db, user_id, concept_id, state)
+    # Keep the denormalized state honest on first touch — the row may have
+    # been materialized before a prerequisite was mastered.
+    if prog.state != "mastered" and prog.state != state:
+        prog.state = state
+    progress_map[concept_id] = prog
+    db.commit()
+    return _concept_detail(concept, prereqs, progress_map)
+
+
+def set_done_items(db: Session, user_id: int, concept_id: int, done: list[int]) -> dict[str, Any]:
+    """PUT …/items — persist checked ``study_items`` indices.
+
+    Allowed on ``available`` and ``mastered`` (re-checking post-mastery is
+    harmless); ``locked`` concepts reject with 409 — their state must be
+    earned through prerequisites first.
+    """
+    concept = _get_visible_concept(db, user_id, concept_id)
+    prereqs = _prereq_index(ConceptRepository(db).list_edges(concept.path_id))
+    progress_map = ConceptProgressRepository(db).get_many(user_id, [concept_id, *prereqs.get(concept_id, [])])
+    state = effective_state(concept_id, prereqs.get(concept_id, []), progress_map)
+    if state == "locked":
+        raise ConflictError("Concept is locked — master its prerequisites first")
+    items = concept.study_items or []
+    unique = sorted(set(done))
+    if unique and (unique[0] < 0 or unique[-1] >= len(items)):
+        raise ValidationError(f"Item indices must be within [0, {len(items)}) for this checklist")
+    prog = _get_or_create_progress(db, user_id, concept_id, state)
+    prog.done_items = unique
+    if prog.state != "mastered" and prog.state != state:
+        prog.state = state
+    progress_map[concept_id] = prog
+    db.commit()
+    return _concept_detail(concept, prereqs, progress_map)
+
+
+def master_concept(db: Session, user_id: int, concept_id: int) -> dict[str, Any]:
+    """POST …/master — mark mastered, then propagate availability.
+
+    Idempotent (already-mastered is a 200 no-op). A ``locked`` concept cannot
+    be mastered — the state machine only advances ``available → mastered``,
+    so mastery can never leapfrog unmet prerequisites.
+    """
+    concept = _get_visible_concept(db, user_id, concept_id)
+    prereqs = _prereq_index(ConceptRepository(db).list_edges(concept.path_id))
+    progress_map = ConceptProgressRepository(db).get_many(user_id, [concept_id, *prereqs.get(concept_id, [])])
+    state = effective_state(concept_id, prereqs.get(concept_id, []), progress_map)
+    if state == "mastered":
+        return _concept_detail(concept, prereqs, progress_map)
+    if state == "locked":
+        raise ConflictError("Concept is locked — master its prerequisites first")
+    prog = _get_or_create_progress(db, user_id, concept_id, state)
+    prog.state = "mastered"
+    prog.mastered_at = datetime.now(UTC).replace(tzinfo=None)
+    refresh_availability(db, user_id, concept.path_id)
+    db.commit()
+    progress_map[concept_id] = prog
+    return _concept_detail(concept, prereqs, progress_map)
+
+
+def reset_concept(db: Session, user_id: int, concept_id: int) -> dict[str, Any]:
+    """POST …/reset — un-master a concept and re-propagate.
+
+    Mastered → ``available`` when prerequisites are still mastered else
+    ``locked``; ``mastered_at`` cleared, ``reset_count`` bumped. Dependents
+    that were merely ``available`` re-lock; mastered dependents keep their
+    mastery (sticky). Not-mastered is a 200 no-op.
+    """
+    concept = _get_visible_concept(db, user_id, concept_id)
+    prereqs = _prereq_index(ConceptRepository(db).list_edges(concept.path_id))
+    progress_map = ConceptProgressRepository(db).get_many(user_id, [concept_id, *prereqs.get(concept_id, [])])
+    prog = progress_map.get(concept_id)
+    if prog is None or prog.state != "mastered":
+        return _concept_detail(concept, prereqs, progress_map)
+    prog.reset_count += 1
+    prog.mastered_at = None
+    # Un-stick the row first so refresh recomputes it like any dependent.
+    prog.state = "locked"
+    refresh_availability(db, user_id, concept.path_id)
+    db.commit()
+    progress_map[concept_id] = prog
+    return _concept_detail(concept, prereqs, progress_map)
+
+
+def delete_progress(db: Session, user_id: int, concept_id: int) -> None:
+    """DELETE …/progress — drop the user's progress row entirely."""
+    _get_visible_concept(db, user_id, concept_id)
+    prog = ConceptProgressRepository(db).get_for(user_id, concept_id)
+    if prog is None:
+        raise ResourceNotFoundError("No progress for this concept")
+    db.delete(prog)
+    db.commit()
+
+
+# ─── Custom content (user-authored paths & concepts) ─────────────────────────
+
+
+def create_path(
+    db: Session,
+    user_id: int,
+    *,
+    slug: str | None,
+    title: str,
+    description: str | None,
+    domain: str | None,
+    icon: str | None,
+) -> dict[str, Any]:
+    """POST /learn/paths — user-authored path (``is_system=False``)."""
+    path_repo = LearningPathRepository(db)
+    final_slug = _require_slug(slug, title=title, max_length=MAX_SLUG_LENGTH, what="path")
+    if path_repo.get_by_slug(final_slug) is not None:
+        raise ConflictError(f"Learning path slug {final_slug!r} already exists")
+    # Custom paths sort after the seed catalog by default.
+    sort_order = (db.query(func.max(LearningPath.sort_order)).scalar() or 0) + 10
+    path = LearningPath(
+        slug=final_slug,
+        title=title.strip(),
+        description=description,
+        domain=domain,
+        icon=icon,
+        sort_order=sort_order,
+        is_system=False,
+        user_id=user_id,
+    )
+    db.add(path)
+    db.commit()
+    db.refresh(path)
+    return _path_summary(path, [], {}, {})
+
+
+def update_path(
+    db: Session,
+    user_id: int,
+    path_id: int,
+    *,
+    title: str | None,
+    description: str | None,
+    domain: str | None,
+    icon: str | None,
+    sort_order: int | None,
+) -> dict[str, Any]:
+    """PATCH /learn/paths/{id} — owner-only; ``slug`` is immutable identity."""
+    path = _get_owned_path(db, user_id, path_id)
+    if title is not None:
+        path.title = title.strip()
+    if description is not None:
+        path.description = description
+    if domain is not None:
+        path.domain = domain
+    if icon is not None:
+        path.icon = icon
+    if sort_order is not None:
+        path.sort_order = sort_order
+    db.commit()
+    concepts, prereqs, progress_map = _load_path_graph(db, path, user_id)
+    return _path_summary(path, concepts, prereqs, progress_map)
+
+
+def delete_path(db: Session, user_id: int, path_id: int) -> None:
+    """DELETE /learn/paths/{id} — cascades concepts, edges and progress."""
+    path = _get_owned_path(db, user_id, path_id)
+    db.delete(path)
+    db.commit()
+
+
+def create_concept(
+    db: Session,
+    user_id: int,
+    path_id: int,
+    *,
+    slug: str | None,
+    title: str,
+    summary: str | None,
+    study_items: list[str] | None,
+    sort_order: int | None,
+) -> dict[str, Any]:
+    """POST /learn/paths/{id}/concepts — add a node to an owned path."""
+    path = _get_owned_path(db, user_id, path_id)
+    final_slug = _require_slug(slug, title=title, max_length=MAX_CONCEPT_SLUG_LENGTH, what="concept")
+    concept_repo = ConceptRepository(db)
+    if concept_repo.get_by_path_and_slug(path_id, final_slug) is not None:
+        raise ConflictError(f"Concept slug {final_slug!r} already exists in this path")
+    items = study_items or []
+    if len(items) > MAX_STUDY_ITEMS:
+        raise ValidationError(f"study_items may hold at most {MAX_STUDY_ITEMS} entries")
+    if sort_order is None:
+        sort_order = (db.query(func.max(Concept.sort_order)).filter(Concept.path_id == path_id).scalar() or -1) + 1
+    concept = Concept(
+        path_id=path.id,
+        slug=final_slug,
+        title=title.strip(),
+        summary=summary,
+        study_items=list(items),
+        sort_order=sort_order,
+        is_system=False,
+        user_id=user_id,
+    )
+    db.add(concept)
+    db.commit()
+    db.refresh(concept)
+    return _concept_detail(concept, {}, {})
+
+
+def update_concept(
+    db: Session,
+    user_id: int,
+    concept_id: int,
+    *,
+    title: str | None,
+    summary: str | None,
+    study_items: list[str] | None,
+    sort_order: int | None,
+) -> dict[str, Any]:
+    """PATCH /learn/concepts/{id} — owner-only mutable fields."""
+    concept = _get_owned_concept(db, user_id, concept_id)
+    if title is not None:
+        concept.title = title.strip()
+    if summary is not None:
+        concept.summary = summary
+    if study_items is not None:
+        if len(study_items) > MAX_STUDY_ITEMS:
+            raise ValidationError(f"study_items may hold at most {MAX_STUDY_ITEMS} entries")
+        concept.study_items = list(study_items)
+    if sort_order is not None:
+        concept.sort_order = sort_order
+    db.commit()
+    return _concept_with_context(db, user_id, concept)
+
+
+def delete_concept(db: Session, user_id: int, concept_id: int) -> None:
+    """DELETE /learn/concepts/{id} — ORM-cascades edges and progress rows,
+    then recomputes availability: dropping a prerequisite can unlock
+    dependents, dropping a dependent removes its edges."""
+    concept = _get_owned_concept(db, user_id, concept_id)
+    path_id = concept.path_id
+    db.delete(concept)
+    db.flush()
+    refresh_availability(db, user_id, path_id)
+    db.commit()
+
+
+def add_requirement(db: Session, user_id: int, concept_id: int, prerequisite_id: int) -> dict[str, Any]:
+    """POST …/requires — add a prerequisite edge inside an owned path.
+
+    Rejects self-edges, cross-path edges (the DAG is intra-path by design)
+    and any edge that would close a cycle — checked by walking the
+    prerequisite's ancestor chain, the same approach ``tags.set_parent``
+    uses for its parent chain. Re-adding an existing edge is a 200 no-op.
+    """
+    concept = _get_owned_concept(db, user_id, concept_id)
+    if prerequisite_id == concept_id:
+        raise ValidationError("A concept cannot require itself")
+    prereq = db.get(Concept, prerequisite_id)
+    if prereq is None:
+        raise ResourceNotFoundError("Prerequisite concept not found")
+    if prereq.path_id != concept.path_id:
+        raise ValidationError("Prerequisites must reference a concept in the same path")
+
+    edges = ConceptRepository(db).list_edges(concept.path_id)
+    prereqs = _prereq_index(edges)
+    if prerequisite_id in prereqs.get(concept_id, []):
+        return _concept_with_context(db, user_id, concept)  # idempotent
+
+    # Cycle check: the new edge closes a loop iff ``concept`` is reachable
+    # from ``prerequisite`` by walking ancestors (requires edges).
+    visited = {concept_id}
+    stack = [prerequisite_id]
+    while stack:
+        current = stack.pop()
+        if current in visited:
+            raise ValidationError("This requirement would create a prerequisite cycle")
+        visited.add(current)
+        stack.extend(prereqs.get(current, []))
+
+    concept.prerequisites.append(prereq)
+    db.flush()
+    refresh_availability(db, user_id, concept.path_id)
+    db.commit()
+    return _concept_with_context(db, user_id, concept)
+
+
+__all__ = [
+    "MAX_STUDY_ITEMS",
+    "SLUG_RE",
+    "add_requirement",
+    "create_concept",
+    "create_path",
+    "delete_concept",
+    "delete_path",
+    "delete_progress",
+    "effective_state",
+    "get_frontier",
+    "get_global_graph",
+    "get_path_detail",
+    "get_path_graph",
+    "list_path_summaries",
+    "master_concept",
+    "open_concept",
+    "refresh_availability",
+    "reset_concept",
+    "set_done_items",
+    "update_concept",
+    "update_path",
+]

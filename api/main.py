@@ -37,6 +37,7 @@ from routers import (
     goals,
     inbox,
     internal_tools,
+    learn,
     metrics,
     mood,
     notes,
@@ -606,6 +607,7 @@ app.include_router(metrics.router)
 app.include_router(mood.router, dependencies=[Depends(get_current_user)])
 app.include_router(tags.router, dependencies=[Depends(get_current_user)])
 app.include_router(skills.router, dependencies=[Depends(get_current_user)])
+app.include_router(learn.router, dependencies=[Depends(get_current_user)])
 app.include_router(goals.router, dependencies=[Depends(get_current_user)])
 app.include_router(inbox.router, dependencies=[Depends(get_current_user)])
 app.include_router(gamification.router, dependencies=[Depends(get_current_user)])
