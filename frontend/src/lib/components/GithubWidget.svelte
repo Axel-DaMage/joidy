@@ -6,7 +6,7 @@
   import { resolve } from '$app/paths';
   import type { Note } from '$lib/api';
   import { folderMetaStore } from '$lib/stores/settings';
-  import { extractFrontmatter, getFileIcon } from '$lib/utils/fileTree';
+  import { extractFrontmatter, getFileIcon, noteFolderPath } from '$lib/utils/fileTree';
   import { getLocale } from '$lib/stores/locale';
   import { t } from 'svelte-i18n';
 
@@ -349,14 +349,18 @@
         <div class="recent-notes-list">
           {#each recentNotes.slice(0, recentNotesLimit) as note (note.id)}
             {const meta = $derived(noteMeta(note))}
+            {const folder = $derived(noteFolderPath(note.source_path))}
             <button
               type="button"
               class="rn-item"
-              title={note.title}
+              title={folder ? `${note.title} — ${folder}` : note.title}
               onclick={() => goto(resolve(`/notes?id=${note.id}`))}
             >
-              <span class="rn-icon"><DynamicIcon name={meta.icon} size={12} color={meta.color} pack={meta.pack} /></span>
+              <span class="rn-icon"><DynamicIcon name={meta.icon} size={13} color={meta.color} pack={meta.pack} /></span>
               <span class="rn-title truncate">{note.title}</span>
+              {#if folder}
+                <span class="rn-folder truncate">{folder}</span>
+              {/if}
               <span class="rn-date mono">{formatNoteDate(note)}</span>
             </button>
           {/each}
@@ -689,6 +693,17 @@
     flex: 1 1 auto;
     min-width: 0;
     font-size: 13px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* Vault folder between title and date: fixed-shrink, width-capped so it
+     clips before the (flexible) title does at narrow widths. */
+  .rn-folder {
+    flex-shrink: 0;
+    max-width: 45%;
+    font-size: 11px;
+    color: var(--text-muted);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;

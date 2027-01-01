@@ -292,6 +292,11 @@
     align-items: center;
     justify-content: space-between;
     padding: 6px 10px;
+    /* Explicit top separator: the global frame (.app-shell::before border-top)
+       occupies the exact same pixel row on desktop, so this line coincides
+       with it there — and on ≤768px layouts, where the frame is display:none,
+       it supplies the missing separation under the app header. */
+    border-top: 1px solid var(--border);
     border-bottom: 1px solid var(--border);
     flex-shrink: 0;
   }
