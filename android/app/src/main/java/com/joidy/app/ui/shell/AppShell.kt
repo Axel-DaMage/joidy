@@ -50,6 +50,7 @@ import com.joidy.app.data.ServerProfile
 import com.joidy.app.feature.timers.TimerOverlay
 import com.joidy.app.feature.timers.TimerScreen
 import com.joidy.app.feature.timers.TimerService
+import com.joidy.app.feature.today.TodayScreen
 import com.joidy.app.net.WsClient
 import kotlinx.coroutines.launch
 
@@ -186,7 +187,11 @@ fun AppShell(
             ) {
                 TABS.forEach { tab ->
                     composable(tab.route) {
-                        PlaceholderScreen(label = tab.label, featureIssue = tab.featureIssue)
+                        if (tab.route == "today") {
+                            TodayScreen(container)
+                        } else {
+                            PlaceholderScreen(label = tab.label, featureIssue = tab.featureIssue)
+                        }
                     }
                 }
                 // Hidden timers destination (#2738): notification deep-links
