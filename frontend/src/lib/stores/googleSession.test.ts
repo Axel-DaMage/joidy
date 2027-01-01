@@ -13,6 +13,33 @@ vi.mock('$lib/api', () => ({
   },
 }));
 
+// Controllable auth gate (#2686): the watch must only poll while a
+// session exists. Mirrors the isAuthenticated store contract — subscribe
+// fires the current value synchronously and returns an unsubscribe.
+const sessionAuth = vi.hoisted(() => {
+  let authed = true;
+  const subs = new Set<(_v: boolean) => void>();
+  return {
+    setAuthed(v: boolean) {
+      authed = v;
+      for (const run of subs) run(v);
+    },
+    isAuthenticated: {
+      subscribe(run: (_v: boolean) => void) {
+        subs.add(run);
+        run(authed);
+        return () => {
+          subs.delete(run);
+        };
+      },
+    },
+  };
+});
+vi.mock('./session', () => ({
+  SESSION_RESET_EVENT: 'joidy:session-reset',
+  isAuthenticated: sessionAuth.isAuthenticated,
+}));
+
 import {
   googleReconnectNeeded,
   refreshGoogleSession,
@@ -29,6 +56,7 @@ describe('googleSession watch (#2237)', () => {
     localStorage.clear();
     googleReconnectNeeded.set(false);
     statusMock.mockReset();
+    sessionAuth.setAuthed(true);
   });
 
   it('stays quiet for installs that never connected', async () => {
@@ -135,6 +163,32 @@ describe('googleSession watch (#2237)', () => {
       cleanup2();
       await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
       expect(statusMock.mock.calls.length).toBe(callsAfterInit + 1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stays idle while unauthenticated, polls after login, stops on logout (#2686)', async () => {
+    vi.useFakeTimers();
+    try {
+      sessionAuth.setAuthed(false);
+      statusMock.mockResolvedValue({ connected: false });
+      const cleanup = initGoogleSessionWatch();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(statusMock).not.toHaveBeenCalled();
+
+      // Login → immediate check, then the 5-minute cadence.
+      sessionAuth.setAuthed(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(statusMock).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+      expect(statusMock).toHaveBeenCalledTimes(2);
+
+      // Logout → interval torn down, no further polls.
+      sessionAuth.setAuthed(false);
+      await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+      expect(statusMock).toHaveBeenCalledTimes(2);
+      cleanup();
     } finally {
       vi.useRealTimers();
     }
