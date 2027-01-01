@@ -21,7 +21,6 @@ import {
   type OutboxChange,
 } from '$lib/utils/indexedDB';
 import { logger } from '$lib/utils/logger';
-import { markNoteLocallySaved } from '$lib/utils/localNoteEcho';
 import { showNotification } from './notifications';
 import { SESSION_RESET_EVENT } from './session';
 import { isOnline } from './connection';
@@ -132,9 +131,6 @@ export async function processOutbox(): Promise<void> {
               tags: change.note.tags,
               source_path: change.note.source_path ?? undefined,
             });
-            // The flush replays a change this client queued — silence the WS
-            // broadcast echo of it (#1947).
-            markNoteLocallySaved(result.id);
             const tempId = change.note.id;
             await putNote(result);
             if (tempId < 0 && tempId !== result.id) {
@@ -160,7 +156,6 @@ export async function processOutbox(): Promise<void> {
               content: change.note.content,
               tags: change.note.tags,
             });
-            markNoteLocallySaved(change.note.id);
             await putNote(result);
             break;
           }

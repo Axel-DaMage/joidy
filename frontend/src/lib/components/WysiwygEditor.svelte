@@ -1004,16 +1004,13 @@
 {/if}
 
 <style>
-  :global(.wysiwyg-editor .tiptap-prose:focus-visible) {
-    outline: 2px solid var(--xp);
-    outline-offset: -2px;
-  }
   :global(.wysiwyg-editor .tiptap-prose) {
     outline: none;
     min-height: 300px;
     padding: 16px 20px;
-    /* `--editor-font-size` is set on `.content-area` by the note editor's
-       pref plumbing (#2555); the fallback keeps other hosts unchanged. */
+    /* `--editor-font-*` are set on `.content-area` by the note editor's
+       pref plumbing (#2555); the fallbacks keep other hosts unchanged. */
+    font-family: var(--editor-font-family, var(--font-mono));
     font-size: var(--editor-font-size, 14px);
     line-height: 1.7;
     color: var(--text-primary);

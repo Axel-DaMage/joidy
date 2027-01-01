@@ -601,8 +601,6 @@
     "editor": {
       "title": "Editor",
       "vimMode": "Vim mode",
-      "vimModeHint": "Modal NORMAL/INSERT editing in both editor surfaces — Markdown and Visual (hjkl, dd, yy, p, i, Esc). Visual mode supports a vim subset (no counts or visual selection).",
-      "vimModeTouchHint": "Not available on touch-only devices.",
       "on": "on",
       "off": "off",
       "defaultMode": "Default mode",
@@ -626,7 +624,8 @@
       "typewriterMode": "Typewriter mode",
       "typewriterModeHint": "Centered readable column with dimmed margins.",
       "autosaveDelay": "Autosave delay",
-      "autosaveDelayHint": "Idle time before edits save automatically."
+      "autosaveDelayHint": "Idle time before edits save automatically.",
+      "previewLabel": "Preview"
     },
     "shortcuts": {
       "hint": "Click + to record a new binding. \"Ctrl\" means Ctrl on Windows/Linux or ⌘ on macOS. Conflicts are warnings — the first matching command wins.",
@@ -918,7 +917,6 @@
     "clearConfirmTitle": "Clear sticky note?",
     "clearConfirmMessage": "This empties the sticky note draft. Notes you already saved are kept.",
     "placeholder": "Jot something down...",
-    "hint": "Ctrl+Enter to save · Esc minimizes",
     "defaultTitle": "Sticky note",
     "created": "Note created!",
     "error": "Could not create note"
@@ -2508,7 +2506,6 @@
     "openTasks": "Open current tasks",
     "openStreaks": "Open streaks",
     "noteCreated": "New note created: \"{title}\"",
-    "noteUpdated": "Note updated: \"{title}\"",
     "xpGained": "+{xp} XP!",
     "streakReached": "{days}-day streak! 🔥",
     "pendingStreaksToday": "You have {count} pending streaks today!",

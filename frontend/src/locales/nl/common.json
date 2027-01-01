@@ -601,8 +601,6 @@
     "editor": {
       "title": "Editor",
       "vimMode": "Vim-modus",
-      "vimModeHint": "Modaal NORMAL/INSERT-bewerken in beide editoroppervlakken — Markdown en Visual (hjkl, dd, yy, p, i, Esc). Visual-modus ondersteunt een vim-subset (geen aantallen of visuele selectie).",
-      "vimModeTouchHint": "Niet beschikbaar op apparaten met alleen aanraking.",
       "on": "aan",
       "off": "uit",
       "defaultMode": "Standaardmodus",
@@ -626,7 +624,8 @@
       "typewriterMode": "Typemachinemodus",
       "typewriterModeHint": "Gecentreerde leesbare kolom met gedempte marges.",
       "autosaveDelay": "Vertraging automatisch opslaan",
-      "autosaveDelayHint": "Inactieve tijd voordat bewerkingen automatisch worden opgeslagen."
+      "autosaveDelayHint": "Inactieve tijd voordat bewerkingen automatisch worden opgeslagen.",
+      "previewLabel": "Voorbeeld"
     },
     "shortcuts": {
       "hint": "Klik op + om een nieuwe toewijzing op te nemen. \"Ctrl\" betekent Ctrl op Windows/Linux of ⌘ op macOS. Conflicten zijn waarschuwingen — de eerste overeenkomende opdracht wint.",
@@ -918,7 +917,6 @@
     "clearConfirmTitle": "Plaknotitie wissen?",
     "clearConfirmMessage": "Dit leegt het concept van de plaknotitie. Notities die je al hebt opgeslagen blijven bewaard.",
     "placeholder": "Krabbel iets neer…",
-    "hint": "Ctrl+Enter om op te slaan · Esc minimaliseert",
     "defaultTitle": "Plaknotitie",
     "created": "Notitie aangemaakt!",
     "error": "De notitie kon niet worden aangemaakt"
@@ -2508,7 +2506,6 @@
     "openTasks": "Huidige taken openen",
     "openStreaks": "Streaks openen",
     "noteCreated": "Nieuwe notitie aangemaakt: \"{title}\"",
-    "noteUpdated": "Notitie bijgewerkt: \"{title}\"",
     "xpGained": "+{xp} XP!",
     "streakReached": "Streak van {days} dagen! 🔥",
     "pendingStreaksToday": "Je hebt vandaag {count} openstaande streaks!",

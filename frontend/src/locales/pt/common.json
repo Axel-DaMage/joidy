@@ -601,8 +601,6 @@
     "editor": {
       "title": "Editor",
       "vimMode": "Modo Vim",
-      "vimModeHint": "Edição modal NORMAL/INSERT em ambas as superfícies do editor — Markdown e Visual (hjkl, dd, yy, p, i, Esc). O modo Visual suporta um subconjunto do vim (sem contagens ou seleção visual).",
-      "vimModeTouchHint": "Indisponível em dispositivos somente touch.",
       "on": "ativado",
       "off": "desativado",
       "defaultMode": "Modo padrão",
@@ -626,7 +624,8 @@
       "typewriterMode": "Modo máquina de escrever",
       "typewriterModeHint": "Coluna legível centralizada com margens suavizadas.",
       "autosaveDelay": "Atraso do salvamento automático",
-      "autosaveDelayHint": "Tempo de inatividade antes de salvar as alterações automaticamente."
+      "autosaveDelayHint": "Tempo de inatividade antes de salvar as alterações automaticamente.",
+      "previewLabel": "Pré-visualização"
     },
     "shortcuts": {
       "hint": "Clique em + para gravar uma nova atribuição. \"Ctrl\" significa Ctrl no Windows/Linux ou ⌘ no macOS. Conflitos são avisos — vence o primeiro comando correspondente.",
@@ -918,7 +917,6 @@
     "clearConfirmTitle": "Esvaziar a nota adesiva?",
     "clearConfirmMessage": "Isso esvazia o rascunho da nota adesiva. As notas que você já salvou são preservadas.",
     "placeholder": "Anote algo...",
-    "hint": "Ctrl+Enter para salvar · Esc minimiza",
     "defaultTitle": "Nota adesiva",
     "created": "Nota criada!",
     "error": "Não foi possível criar a nota"
@@ -2508,7 +2506,6 @@
     "openTasks": "Abrir tarefas atuais",
     "openStreaks": "Abrir sequências",
     "noteCreated": "Nova nota criada: \"{title}\"",
-    "noteUpdated": "Nota atualizada: \"{title}\"",
     "xpGained": "+{xp} XP!",
     "streakReached": "Sequência de {days} dias! 🔥",
     "pendingStreaksToday": "Você tem {count} sequências pendentes hoje!",

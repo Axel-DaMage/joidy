@@ -3,7 +3,6 @@ import { browser } from '$app/env';
 import { t } from 'svelte-i18n';
 import { api, type Note, type AISuggestion } from '$lib/api';
 import { applyGamificationResult } from './gamification';
-import { markNoteLocallySaved } from '$lib/utils/localNoteEcho';
 import { logger } from '$lib/utils/logger';
 import { showNotification } from './notifications';
 import { SESSION_RESET_EVENT } from './session';
@@ -269,9 +268,6 @@ export async function createNote(title: string, content: string, tags: string[],
 
   try {
     const result = await api.notes.create({ title, content, tags, source_path: sourcePath ?? undefined });
-    // The server broadcasts note_updated/note_created back to this client too —
-    // mark the id so the WS echo of our own save stays toast-silent (#1947).
-    markNoteLocallySaved(result.id);
     // Creation is idempotent by source_path on the backend (#1099): a dedup
     // response returns an already-listed note, so upsert by id instead of
     // pushing a duplicate row into the list.
@@ -333,7 +329,6 @@ export async function updateNote(id: number, data: Partial<{ title: string; cont
 
   try {
     const result = await api.notes.update(id, data);
-    markNoteLocallySaved(id);
     notes.update(ns => ns.map(n => (n.id === id ? result : n)));
     applyGamificationResult(result.gamification);
     if (browser) putNote(result).catch(() => {});

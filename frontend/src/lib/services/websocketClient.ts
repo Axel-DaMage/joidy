@@ -14,7 +14,6 @@ import { loadStats } from '$lib/stores/gamification';
 import { queueNotificationIfActive } from '$lib/stores/focusMode';
 import { recordNotification } from '$lib/stores/notifications';
 import { createVaultSyncBurst } from '$lib/utils/vaultSyncBurst';
-import { isLocalNoteEcho } from '$lib/utils/localNoteEcho';
 import { applyVaultGitWsState } from '$lib/stores/vaultGit';
 import { applyIntegrationHealthEvent } from '$lib/stores/integrationHealth';
 import { logger } from '$lib/utils/logger';
@@ -139,15 +138,8 @@ export function initWebSocketClient(): () => void {
           }
           scheduleNotesRefresh();
         } else if (msg.type === 'note_updated') {
-          // Echoes of our own saves (autosave round-trips) stay silent — the
-          // editor's "Guardado" chip already confirms them locally (#1947).
-          if (!get(vaultSyncActive) && !isLocalNoteEcho(msg.note_id)) {
-            queueNotificationIfActive(
-              get(t)('layout.noteUpdated', { values: { title: msg.title } }),
-              'info',
-              resolve('/notes')
-            );
-          }
+          // No toast — update broadcasts fire on every autosave round-trip
+          // and the editor's own save chip already confirms local edits.
           scheduleNotesRefresh();
         } else if (msg.type === 'xp_gained') {
           // Mid-burst XP pings accumulate into the summary; outside a sync

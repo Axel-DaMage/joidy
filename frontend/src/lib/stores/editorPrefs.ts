@@ -20,6 +20,14 @@ import {
 export type EditorFontFamily = 'mono' | 'sans' | 'serif';
 export type EditorDefaultMode = 'wysiwyg' | 'raw';
 
+/** CSS font stack per `fontFamily` pref — consumed by `--editor-font-family`
+ *  plumbing (`NoteEditorContent`, `WysiwygEditor`, preview surfaces). */
+export const FONT_STACKS: Record<EditorFontFamily, string> = {
+  mono: 'var(--font-mono)',
+  sans: 'var(--font-sans)',
+  serif: "Georgia, 'Times New Roman', serif",
+};
+
 export interface EditorPrefs {
   defaultMode: EditorDefaultMode;
   fontFamily: EditorFontFamily;

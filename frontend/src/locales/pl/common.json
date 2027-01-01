@@ -601,8 +601,6 @@
     "editor": {
       "title": "Edytor",
       "vimMode": "Tryb Vim",
-      "vimModeHint": "Edycja modalna NORMAL/INSERT w obu powierzchniach edytora — Markdown i Visual (hjkl, dd, yy, p, i, Esc). Tryb Visual obsługuje podzbiór vima (bez liczników ani zaznaczania wizualnego).",
-      "vimModeTouchHint": "Niedostępne na urządzeniach czysto dotykowych.",
       "on": "wł.",
       "off": "wył.",
       "defaultMode": "Tryb domyślny",
@@ -626,7 +624,8 @@
       "typewriterMode": "Tryb maszyny do pisania",
       "typewriterModeHint": "Wyśrodkowana czytelna kolumna z wyciszonymi marginesami.",
       "autosaveDelay": "Opóźnienie autozapisu",
-      "autosaveDelayHint": "Czas bezczynności, po którym edycje zapisują się automatycznie."
+      "autosaveDelayHint": "Czas bezczynności, po którym edycje zapisują się automatycznie.",
+      "previewLabel": "Podgląd"
     },
     "shortcuts": {
       "hint": "Kliknij +, aby nagrać nowe przypisanie. \"Ctrl\" oznacza Ctrl w Windows/Linux lub ⌘ w macOS. Konflikty to ostrzeżenia — wygrywa pierwsze pasujące polecenie.",
@@ -918,7 +917,6 @@
     "clearConfirmTitle": "Wyczyścić karteczkę?",
     "clearConfirmMessage": "To opróżni wersję roboczą karteczki. Zapisane notatki zostają zachowane.",
     "placeholder": "Zapisz coś...",
-    "hint": "Ctrl+Enter zapisuje · Esc minimalizuje",
     "defaultTitle": "Karteczka",
     "created": "Notatka utworzona!",
     "error": "Nie udało się utworzyć notatki"
@@ -2508,7 +2506,6 @@
     "openTasks": "Otwórz bieżące zadania",
     "openStreaks": "Otwórz serie",
     "noteCreated": "Utworzono notatkę: \"{title}\"",
-    "noteUpdated": "Zaktualizowano notatkę: \"{title}\"",
     "xpGained": "+{xp} XP!",
     "streakReached": "{days, plural, one {# dzień serii!} few {# dni serii!} many {# dni serii!} other {# dnia serii!}} 🔥",
     "pendingStreaksToday": "{count, plural, one {Masz dziś # oczekującą serię!} few {Masz dziś # oczekujące serie!} many {Masz dziś # oczekujących serii!} other {Masz dziś # oczekujące serie!}}",

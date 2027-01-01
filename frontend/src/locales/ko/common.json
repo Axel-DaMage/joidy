@@ -601,8 +601,6 @@
     "editor": {
       "title": "에디터",
       "vimMode": "Vim 모드",
-      "vimModeHint": "Markdown 및 Visual 두 편집기 화면에서 모달 NORMAL/INSERT 편집 (hjkl, dd, yy, p, i, Esc). Visual 모드는 vim 하위 집합을 지원합니다(카운트 또는 비주얼 선택 없음).",
-      "vimModeTouchHint": "터치 전용 기기에서는 사용할 수 없어요.",
       "on": "켜짐",
       "off": "꺼짐",
       "defaultMode": "기본 모드",
@@ -626,7 +624,8 @@
       "typewriterMode": "타자기 모드",
       "typewriterModeHint": "여백이 흐려진 중앙 읽기 열이에요.",
       "autosaveDelay": "자동 저장 지연",
-      "autosaveDelayHint": "편집이 자동으로 저장되기까지의 유휴 시간이에요."
+      "autosaveDelayHint": "편집이 자동으로 저장되기까지의 유휴 시간이에요.",
+      "previewLabel": "미리보기"
     },
     "shortcuts": {
       "hint": "+를 클릭해 새 바인딩을 기록하세요. \"Ctrl\"은 Windows/Linux의 Ctrl, macOS의 ⌘을 의미해요. 충돌은 경고예요 — 먼저 일치하는 명령이 적용돼요.",
@@ -918,7 +917,6 @@
     "clearConfirmTitle": "스티커 노트를 지울까요?",
     "clearConfirmMessage": "스티커 노트 초안을 비워요. 이미 저장한 노트는 유지돼요.",
     "placeholder": "메모를 적어보세요...",
-    "hint": "Ctrl+Enter로 저장 · Esc로 최소화",
     "defaultTitle": "스티커 노트",
     "created": "노트를 만들었어요!",
     "error": "노트를 만들지 못했어요"
@@ -2508,7 +2506,6 @@
     "openTasks": "현재 작업 열기",
     "openStreaks": "스트릭 열기",
     "noteCreated": "새 노트 생성됨: \"{title}\"",
-    "noteUpdated": "노트 업데이트됨: \"{title}\"",
     "xpGained": "+{xp} XP!",
     "streakReached": "{days}일 스트릭! 🔥",
     "pendingStreaksToday": "오늘 대기 중인 스트릭이 {count}개 있어요!",

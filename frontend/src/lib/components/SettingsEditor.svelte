@@ -14,6 +14,7 @@
   import { vimModeEnabled, isTouchDevice } from '$lib/stores/vim';
   import {
     editorPrefs,
+    FONT_STACKS,
     EDITOR_TAB_SIZES,
     EDITOR_FONT_SIZE_MIN,
     EDITOR_FONT_SIZE_MAX,
@@ -85,15 +86,11 @@
       class="toggle"
       disabled={touchOnly}
       onclick={() => vimModeEnabled.toggle()}
-      title={touchOnly ? $t('settings.editor.vimModeTouchHint') : $t('settings.editor.vimModeHint')}
     >
       <span class={{ active: !$vimModeEnabled }}>{$t('settings.editor.off')}</span>
       <span class="sep">/</span>
       <span class={{ active: $vimModeEnabled }}>{$t('settings.editor.on')}</span>
     </button>
-  </div>
-  <div class="row-hint">
-    {touchOnly ? $t('settings.editor.vimModeTouchHint') : $t('settings.editor.vimModeHint')}
   </div>
 
   <!-- Typography (#2555) -->
@@ -149,6 +146,24 @@
         <option value={size}>{size}</option>
       {/each}
     </select>
+  </div>
+
+  <!-- Live preview: static sample note styled by the prefs above — the
+       typography changes are visible without opening a real note. -->
+  <div class="row-hint">{$t('settings.editor.previewLabel')}</div>
+  <div
+    class={[
+      'editor-preview',
+      { typewriter: $editorPrefs.typewriterMode, nowrap: !$editorPrefs.wordWrap },
+    ]}
+    style="font-family: {FONT_STACKS[$editorPrefs.fontFamily]}; font-size: {$editorPrefs.fontSize}px; tab-size: {$editorPrefs.tabSize};"
+    aria-hidden="true"
+  >
+    <div class="preview-inner">
+      <div class="preview-heading">Sample note</div>
+      <p class="preview-text">The quick brown fox jumps over the lazy dog.</p>
+      <div class="preview-task"><span class="preview-checkbox"></span>Task item</div>
+    </div>
   </div>
 
   <!-- Reading aids -->
@@ -327,5 +342,45 @@
   input.inline-select {
     text-align: right;
     max-width: 96px;
+  }
+
+  /* Live preview — a mini note surface reusing the panel border standard. */
+  .editor-preview {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    padding: 10px 12px;
+    margin: 2px 0 8px;
+    color: var(--text-primary);
+    line-height: 1.6;
+    overflow-x: auto;
+  }
+  /* Typewriter mode's readable column: centered ~75ch on the panel bg. */
+  .editor-preview.typewriter .preview-inner {
+    max-width: 75ch;
+    margin-inline: auto;
+  }
+  .preview-heading {
+    font-size: 1.25em;
+    font-weight: 600;
+    margin-bottom: 4px;
+  }
+  .preview-text {
+    margin: 0 0 4px;
+  }
+  .editor-preview.nowrap .preview-inner {
+    white-space: nowrap;
+  }
+  .preview-task {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .preview-checkbox {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    border: 1px solid var(--text-muted);
+    border-radius: 2px;
   }
 </style>

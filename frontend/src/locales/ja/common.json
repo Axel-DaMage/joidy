@@ -601,8 +601,6 @@
     "editor": {
       "title": "エディター",
       "vimMode": "Vimモード",
-      "vimModeHint": "Markdown と Visual の両方のエディター画面でモーダル NORMAL/INSERT 編集 (hjkl、dd、yy、p、i、Esc)。Visual モードは vim のサブセットをサポートします（カウントやビジュアル選択はありません）。",
-      "vimModeTouchHint": "タッチ専用デバイスでは利用できません。",
       "on": "オン",
       "off": "オフ",
       "defaultMode": "デフォルトモード",
@@ -626,7 +624,8 @@
       "typewriterMode": "タイプライターモード",
       "typewriterModeHint": "余白を暗くした中央寄せの読みやすいカラム。",
       "autosaveDelay": "自動保存の遅延",
-      "autosaveDelayHint": "編集が自動保存されるまでのアイドル時間。"
+      "autosaveDelayHint": "編集が自動保存されるまでのアイドル時間。",
+      "previewLabel": "プレビュー"
     },
     "shortcuts": {
       "hint": "+をクリックして新しいキーバインドを記録します。\"Ctrl\" は Windows/Linux の Ctrl、macOS の ⌘ を意味します。競合は警告です — 最初に一致したコマンドが優先されます。",
@@ -918,7 +917,6 @@
     "clearConfirmTitle": "付箋をクリアしますか?",
     "clearConfirmMessage": "付箋の下書きが空になります。保存済みのノートは保持されます。",
     "placeholder": "何かメモを…",
-    "hint": "Ctrl+Enterで保存 · Escで最小化",
     "defaultTitle": "付箋",
     "created": "ノートを作成しました!",
     "error": "ノートを作成できませんでした"
@@ -2508,7 +2506,6 @@
     "openTasks": "現在のタスクを開く",
     "openStreaks": "ストリークを開く",
     "noteCreated": "新しいノートを作成: \"{title}\"",
-    "noteUpdated": "ノートを更新: \"{title}\"",
     "xpGained": "+{xp} XP!",
     "streakReached": "{days}日連続! 🔥",
     "pendingStreaksToday": "今日{count}件の保留中ストリークがあります!",
