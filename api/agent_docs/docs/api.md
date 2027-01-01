@@ -73,7 +73,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 <!-- BEGIN GENERATED ENDPOINTS (api/scripts/gen_api_reference.py) -->
 <!-- Do not edit by hand: run `make api-docs` to regenerate. -->
 
-366 operations in 47 groups (grouped by OpenAPI tag; integrations by provider).
+367 operations in 47 groups (grouped by OpenAPI tag; integrations by provider).
 
 ### core
 
@@ -165,6 +165,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | POST | `/auth/logout` | No | Invalidate the active refresh-token family (#1457). | — | `LogoutRequest` | — |
 | GET | `/auth/status` | No | Check if authentication is configured. | — | — | — |
 | GET | `/auth/sessions` | JWT | List the caller's active sessions (live refresh-token families, #2588). | — | — | `SessionListResponse` |
+| DELETE | `/auth/sessions/others` | JWT | Revoke every session of the caller except the current one (#2730). | — | — | — |
 | DELETE | `/auth/sessions/{family_id}` | JWT | Revoke one of the caller's sessions by family id (#2588). | — | — | — |
 
 ### calendar
