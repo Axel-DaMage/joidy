@@ -54,6 +54,17 @@ interface JoidyApi {
     @GET("goals/execution-queue")
     suspend fun executionQueue(): JsonElement
 
+    // Notification actions (#2738): "Mark done" maps to the terminal
+    // /complete (terminal goals) or the per-day /checkin (recurring goals).
+    @POST("goals/{id}/complete")
+    suspend fun completeGoal(@Path("id") goalId: Int): JsonElement
+
+    @POST("goals/{id}/checkin")
+    suspend fun checkinGoal(
+        @Path("id") goalId: Int,
+        @Body body: GoalDayCheckIn = GoalDayCheckIn(),
+    ): JsonElement
+
     // ── Personal streaks ──
     @GET("personal-streaks/")
     suspend fun listStreaks(
@@ -64,6 +75,10 @@ interface JoidyApi {
 
     @GET("personal-streaks/stats")
     suspend fun streakStats(): JsonElement
+
+    // Notification "Check in" action (#2738).
+    @POST("personal-streaks/{id}/checkin")
+    suspend fun checkinStreak(@Path("id") streakId: Int): JsonElement
 
     // ── Stats ──
     @GET("stats/activity")
