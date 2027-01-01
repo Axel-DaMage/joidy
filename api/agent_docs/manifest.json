@@ -6,7 +6,7 @@
       "kind": "root",
       "path": "AGENTS.md",
       "source": "AGENTS.md",
-      "sha256": "0a04792667c4cb5d607c3a66e2d621e89fd1b2d85112ff27867199ff58a1b31a",
+      "sha256": "5ce9f229934498f8e595515e14a66a24205485c877ec6f4acf21874118367d24",
       "bytes": 33373
     },
     {
@@ -302,8 +302,8 @@
       "kind": "doc",
       "path": "docs/vault-format.md",
       "source": "docs/vault-format.md",
-      "sha256": "e979b9e624212426fa6ffde86111082ceba4437c39a402dec51fa1b4d382de36",
-      "bytes": 12730
+      "sha256": "b80b15f762cf0299a52d70f29055f5750ef1fe42f2f19a4a6de5789d6f9a0885",
+      "bytes": 12973
     },
     {
       "id": "docs/worker",
