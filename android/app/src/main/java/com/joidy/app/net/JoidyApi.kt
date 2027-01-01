@@ -2,6 +2,7 @@ package com.joidy.app.net
 
 import kotlinx.serialization.json.JsonElement
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.POST
 import retrofit2.http.Path
@@ -42,7 +43,14 @@ interface JoidyApi {
     @GET("focus/stats")
     suspend fun focusStats(): JsonElement
 
+    // ── Notes ──
+    @POST("notes/")
+    suspend fun createNote(@Body body: NoteCreate): NoteDto
+
     // ── Goals ──
+    @POST("goals/")
+    suspend fun createGoal(@Body body: GoalCreate): GoalDto
+
     @GET("goals/")
     suspend fun listGoals(
         @Query("skip") skip: Int = 0,
@@ -126,4 +134,9 @@ interface JoidyApi {
     /** Most recent chat session: `{"session_id": int?, "messages": [...]}`. */
     @GET("ai/chat/history")
     suspend fun chatHistory(): JsonElement
+
+    /** Clears all server-side chat sessions (the web "clear conversation"
+     *  action, api/routers/ai.py::clear_chat_history). */
+    @DELETE("ai/chat/history")
+    suspend fun clearChatHistory(): JsonElement
 }

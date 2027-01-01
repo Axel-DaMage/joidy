@@ -34,6 +34,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +48,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.joidy.app.AppContainer
 import com.joidy.app.data.ServerProfile
+import com.joidy.app.feature.capture.CaptureScreen
+import com.joidy.app.feature.chat.ChatScreen
 import com.joidy.app.feature.timers.TimerOverlay
 import com.joidy.app.feature.timers.TimerScreen
 import com.joidy.app.feature.timers.TimerService
@@ -78,6 +81,8 @@ private val TABS = listOf(
 fun AppShell(
     profile: ServerProfile,
     container: AppContainer,
+    captureLink: String? = null,
+    onCaptureLinkConsumed: () -> Unit = {},
 ) {
     val navController = rememberNavController()
     val scope = rememberCoroutineScope()
@@ -105,6 +110,15 @@ fun AppShell(
                 container.deepLinkRoute.value = null
                 runCatching { navController.navigate(route) { launchSingleTop = true } }
             }
+        }
+    }
+
+    // A launcher-shortcut deep link targets the capture tab (#2736). Await a
+    // frame first so NavHost's graph is guaranteed set before navigating.
+    LaunchedEffect(captureLink) {
+        if (captureLink != null) {
+            withFrameNanos { }
+            navController.navigate("capture") { launchSingleTop = true }
         }
     }
 
@@ -187,10 +201,18 @@ fun AppShell(
             ) {
                 TABS.forEach { tab ->
                     composable(tab.route) {
-                        if (tab.route == "today") {
-                            TodayScreen(container)
-                        } else {
-                            PlaceholderScreen(label = tab.label, featureIssue = tab.featureIssue)
+                        when (tab.route) {
+                            "today" -> TodayScreen(container)
+                            "capture" -> CaptureScreen(
+                                apiFactory = container.apiFactory,
+                                deepLink = captureLink,
+                                onDeepLinkConsumed = onCaptureLinkConsumed,
+                            )
+                            "chat" -> ChatScreen(
+                                profile = profile,
+                                apiFactory = container.apiFactory,
+                            )
+                            else -> PlaceholderScreen(label = tab.label, featureIssue = tab.featureIssue)
                         }
                     }
                 }
