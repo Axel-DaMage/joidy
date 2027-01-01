@@ -136,11 +136,11 @@
     gap: var(--s3);
     /* Panel height is pinned (--hub-bottom-h), so spread the rows. The bottom
        padding keeps the last row's tap-target ::before overlays inside the
-       panel-body scrollport — without it they protrude ~4px and force a
+       panel-body scrollport — without it they protrude ~6px and force a
        vertical scrollbar on the fixed-height panel. */
     min-height: 100%;
     justify-content: space-between;
-    padding-bottom: 6px;
+    padding-bottom: 8px;
   }
   .color-row {
     display: flex;
@@ -157,7 +157,7 @@
     flex-direction: column;
     align-items: center;
     gap: var(--s1);
-    padding: var(--s3) var(--s2);
+    padding: var(--s2);
     border: 1px solid var(--border);
     border-radius: var(--r);
     background: var(--elevated);
@@ -169,7 +169,7 @@
     background: color-mix(in srgb, var(--xp) 8%, var(--elevated));
   }
   .preset-time {
-    font-size: 24px;
+    font-size: 20px;
     font-weight: 600;
     line-height: 1;
   }
@@ -192,10 +192,17 @@
     flex-wrap: wrap;
     gap: var(--s3);
   }
+  /* Chip scale: override the global .input padding (8px 12px → ~35px tall)
+     so the fields match the 28px controls beside them. */
+  .duration,
+  .name {
+    padding: 4px 10px;
+    font-size: 12px;
+  }
   .duration {
     flex: 0 1 160px;
     width: auto;
-    min-height: 32px;
+    min-height: 28px;
     font-family: var(--font-mono);
   }
   .duration.invalid {
@@ -204,13 +211,13 @@
   .name {
     flex: 1 1 160px;
     width: auto;
-    min-height: 32px;
+    min-height: 28px;
   }
-  /* Chip-sized (~32px) like the other timers controls; the 40px tap target
-     survives as a transparent overlay (#2288). */
+  /* Chip-sized (~28px) matching the slimmed timers controls (#2710); the
+     40px tap target survives as a transparent overlay (#2288). */
   .start {
     position: relative;
-    min-height: 32px;
+    min-height: 28px;
     padding: 0 var(--s3);
   }
   /* Vertical-only overlay: the button sits flush on the form's right edge, so
@@ -219,7 +226,7 @@
   .start::before {
     content: '';
     position: absolute;
-    inset: -4px 0;
+    inset: -6px 0;
   }
   /* Swatches stretch to fill the row edge-to-edge. */
   .swatches {
@@ -228,7 +235,7 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--s1);
-    min-height: 32px;
+    min-height: 28px;
   }
   .swatch {
     width: 28px;
