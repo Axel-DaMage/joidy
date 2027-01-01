@@ -3460,7 +3460,7 @@
     "revokeError": "撤销分享链接时出错"
   },
   "shareModal": {
-    "publicHint": "共享链接目前仅在此网络内可用。",
+    "publicHint": "共享链接目前仅可从您自己的设备访问。",
     "publicEnable": "使链接可公开访问",
     "publicEnabling": "启用中…",
     "publicEnabled": "公开访问已启用 — 链接将在几秒后公开可用。",
@@ -3550,7 +3550,11 @@
     "gold": "金色",
     "green": "绿色",
     "purple": "紫色",
-    "orange": "橙色"
+    "orange": "橙色",
+    "yellow": "黄色",
+    "sky": "天蓝色",
+    "indigo": "靛蓝色",
+    "crimson": "绯红色"
   },
   "apiErrors": {
     "sessionExpired": "你的会话已过期，请重新登录。",

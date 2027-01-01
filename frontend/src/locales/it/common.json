@@ -3460,7 +3460,7 @@
     "revokeError": "Errore nella revoca del link di condivisione"
   },
   "shareModal": {
-    "publicHint": "I link di condivisione funzionano attualmente solo su questa rete.",
+    "publicHint": "I link di condivisione sono raggiungibili solo dai tuoi dispositivi per ora.",
     "publicEnable": "Rendi i link raggiungibili pubblicamente",
     "publicEnabling": "Attivazione…",
     "publicEnabled": "Accesso pubblico attivato — i link funzioneranno pubblicamente tra pochi secondi.",
@@ -3550,7 +3550,11 @@
     "gold": "Oro",
     "green": "Verde",
     "purple": "Porpora",
-    "orange": "Arancione"
+    "orange": "Arancione",
+    "yellow": "Giallo",
+    "sky": "Azzurro",
+    "indigo": "Indaco",
+    "crimson": "Cremisi"
   },
   "apiErrors": {
     "sessionExpired": "La tua sessione è scaduta. Accedi di nuovo.",
