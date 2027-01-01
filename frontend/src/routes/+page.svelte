@@ -535,12 +535,6 @@
     flex: 1 1 auto;
     min-height: 0;
   }
-  .activity-section :global(.widget:has(.github-body) .widget-content) {
-    display: flex;
-    flex-direction: column;
-    flex: 1 1 auto;
-    min-height: 0;
-  }
   /* #1670 — while the widget's filter popover is open it must escape the
      .widget clip (Widget.svelte sets overflow: hidden), otherwise short
      panels cut the menu off. */
