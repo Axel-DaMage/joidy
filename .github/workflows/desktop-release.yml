@@ -208,6 +208,11 @@ jobs:
       # action upload assets only, never touching release metadata.
       - name: Resolve release target
         id: release-target
+        # bash, not the Windows default pwsh: the script uses POSIX test/[ ]
+        # syntax and $GITHUB_OUTPUT appends — pwsh parses `if [ -n … ]` as a
+        # PowerShell if-statement and fails before the build even starts
+        # (v2.7.0 windows job, run 53217897761).
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG_NAME: ${{ github.event.release.tag_name || inputs.tag }}
