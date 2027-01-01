@@ -177,6 +177,19 @@
   .alarm-row.off .alarm-main {
     opacity: 0.55;
   }
+  /* Chip-sized icon button (~32px) matching the other timers controls; the
+     40px tap target survives as a transparent overlay (#2288). */
+  .alarm-row .btn-icon {
+    position: relative;
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
+  }
+  .alarm-row .btn-icon::before {
+    content: '';
+    position: absolute;
+    inset: -4px;
+  }
   .alarm-main {
     flex: 1;
     min-width: 0;
