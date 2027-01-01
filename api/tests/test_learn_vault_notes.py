@@ -35,7 +35,7 @@ def _clear_caches():
 
 
 @pytest.fixture
-def vault(tmp_path) -> Path:
+def vault(tmp_path: Path) -> Path:
     """The per-test vault root installed by the autouse fixture."""
     return tmp_path / "isolated-vault"
 
