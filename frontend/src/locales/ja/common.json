@@ -1604,6 +1604,7 @@
     "recent": "最近",
     "calculator": "計算機",
     "createFolderError": "フォルダーを作成できませんでした",
+    "renameFolderError": "フォルダーの名前を変更できませんでした",
     "expandAll": "すべて展開",
     "collapseAll": "すべて折りたたむ",
     "deselectAll": "すべて選択解除",

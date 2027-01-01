@@ -1604,6 +1604,7 @@
     "recent": "Recent",
     "calculator": "Calculator",
     "createFolderError": "Could not create the folder",
+    "renameFolderError": "Could not rename the folder",
     "expandAll": "Expand all",
     "collapseAll": "Collapse all",
     "deselectAll": "Deselect all",

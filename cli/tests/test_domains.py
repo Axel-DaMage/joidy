@@ -356,6 +356,18 @@ def test_inbox_ritual_focus_calendar_planning_mood_folders_analytics_export(invo
             return httpx.Response(200, json=["Projects", "Daily"])
         if p == "/folders/" and req.method == "POST":
             return httpx.Response(200, json={"path": "Archive"})
+        if p == "/folders/rename" and req.method == "POST":
+            body = json.loads(req.content)
+            return httpx.Response(
+                200,
+                json={
+                    "status": "ok",
+                    "old_path": body["old_path"],
+                    "new_path": body["new_path"],
+                    "paths_rewritten": 2,
+                    "config_keys_updated": ["vault_inbox_folder"],
+                },
+            )
         if p == "/folders/Archive" and req.method == "DELETE":
             return httpx.Response(200, json={"deleted": "Archive"})
         if req.url.raw_path == b"/folders/Projects%232026" and req.method == "DELETE":
@@ -407,6 +419,9 @@ def test_inbox_ritual_focus_calendar_planning_mood_folders_analytics_export(invo
     assert output_json(invoke("folders", "rm", "Archive", "--yes"))["deleted"] == "Archive"
     assert output_json(invoke("folders", "rm", "Projects#2026", "--yes"))["deleted"] == "Projects#2026"
     assert invoke("folders", "rm", "/Archive", "--yes").exit_code == 2
+    renamed = output_json(invoke("folders", "mv", "Old", "New/Deep"))
+    assert renamed["new_path"] == "New/Deep" and renamed["paths_rewritten"] == 2
+    assert invoke("folders", "mv", "/Old", "New").exit_code == 2
     assert output_json(invoke("analytics", "dashboard"))["notes"] == 10
     assert output_json(invoke("analytics", "overview"))["score"] == 88
     assert output_json(invoke("analytics", "usage"))["days"] == 30

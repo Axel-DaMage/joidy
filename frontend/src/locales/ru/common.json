@@ -1604,6 +1604,7 @@
     "recent": "Недавние",
     "calculator": "Калькулятор",
     "createFolderError": "Не удалось создать папку",
+    "renameFolderError": "Не удалось переименовать папку",
     "expandAll": "Развернуть всё",
     "collapseAll": "Свернуть всё",
     "deselectAll": "Снять выделение",

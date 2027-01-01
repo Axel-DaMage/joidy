@@ -1604,6 +1604,7 @@
     "recent": "최근",
     "calculator": "계산기",
     "createFolderError": "폴더를 만들지 못했어요",
+    "renameFolderError": "폴더 이름을 바꾸지 못했어요",
     "expandAll": "모두 펼치기",
     "collapseAll": "모두 접기",
     "deselectAll": "모두 선택 해제",

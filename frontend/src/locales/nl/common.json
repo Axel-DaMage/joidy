@@ -1604,6 +1604,7 @@
     "recent": "Recent",
     "calculator": "Rekenmachine",
     "createFolderError": "De map kon niet worden aangemaakt",
+    "renameFolderError": "De map kon niet worden hernoemd",
     "expandAll": "Alles uitvouwen",
     "collapseAll": "Alles invouwen",
     "deselectAll": "Alles deselecteren",
