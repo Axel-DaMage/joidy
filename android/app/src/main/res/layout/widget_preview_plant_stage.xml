@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Static preview for the growth-stage widget picker entry (#2796). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:paddingHorizontal="16dp"
+    android:paddingVertical="12dp"
+    android:background="#141419">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="GROWTH"
+            android:textColor="#888888"
+            android:textSize="10sp"
+            android:fontFamily="monospace" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="STAGE 4/7"
+            android:textColor="#d0d0d0"
+            android:textSize="10sp"
+            android:fontFamily="monospace" />
+    </LinearLayout>
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:gravity="bottom"
+        android:text="JOVEN"
+        android:textColor="#c8a96e"
+        android:textSize="20sp"
+        android:textStyle="bold"
+        android:fontFamily="monospace" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <View android:layout_width="0dp" android:layout_height="6dp" android:layout_weight="1" android:background="#c8a96e" />
+        <View android:layout_width="4dp" android:layout_height="6dp" />
+        <View android:layout_width="0dp" android:layout_height="6dp" android:layout_weight="1" android:background="#c8a96e" />
+        <View android:layout_width="4dp" android:layout_height="6dp" />
+        <View android:layout_width="0dp" android:layout_height="6dp" android:layout_weight="1" android:background="#c8a96e" />
+        <View android:layout_width="4dp" android:layout_height="6dp" />
+        <View android:layout_width="0dp" android:layout_height="10dp" android:layout_weight="1" android:background="#c8a96e" />
+        <View android:layout_width="4dp" android:layout_height="6dp" />
+        <View android:layout_width="0dp" android:layout_height="6dp" android:layout_weight="1" android:background="#2a2a2a" />
+        <View android:layout_width="4dp" android:layout_height="6dp" />
+        <View android:layout_width="0dp" android:layout_height="6dp" android:layout_weight="1" android:background="#2a2a2a" />
+        <View android:layout_width="4dp" android:layout_height="6dp" />
+        <View android:layout_width="0dp" android:layout_height="6dp" android:layout_weight="1" android:background="#2a2a2a" />
+    </LinearLayout>
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="1,240 XP TO NEXT STAGE"
+        android:textColor="#888888"
+        android:textSize="10sp"
+        android:fontFamily="monospace" />
+</LinearLayout>

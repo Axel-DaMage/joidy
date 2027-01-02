@@ -11,6 +11,7 @@ import com.joidy.app.feature.capture.CaptureOutbox
 import com.joidy.app.feature.capture.CaptureShortcuts
 import com.joidy.app.feature.timers.TimerController
 import com.joidy.app.feature.update.UpdateChecker
+import com.joidy.app.feature.widgets.WidgetSync
 import com.joidy.app.net.ApiFactory
 import com.joidy.app.net.SessionManager
 import com.joidy.app.net.WsClient
@@ -51,6 +52,9 @@ class AppContainer(context: Context) {
     val updateStore = UpdateStore(appContext)
     val updates = UpdateChecker(updateStore, apiFactory.json)
     val timers = TimerController(appContext)
+    // Home-screen widgets (#2796): writes the widget_state snapshot the
+    // Glance widgets render — started by AppShell on mount.
+    val widgets = WidgetSync(appContext, apiFactory, wsClient)
 
     /** Notification deep-links (#2738): MainActivity writes the tapped
      *  notification's target route; AppShell consumes + clears it. */

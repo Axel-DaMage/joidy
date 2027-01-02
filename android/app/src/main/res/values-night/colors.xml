@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark variants of the widget palette (#2796): near-black backdrop
+         (#141419, the launcher/splash joidy_background) + default gold. -->
+    <color name="widget_bg">#141419</color>
+    <color name="widget_surface_accent">#0c0c0c</color>
+    <color name="widget_border">#1a1a1a</color>
+    <color name="widget_text_primary">#ffffff</color>
+    <color name="widget_text_secondary">#d0d0d0</color>
+    <color name="widget_text_muted">#888888</color>
+    <color name="widget_text_disabled">#444444</color>
+    <color name="widget_accent">#c8a96e</color>
+    <color name="widget_track">#2a2a2a</color>
+</resources>

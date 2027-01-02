@@ -94,6 +94,45 @@
             </intent-filter>
         </receiver>
 
+        <!-- ── Home-screen widgets (#2796) ─────────────────────────────
+             GlanceAppWidget receivers; each reads the cached widget_state
+             DataStore snapshot — never network on the widget path itself. -->
+        <receiver
+            android:name=".feature.widgets.LevelXpWidgetReceiver"
+            android:exported="false"
+            android:label="@string/widget_level_xp_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/appwidget_level_xp" />
+        </receiver>
+
+        <receiver
+            android:name=".feature.widgets.PlantStageWidgetReceiver"
+            android:exported="false"
+            android:label="@string/widget_plant_stage_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/appwidget_plant_stage" />
+        </receiver>
+
+        <receiver
+            android:name=".feature.widgets.TodayGoalsWidgetReceiver"
+            android:exported="false"
+            android:label="@string/widget_today_goals_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/appwidget_today_goals" />
+        </receiver>
+
         <!-- ── Focus Mode (#2735) ───────────────────────────────────────
              Session HUD + DND + UsageStats distraction monitor. specialUse
              is the correct Android 14+ type: this is neither data sync nor

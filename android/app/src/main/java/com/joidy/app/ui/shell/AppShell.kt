@@ -121,6 +121,9 @@ fun AppShell(
         container.wsClient.start()
         container.timers.ensureService()
         container.updates.onSessionStart()
+        // Home-screen widgets (#2796): snapshot refresh on app foreground +
+        // WS gamification-event invalidation; idempotent.
+        container.widgets.start()
     }
     DisposableEffect(Unit) {
         onDispose { if (!TimerService.isRunning) container.wsClient.stop() }

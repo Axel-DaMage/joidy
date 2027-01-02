@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Joidy</string>
+    <!-- Home-screen widgets (#2796) — picker labels + descriptions. -->
+    <string name="widget_level_xp_label">Level &amp; XP</string>
+    <string name="widget_level_xp_desc">Joidy level, XP progress and streak</string>
+    <string name="widget_plant_stage_label">Growth stage</string>
+    <string name="widget_plant_stage_desc">Joidy plant growth stage and XP to the next stage</string>
+    <string name="widget_today_goals_label">Today\'s goals</string>
+    <string name="widget_today_goals_desc">Today\'s goals with check-off state</string>
 </resources>
