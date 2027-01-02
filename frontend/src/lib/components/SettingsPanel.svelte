@@ -17,6 +17,7 @@
   import SettingsApp from './SettingsApp.svelte';
   import SettingsSession from './SettingsSession.svelte';
   import SettingsMobile from './SettingsMobile.svelte';
+  import SettingsAndroidApp from './SettingsAndroidApp.svelte';
   import SettingsUsers from './SettingsUsers.svelte';
   import SettingsServices from './SettingsServices.svelte';
   import SettingsDeveloper from './SettingsDeveloper.svelte';
@@ -424,7 +425,10 @@
           description={$t('settings.descriptions.mobile')}
           icon="Smartphone"
         >
-          <SettingsMobile />
+          <div class="mobile-stack">
+            <SettingsAndroidApp />
+            <SettingsMobile />
+          </div>
         </SettingsSection>
       {:else if section === 'users'}
         <SettingsSection
@@ -635,6 +639,12 @@
      save. Empty secrets are dropped before POST so they never wipe configured
      values (#1304). */
   .git-sync-stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s3);
+  }
+
+  .mobile-stack {
     display: flex;
     flex-direction: column;
     gap: var(--s3);

@@ -474,7 +474,7 @@
       "app": "Zainstaluj Joidy jako aplikację na swoim urządzeniu.",
       "desktop": "Wersja aplikacji desktopowej i aktualizacje.",
       "session": "Bieżący użytkownik i wylogowanie.",
-      "mobile": "Sparuj aplikację Android z tym serwerem Joidy, skanując kod QR.",
+      "mobile": "Pobierz aplikację na Androida i sparuj ją z tym serwerem Joidy, skanując kod QR.",
       "users": "Zarządzaj kontami użytkowników (tylko administrator).",
       "services": "Status i sterowanie usługami Joidy.",
       "developer": "Repozytorium i tryb deweloperski."
@@ -694,7 +694,13 @@
       "expired": "Ten kod wygasł — wygeneruj nowy.",
       "paired": "Urządzenie zostało sparowane.",
       "unsupported": "Ten serwer nie obsługuje jeszcze parowania urządzeń — zaktualizuj Joidy, aby korzystać z tej funkcji.",
-      "qrAlt": "Kod QR parowania urządzenia"
+      "qrAlt": "Kod QR parowania urządzenia",
+      "androidTitle": "Joidy na Androida",
+      "checkingRelease": "Sprawdzanie najnowszego wydania…",
+      "downloadApk": "Pobierz APK",
+      "apkComingSoon": "APK na Androida nie jest jeszcze dołączony do wydania — przycisk pobierania pojawi się tutaj automatycznie po publikacji.",
+      "releaseUnavailable": "Nie udało się sprawdzić najnowszego wydania — przeglądaj wydania na GitHub.",
+      "viewReleases": "Zobacz wydania na GitHub"
     },
     "status": {
       "connected": "Połączono",

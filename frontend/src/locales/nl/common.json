@@ -474,7 +474,7 @@
       "app": "Installeer Joidy als app op je apparaat.",
       "desktop": "Versie en updates van de desktopapp.",
       "session": "Huidige gebruiker en uitloggen.",
-      "mobile": "Koppel de Android-app aan deze Joidy-server door een QR-code te scannen.",
+      "mobile": "Download de Android-app en koppel hem aan deze Joidy-server door een QR-code te scannen.",
       "users": "Gebruikersaccounts beheren (alleen admin).",
       "services": "Status en beheer van Joidy-diensten.",
       "developer": "Repository en ontwikkelmodus."
@@ -694,7 +694,13 @@
       "expired": "Deze code is verlopen — genereer een nieuwe.",
       "paired": "Apparaat succesvol gekoppeld.",
       "unsupported": "Deze server ondersteunt apparaatkoppeling nog niet — werk Joidy bij om deze functie te gebruiken.",
-      "qrAlt": "QR-code voor apparaatkoppeling"
+      "qrAlt": "QR-code voor apparaatkoppeling",
+      "androidTitle": "Joidy voor Android",
+      "checkingRelease": "Nieuwste release controleren…",
+      "downloadApk": "APK downloaden",
+      "apkComingSoon": "De Android-APK is nog niet aan een release gekoppeld — de downloadknop verschijnt hier automatisch zodra die is gepubliceerd.",
+      "releaseUnavailable": "Kon de nieuwste release niet controleren — bekijk de releases op GitHub.",
+      "viewReleases": "Releases op GitHub bekijken"
     },
     "status": {
       "connected": "Verbonden",
