@@ -175,18 +175,35 @@ data class PlanningAssignments(
 // ── Notes (api/routers/notes.py) ──────────────────────────────────────────────
 
 /** POST /notes — quick capture sends `tags=["inbox"]` so the note routes into
- *  the managed vault inbox folder (#1811) instead of staying folderless. */
+ *  the managed vault inbox folder (#1811) instead of staying folderless.
+ *  `clientRequestId` is the write idempotency key (#2793): retrying a POST
+ *  with the same key replays the first response instead of duplicating. */
 @Serializable
 data class NoteCreate(
     val title: String,
     val content: String = "",
     val tags: List<String> = emptyList(),
     val source: String = "joidy",
+    @SerialName("client_request_id") val clientRequestId: String? = null,
 )
 
-/** Response body of POST /notes (the `gamification` key is ignored). The same
- *  shape serves GET /notes/ (content deferred server-side → "") and
- *  GET /notes/{id} (full content) — note_service.py::note_to_response. */
+/** PUT /notes/{id} — nulls are dropped by the serializer, so only set fields
+ *  are sent. `expectedUpdatedAt` is the optimistic-concurrency precondition
+ *  (#2793): send the `updated_at` the client last saw; a mismatch answers
+ *  409 instead of silently last-writer-wins. */
+@Serializable
+data class NoteUpdate(
+    val title: String? = null,
+    val content: String? = null,
+    val tags: List<String>? = null,
+    @SerialName("source_path") val sourcePath: String? = null,
+    val source: String? = null,
+    @SerialName("expected_updated_at") val expectedUpdatedAt: String? = null,
+)
+
+/** Response body of POST /notes (the `gamification` key is ignored) and of
+ *  GET /notes/ + GET/PUT /notes/{id} (`note_to_response`). The list shape
+ *  defers `content` server-side → "" unless `include_content=true`. */
 @Serializable
 data class NoteDto(
     val id: Int,
@@ -199,22 +216,23 @@ data class NoteDto(
     @SerialName("updated_at") val updatedAt: String? = null,
 )
 
-/** PUT /notes/{id} — partial update (api/routers/notes.py::NoteUpdate): null
- *  fields are omitted on the wire (`explicitNulls = false`) and left
- *  untouched server-side. */
-@Serializable
-data class NoteUpdate(
-    val title: String? = null,
-    val content: String? = null,
-    val tags: List<String>? = null,
-    @SerialName("source_path") val sourcePath: String? = null,
-    val source: String? = null,
-)
-
-/** POST /goals — everything else defaults server-side (ONEOFF / COUNT / 1.0). */
+/** POST /goals — everything else defaults server-side (ONEOFF / COUNT / 1.0).
+ *  `clientRequestId` is the write idempotency key (#2793). */
 @Serializable
 data class GoalCreate(
     val title: String,
+    @SerialName("client_request_id") val clientRequestId: String? = null,
+)
+
+/** PUT /goals/{id} — nulls dropped on encode; only the commonly edited
+ *  fields are modeled (the server accepts the rest of GoalUpdate too). */
+@Serializable
+data class GoalUpdate(
+    val title: String? = null,
+    val description: String? = null,
+    val state: String? = null,
+    val color: String? = null,
+    val priority: Int? = null,
 )
 
 // ── Personal streaks (api/routers/personal_streaks.py::_streak_to_dict) ───────
@@ -289,6 +307,7 @@ data class RitualToday(
 data class MoodCreate(
     val score: Int,
     val note: String? = null,
+    @SerialName("client_request_id") val clientRequestId: String? = null,
 )
 
 @Serializable
@@ -322,6 +341,20 @@ data class ChatResponse(
     val suggestions: List<String> = emptyList(),
     @SerialName("session_id") val sessionId: Int? = null,
     val error: String? = null,
+)
+
+// ── Client sync (api/routers/sync.py::get_tombstones, #2793) ─────────────────
+
+/** One hard-delete record a sync client replays on incremental pull. The
+ *  entity row stays deleted — the tombstone only carries the identifiers
+ *  needed to drop the local copy. `deletedBy` distinguishes `api`/`vault`/
+ *  `inbox` delete paths. */
+@Serializable
+data class TombstoneDto(
+    @SerialName("entity_type") val entityType: String,
+    @SerialName("entity_id") val entityId: Int,
+    @SerialName("deleted_by") val deletedBy: String = "api",
+    @SerialName("deleted_at") val deletedAt: String? = null,
 )
 
 /** One SSE frame from POST /ai/chat/stream — event names are `session`,

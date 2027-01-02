@@ -43,6 +43,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.joidy.app.net.ApiFactory
+import com.joidy.app.sync.STATUS_CONFLICTED
+import com.joidy.app.sync.STATUS_FAILED
+import com.joidy.app.sync.STATUS_PENDING
+import com.joidy.app.sync.SyncEngine
+import com.joidy.app.sync.SyncMutationEntity
 import com.joidy.app.ui.components.JoidyButton
 import com.joidy.app.ui.components.JoidyButtonVariant
 import com.joidy.app.ui.components.JoidyCard
@@ -63,18 +68,18 @@ import com.joidy.app.ui.theme.joidy
 @Composable
 fun CaptureScreen(
     apiFactory: ApiFactory,
-    outbox: CaptureOutbox,
+    sync: SyncEngine,
     deepLink: String? = null,
     onDeepLinkConsumed: () -> Unit = {},
     onViewAllNotes: (() -> Unit)? = null,
 ) {
     val vm: CaptureViewModel = viewModel(
         factory = viewModelFactory {
-            initializer { CaptureViewModel(apiFactory, outbox) }
+            initializer { CaptureViewModel(apiFactory, sync) }
         },
     )
     val submitting by vm.submitting.collectAsStateWithLifecycle()
-    val outboxEntries by vm.outboxEntries.collectAsStateWithLifecycle()
+    val queueEntries by vm.queueEntries.collectAsStateWithLifecycle()
 
     var selected by remember { mutableStateOf<CaptureKind?>(null) }
     var text by remember { mutableStateOf("") }
@@ -187,10 +192,10 @@ fun CaptureScreen(
                 null -> Unit
             }
 
-            if (outboxEntries.isNotEmpty()) {
+            if (queueEntries.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
                 OutboxSection(
-                    entries = outboxEntries,
+                    entries = queueEntries,
                     onRetry = vm::retryEntry,
                     onRemove = vm::removeEntry,
                 )
@@ -233,14 +238,15 @@ private fun CaptureActionRow(
     }
 }
 
-/** Queued + failed captures (#2777): honest state for every offline write —
- *  pending sends itself on reconnect; failed ones wait for a manual retry or
- *  delete. */
+/** Queued + failed + conflicted writes (#2794, queue generalized from the
+ *  #2777 outbox): honest state for every offline write — pending sends itself
+ *  on reconnect; failed ones wait for a manual retry or discard; conflicts
+ *  are resolved from the top-bar menu. */
 @Composable
 private fun OutboxSection(
-    entries: List<CaptureOutbox.Entry>,
-    onRetry: (String) -> Unit,
-    onRemove: (String) -> Unit,
+    entries: List<SyncMutationEntity>,
+    onRetry: (Long) -> Unit,
+    onRemove: (Long) -> Unit,
 ) {
     JoidySectionHeader(title = "Outbox")
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -258,19 +264,22 @@ private fun OutboxSection(
                         )
                         Text(
                             when (entry.status) {
-                                CaptureOutbox.Status.PENDING ->
+                                STATUS_PENDING ->
                                     "Queued — will send when you're back online"
-                                CaptureOutbox.Status.FAILED ->
+                                STATUS_FAILED ->
                                     entry.lastError?.let { "Failed — $it" } ?: "Failed to send"
+                                STATUS_CONFLICTED ->
+                                    "Conflict — resolve from the Joidy menu"
+                                else -> "Queued"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = when (entry.status) {
-                                CaptureOutbox.Status.PENDING -> MaterialTheme.colorScheme.onSurfaceVariant
-                                CaptureOutbox.Status.FAILED -> MaterialTheme.colorScheme.error
+                                STATUS_PENDING -> MaterialTheme.colorScheme.onSurfaceVariant
+                                else -> MaterialTheme.colorScheme.error
                             },
                         )
                     }
-                    if (entry.status == CaptureOutbox.Status.FAILED) {
+                    if (entry.status == STATUS_FAILED) {
                         IconButton(onClick = { onRetry(entry.id) }) {
                             Icon(
                                 Icons.Filled.Refresh,
@@ -279,12 +288,14 @@ private fun OutboxSection(
                             )
                         }
                     }
-                    IconButton(onClick = { onRemove(entry.id) }) {
-                        Icon(
-                            Icons.Filled.Close,
-                            contentDescription = "Discard",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    if (entry.status != STATUS_CONFLICTED) {
+                        IconButton(onClick = { onRemove(entry.id) }) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = "Discard",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }

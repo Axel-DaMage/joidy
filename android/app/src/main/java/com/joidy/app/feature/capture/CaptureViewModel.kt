@@ -7,41 +7,48 @@ import com.joidy.app.net.GoalCreate
 import com.joidy.app.net.JoidyApi
 import com.joidy.app.net.MoodCreate
 import com.joidy.app.net.NoteCreate
+import com.joidy.app.sync.SyncEngine
+import com.joidy.app.sync.SyncMutationEntity
 import java.io.IOException
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.encodeToJsonElement
 
 /** The three one-tap capture actions — also the deep-link targets for the
  *  launcher shortcuts ([CaptureShortcuts]). */
 enum class CaptureKind { NOTE, GOAL, MOOD }
 
 /**
- * Quick-capture write path (#2736) with an offline outbox (#2777).
+ * Quick-capture write path (#2736) routed through the sync engine's mutation
+ * queue (#2794 — generalizes the #2777 CaptureOutbox).
  *
- * Submit tries the server immediately; a network failure (IOException — DNS,
- * timeout, unreachable) enqueues into [CaptureOutbox] instead of dropping the
- * capture, and the outbox drains on the next WS Connected transition. A
- * non-network failure (4xx/5xx after the OkHttp authenticator's refresh) is
- * reported as a retry event — queueing a rejected payload would just poison
- * the drain pass.
+ * Submit tries the server immediately with a `client_request_id` minted
+ * up-front; a network failure (IOException — DNS, timeout, unreachable)
+ * enqueues into the Room-backed queue instead of dropping the capture, and
+ * the queue drains on the next WS Connected transition. Because the queued
+ * retry replays the same idempotency key, a send whose *response* was lost
+ * can never duplicate server-side. A non-network failure (4xx/5xx after the
+ * OkHttp authenticator's refresh) is reported as a retry event — queueing a
+ * rejected payload would just poison the drain pass.
  */
 class CaptureViewModel(
     private val apiFactory: ApiFactory,
-    private val outbox: CaptureOutbox,
+    private val sync: SyncEngine,
 ) : ViewModel() {
 
     private val _submitting = MutableStateFlow(false)
     val submitting: StateFlow<Boolean> = _submitting
 
-    /** Queued + failed entries — rendered under the inputs so an offline
-     *  capture is never invisible. */
-    val outboxEntries: StateFlow<List<CaptureOutbox.Entry>> = outbox.entries
+    /** Queued + failed + conflicted writes — rendered under the inputs so an
+     *  offline capture is never invisible. */
+    val queueEntries: StateFlow<List<SyncMutationEntity>> =
+        sync.queue.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** One-shot snackbar events: `success` carries the confirmation message,
      *  `queued` the offline notice, `failure` the retry prompt. */
@@ -61,50 +68,60 @@ class CaptureViewModel(
         // the "inbox" tag lands it in the managed vault inbox (#1811).
         val title = body.lineSequence().first().take(TITLE_MAX).trim()
             .ifEmpty { "Quick note" }
-        val create = NoteCreate(title = title, content = body, tags = listOf("inbox"))
+        val create = NoteCreate(
+            title = title,
+            content = body,
+            tags = listOf("inbox"),
+            clientRequestId = UUID.randomUUID().toString(),
+        )
         submit(
-            kind = CaptureOutbox.Kind.NOTE,
-            payload = { apiFactory.json.encodeToJsonElement(create) as JsonObject },
-            label = title,
+            enqueue = { sync.enqueueNoteCreate(create, title) },
             success = "Note saved",
-        ) { api -> api.createNote(create) }
+        ) { api ->
+            sync.ingestNote(api.createNote(create))
+        }
     }
 
     fun submitGoal(title: String) {
         val name = title.trim()
         if (name.isEmpty() || _submitting.value) return
-        val create = GoalCreate(title = name)
+        val create = GoalCreate(
+            title = name,
+            clientRequestId = UUID.randomUUID().toString(),
+        )
         submit(
-            kind = CaptureOutbox.Kind.GOAL,
-            payload = { apiFactory.json.encodeToJsonElement(create) as JsonObject },
-            label = name,
+            enqueue = { sync.enqueueGoalCreate(create, name) },
             success = "Goal saved",
-        ) { api -> api.createGoal(create) }
+        ) { api ->
+            sync.ingestGoal(api.createGoal(create))
+        }
     }
 
     fun submitMood(score: Int, note: String?) {
         if (_submitting.value) return
-        val create = MoodCreate(score = score, note = note?.trim()?.ifEmpty { null })
+        val create = MoodCreate(
+            score = score,
+            note = note?.trim()?.ifEmpty { null },
+            clientRequestId = UUID.randomUUID().toString(),
+        )
         submit(
-            kind = CaptureOutbox.Kind.MOOD,
-            payload = { apiFactory.json.encodeToJsonElement(create) as JsonObject },
-            label = "Mood $score/5",
+            enqueue = { sync.enqueueMoodCreate(create, "Mood $score/5") },
             success = "Mood logged",
-        ) { api -> api.setMood(create) }
+        ) { api ->
+            sync.ingestMood(api.setMood(create))
+        }
     }
 
-    fun retryEntry(id: String) {
-        viewModelScope.launch { outbox.retry(id) }
+    fun retryEntry(id: Long) {
+        viewModelScope.launch { sync.retryMutation(id) }
     }
 
-    fun removeEntry(id: String) {
-        viewModelScope.launch { outbox.remove(id) }
+    fun removeEntry(id: Long) {
+        viewModelScope.launch { sync.discardMutation(id) }
     }
 
     private fun submit(
-        kind: CaptureOutbox.Kind,
-        payload: () -> JsonObject,
-        label: String,
+        enqueue: suspend () -> Unit,
         success: String,
         send: suspend (JoidyApi) -> Unit,
     ) {
@@ -116,8 +133,8 @@ class CaptureViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IOException) {
-                // Network dead — capture goes to the outbox, never dropped.
-                outbox.enqueue(kind, payload(), label)
+                // Network dead — capture goes to the sync queue, never dropped.
+                enqueue()
                 CaptureEvent.Queued
             } catch (e: Exception) {
                 CaptureEvent.Failed

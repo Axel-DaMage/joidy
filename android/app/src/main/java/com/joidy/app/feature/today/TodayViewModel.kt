@@ -9,6 +9,7 @@ import com.joidy.app.net.GamificationStats
 import com.joidy.app.net.GoalDto
 import com.joidy.app.net.StreakDto
 import com.joidy.app.net.WsClient
+import com.joidy.app.sync.SyncEngine
 import java.io.IOException
 import java.time.LocalDate
 import kotlinx.coroutines.FlowPreview
@@ -44,6 +45,7 @@ import kotlinx.serialization.json.decodeFromJsonElement
 class TodayViewModel(
     private val apiFactory: ApiFactory,
     private val wsClient: WsClient,
+    private val sync: SyncEngine,
 ) : ViewModel() {
 
     enum class GoalSource { Ritual, Planned, Active }
@@ -85,18 +87,50 @@ class TodayViewModel(
         // reuses last-known data instead of collapsing to an empty state.
         val allGoals: List<GoalDto> = emptyList(),
         val allStreaks: List<StreakDto> = emptyList(),
+        // Goal-selection tiers kept as inputs — the Room goals flow
+        // re-derives the selection whenever the local cache changes (#2794).
+        val planIds: List<Int> = emptyList(),
+        val assignmentIds: List<Int> = emptyList(),
+        val dayCheckGoalIds: List<Int>? = null,
     ) {
         val hasData: Boolean
             get() = gamification != null || allGoals.isNotEmpty() ||
                 allStreaks.isNotEmpty() || focusToday != null
     }
 
+    /** Re-run the /today goal selection for a new goal list using the stored
+     *  plan/assignment/day-check inputs — called by both the Room flow and
+     *  the refresh path. */
+    private fun UiState.applyGoals(allGoals: List<GoalDto>): UiState {
+        val selection = selectTodayGoals(allGoals, planIds, assignmentIds)
+        return copy(
+            goals = selection.goals,
+            goalSource = selection.source,
+            primaryGoalId = selection.primaryGoalId,
+            checkedGoalIds = checkedIds(dayCheckGoalIds, selection.goals),
+            allGoals = allGoals,
+        )
+    }
+
     private val _ui = MutableStateFlow(UiState())
     val ui: StateFlow<UiState> = _ui
+
+    /** Latest Room goal snapshot — the offline read path (#2794): screens
+     *  render the local cache while the sync engine keeps it convergent. */
+    private var roomGoals: List<GoalDto> = emptyList()
 
     private var loadJob: Job? = null
 
     init {
+        // Room is the read source for goals: every pull/upsert the sync
+        // engine lands re-derives the selection with the latest
+        // plan/assignment/day-check inputs.
+        viewModelScope.launch {
+            sync.goals.collect { entities ->
+                roomGoals = entities.map { it.toDto() }
+                _ui.update { it.applyGoals(roomGoals) }
+            }
+        }
         // WS invalidation: the only broadcast types that can change what this
         // screen shows (see class doc). Debounced so an XP burst collapses
         // into a single refetch.
@@ -160,8 +194,13 @@ class TodayViewModel(
             )
         }
 
-        val allGoals = result.goals.getOrNull()
+        val fetchedGoals = result.goals.getOrNull()
         val allStreaks = result.streaks.getOrNull()
+        // Keep the Room cache in step with a successful fetch; the synced flow
+        // re-derives the selection below — and it's also the fallback read
+        // path when the fetch fails (#2794).
+        if (fetchedGoals != null) runCatching { sync.ingestGoals(fetchedGoals) }
+        val allGoals = fetchedGoals ?: roomGoals.ifEmpty { null }
         val coreFailed = allGoals == null && allStreaks == null
 
         _ui.update { prev ->
@@ -175,8 +214,6 @@ class TodayViewModel(
             val goals = allGoals ?: prev.allGoals
             val streaksAll = allStreaks ?: prev.allStreaks
             val plan = result.ritual.getOrNull()?.session?.plan
-            val assignmentIds = result.assignments.getOrNull()?.goalIds.orEmpty()
-            val selection = selectTodayGoals(goals, plan?.orderedIds().orEmpty(), assignmentIds)
             val focus = result.focus.getOrNull()
             prev.copy(
                 loading = false,
@@ -190,18 +227,16 @@ class TodayViewModel(
                     result.gamification.isFailure || result.focus.isFailure,
                 error = null,
                 gamification = result.gamification.getOrNull() ?: prev.gamification,
-                goals = selection.goals,
-                goalSource = selection.source,
-                primaryGoalId = selection.primaryGoalId,
-                checkedGoalIds = checkedIds(result.dayChecks.getOrNull()?.goalIds, goals),
                 dayChecksSupported = result.dayChecks.isSuccess,
                 streaks = todayStreaks(streaksAll),
                 totalStreaks = streaksAll.size,
                 focusToday = focus?.byDay?.find { it.day == today } ?: prev.focusToday,
                 focusStreak = focus?.currentStreak ?: prev.focusStreak,
-                allGoals = goals,
                 allStreaks = streaksAll,
-            )
+                planIds = plan?.orderedIds().orEmpty(),
+                assignmentIds = result.assignments.getOrNull()?.goalIds.orEmpty(),
+                dayCheckGoalIds = result.dayChecks.getOrNull()?.goalIds,
+            ).applyGoals(goals)
         }
     }
 
