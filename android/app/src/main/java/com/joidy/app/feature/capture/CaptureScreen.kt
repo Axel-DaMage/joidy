@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -41,6 +42,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -229,7 +232,11 @@ private fun OutboxSection(
     onRetry: (String) -> Unit,
     onRemove: (String) -> Unit,
 ) {
-    Text("Outbox", style = MaterialTheme.typography.titleMedium)
+    Text(
+        "Outbox",
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.semantics { heading() },
+    )
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         entries.forEach { entry ->
             ElevatedCard(Modifier.fillMaxWidth()) {
@@ -336,7 +343,11 @@ private fun MoodCaptureInput(
             OutlinedButton(
                 onClick = { onScore(score) },
                 enabled = !submitting,
-                modifier = Modifier.weight(1f),
+                // 48dp minimum touch target (#2779) — OutlinedButton's
+                // default height is only 40dp.
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp),
             ) {
                 Text("$score")
             }

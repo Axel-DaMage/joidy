@@ -6,4 +6,13 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
+
+    <!-- Branded launch splash (#2779): icon on the Joidy dark background,
+         then hands off to Theme.Joidy (backported pre-API 31 by
+         core-splashscreen). -->
+    <style name="Theme.Joidy.Splash" parent="Theme.SplashScreen.IconBackground">
+        <item name="windowSplashScreenBackground">@color/joidy_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="postSplashScreenTheme">@style/Theme.Joidy</item>
+    </style>
 </resources>
