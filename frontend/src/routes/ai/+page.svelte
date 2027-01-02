@@ -126,7 +126,7 @@
 
   <div class="ai-content">
     {#if ChatInterface}
-      <ChatInterface />
+      <ChatInterface {aiStatus} />
     {:else if chatLoadError}
       <div
         class="caption"

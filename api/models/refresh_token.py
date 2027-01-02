@@ -30,6 +30,10 @@ class RefreshToken(Base):
     family_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
     user_id: Mapped[int] = mapped_column(Integer, index=True, nullable=False)
     username: Mapped[str] = mapped_column(String(150), default="", nullable=False)
+    # Human label for the session's origin device — set by the pairing flow
+    # (#2741) so GET /auth/sessions can tell a paired phone from a browser
+    # login; NULL for every session minted before the column existed.
+    device_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
     issued_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime, index=True, nullable=False)
     consumed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

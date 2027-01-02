@@ -457,6 +457,7 @@
       "app": "App",
       "desktop": "Desktop",
       "session": "Session",
+      "mobile": "Mobile app",
       "users": "Users",
       "services": "Services",
       "developer": "Developer"
@@ -473,6 +474,7 @@
       "app": "Install Joidy as an app on your device.",
       "desktop": "Desktop app version and updates.",
       "session": "Current user and sign out.",
+      "mobile": "Pair the Android app with this Joidy server by scanning a QR code.",
       "users": "Manage user accounts (admin only).",
       "services": "Status and control of Joidy services.",
       "developer": "Repository and development mode."
@@ -680,6 +682,19 @@
       "sessionsEmpty": "No active sessions found.",
       "apiDown": "Profile and password management need the users API, which is not available on this backend yet.",
       "sessionsApiDown": "The sessions API is not available on this backend yet."
+    },
+    "mobile": {
+      "hint": "Scan the QR code with the Joidy app on your phone to pair it — the code is single-use and expires quickly.",
+      "pair": "Pair device",
+      "pairAnother": "Pair another device",
+      "regenerate": "Generate new code",
+      "scanHint": "Open the Joidy app on your phone and scan this code.",
+      "code": "Code:",
+      "expiresIn": "Expires in {time}",
+      "expired": "This code expired — generate a new one.",
+      "paired": "Device paired successfully.",
+      "unsupported": "This server doesn't support device pairing yet — update Joidy to use this feature.",
+      "qrAlt": "Device pairing QR code"
     },
     "status": {
       "connected": "Connected",
@@ -2037,7 +2052,8 @@
       "learn": "What should I learn this week?",
       "goal": "Help me define a new goal",
       "organize": "How can I organize my notes better?",
-      "progress": "Give me a summary of my progress"
+      "progress": "Give me a summary of my progress",
+      "mobileSetup": "Set up mobile app"
     },
     "emptyHint": "Ask about your notes, goals and progress. Joidy uses your personal context to answer.",
     "contactError": "Sorry, something went wrong while contacting the assistant.",

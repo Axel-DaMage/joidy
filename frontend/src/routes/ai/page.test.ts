@@ -7,6 +7,7 @@ const { apiMock } = vi.hoisted(() => ({
       usage: vi.fn(),
       chatHistory: vi.fn(),
       chatStream: vi.fn(),
+      agentChat: vi.fn(),
       clearChatHistory: vi.fn(),
     },
   },
@@ -22,7 +23,8 @@ vi.mock('$lib/api', async (importOriginal) => {
 });
 
 import AiPage from './+page.svelte';
-import { messages } from '$lib/stores/chat';
+import { agentMode, messages } from '$lib/stores/chat';
+import { goto } from '$app/navigation';
 import { click, fill, find, need } from '$lib/testing/dom';
 
 const sendButton = () => need<HTMLButtonElement>('.send-btn');
@@ -56,7 +58,7 @@ describe('/ai', () => {
     expect(find('.chat-input')).not.toBeNull();
   });
 
-  it('offers the four suggestions while the chat is empty and sends the clicked one', async () => {
+  it('offers the four suggestions plus mobile setup while the chat is empty and sends the clicked one', async () => {
     const chips = [...document.querySelectorAll('.suggestion-chip')].map((el) =>
       el.textContent?.trim()
     );
@@ -65,12 +67,40 @@ describe('/ai', () => {
       'Ayúdame a definir una nueva meta',
       '¿Cómo organizo mejor mis notas?',
       'Dame un resumen de mi progreso',
+      // #2742: mobile-setup chip seeds the guided pairing flow.
+      'Configurar app móvil',
     ]);
     await click('.suggestion-chip', 'Ayúdame');
     await waitFor(() =>
       expect(need('.chat-messages').textContent).toContain('Ayúdame a definir una nueva meta')
     );
     expect(apiMock.ai.chatStream).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends the mobile-setup chip through the agent when it is usable', async () => {
+    apiMock.ai.agentChat.mockResolvedValue({
+      status: 'success',
+      response: 'Vamos a emparejar tu móvil.',
+      session_id: 's1',
+      tool_calls: [],
+    });
+    await click('.suggestion-chip', 'Configurar app móvil');
+    await waitFor(() => expect(apiMock.ai.agentChat).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(need('.chat-messages').textContent).toContain('Vamos a emparejar tu móvil.')
+    );
+  });
+
+  it('deep-links the mobile-setup chip to Settings when the agent cannot run', async () => {
+    agentMode.set(false);
+    try {
+      await click('.suggestion-chip', 'Configurar app móvil');
+      await waitFor(() => expect(goto).toHaveBeenCalledWith('/settings#mobile'));
+      expect(apiMock.ai.agentChat).not.toHaveBeenCalled();
+      expect(apiMock.ai.chatStream).not.toHaveBeenCalled();
+    } finally {
+      agentMode.set(true);
+    }
   });
 
   it('enables sending only when there is text', async () => {

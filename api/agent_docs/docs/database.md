@@ -46,7 +46,7 @@ Las migraciones se gestionan con **Alembic** (`api/alembic/versions/`). Aplicar 
 
 ## 2. Esquema de Tablas
 
-El esquema activo consta de **47 tablas con modelo ORM** en `api/models/` más **2 tablas gestionadas por SQLAlchemy Core** (`api_usage`, escrita por `ai-service`, y `concept_prerequisites`, aristas del DAG de learning paths). La antigua tabla huérfana `email_messages` fue eliminada por la migración `p8q9r0s1t2u3` (ver [Sección 2.19](#219-esquema-huerfano--en-desuso)).
+El esquema activo consta de **48 tablas con modelo ORM** en `api/models/` más **2 tablas gestionadas por SQLAlchemy Core** (`api_usage`, escrita por `ai-service`, y `concept_prerequisites`, aristas del DAG de learning paths). La antigua tabla huérfana `email_messages` fue eliminada por la migración `p8q9r0s1t2u3` (ver [Sección 2.19](#219-esquema-huerfano--en-desuso)).
 
 ### 2.1 Notas y Etiquetas
 
@@ -1263,7 +1263,8 @@ CREATE TABLE refresh_tokens (
     issued_at DATETIME NOT NULL,
     expires_at DATETIME NOT NULL,
     consumed_at DATETIME,
-    revoked_at DATETIME
+    revoked_at DATETIME,
+    device_name VARCHAR(200)
 );
 CREATE UNIQUE INDEX ix_refresh_tokens_jti ON refresh_tokens(jti);
 CREATE INDEX ix_refresh_tokens_family_id ON refresh_tokens(family_id);
@@ -1279,8 +1280,41 @@ CREATE INDEX ix_refresh_tokens_expires_at ON refresh_tokens(expires_at);
 | issued_at / expires_at | DATETIME | Emisión y expiración (UTC naive); `expires_at` indexado para purga |
 | consumed_at | DATETIME (nullable) | Marcado al rotar el token; si se vuelve a presentar un `jti` ya consumido, se revoca toda la familia (`family_id`) |
 | revoked_at | DATETIME (nullable) | Timestamp de revocación por logout o detección de replay |
+| device_name | VARCHAR(200) (nullable) | Etiqueta del dispositivo que originó la sesión — rellenada por `POST /auth/pair/redeem` (#2741); `NULL` en sesiones de login web |
 
 **Retención / limpieza:** Los tokens consumidos permanecen registrados hasta `expires_at` para detectar replays; `purge_expired_tokens()` en `api/services/refresh_token_service.py` elimina de forma perezosa (en login/refresh) las filas con `expires_at < now()`.
+
+---
+
+#### device_pairings
+
+Códigos de emparejamiento de un solo uso para el onboarding de la app móvil (#2741): `POST /auth/pair/start` (autenticado) crea la fila *pendiente* y `POST /auth/pair/redeem` (no autenticado, rate-limit estricto) la consume atómicamente. Las filas se conservan tras redeem/expiry como rastro de auditoría de qué dispositivo mintió qué familia de sesión.
+
+```sql
+CREATE TABLE device_pairings (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    code VARCHAR(16) UNIQUE NOT NULL,
+    device_name VARCHAR(200),
+    refresh_family_id VARCHAR(64),
+    created_at DATETIME NOT NULL DEFAULT now(),
+    expires_at DATETIME NOT NULL,
+    redeemed_at DATETIME
+);
+CREATE UNIQUE INDEX ix_device_pairings_code ON device_pairings(code);
+CREATE INDEX ix_device_pairings_id ON device_pairings(id);
+CREATE INDEX ix_device_pairings_user_id ON device_pairings(user_id);
+CREATE INDEX ix_device_pairings_expires_at ON device_pairings(expires_at);
+```
+
+| Campo | Tipo | Descripción |
+|-------|------|-------------|
+| user_id | INTEGER | Usuario que mintió el código (sin FK — convención de tenancy #2593) |
+| code | VARCHAR(16) | Código de 8 chars (alfabeto sin ambiguos), único; se conserva para distinguir 410 (redeemed/expired) de 404 (desconocido) |
+| device_name | VARCHAR(200) (nullable) | Nombre del dispositivo que redimió el código |
+| refresh_family_id | VARCHAR(64) (nullable) | Familia de refresh tokens de la sesión emparejada (enlaza con `GET /auth/sessions`) |
+| created_at / expires_at | DATETIME | Mint y caducidad (UTC naive); `expires_at` indexado para purga perezosa |
+| redeemed_at | DATETIME (nullable) | Consume del código; `NULL` mientras siga pendiente |
 
 ---
 

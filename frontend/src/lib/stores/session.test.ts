@@ -341,6 +341,8 @@ const NON_STORAGE_LITERALS = new Set([
   'joidy_*', // doc literal for the frontmatter managed-key prefix
   'joidy_managed', // YAML frontmatter managed flag
   'joidy_generated', // YAML frontmatter generated flag
+  'joidy-pair', // device-pairing URI scheme constant (lib/utils/pairing.ts, #2741)
+  'joidy-pair://', // pairing deep-link doc literal (#2742)
 ]);
 // Template-literal prefixes that are not storage keys: notification tags,
 // service-worker cache names, export filenames, download names.

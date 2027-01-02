@@ -21,8 +21,13 @@ logger = logging.getLogger(__name__)
 # Unauthenticated credential/secret endpoints. These are always keyed by the
 # direct peer IP — rotating Bearer/API-key headers or spoofed XFF must not
 # escape the bucket (#1276).
-_STRICT_PATHS = frozenset({"/auth/login", "/auth/refresh", "/config/setup"})
+_STRICT_PATHS = frozenset({"/auth/login", "/auth/refresh", "/auth/pair/redeem", "/config/setup"})
 _STRICT_PREFIXES = ("/webhook/",)
+
+# Credential endpoints with consecutive-failure lockout (#1276 login, extended
+# to the pairing redeem in #2741 — it mints JWTs from an 8-char code, so
+# brute-force scanning needs the same exponential backoff).
+_LOCKOUT_PATHS = frozenset({"/auth/login", "/auth/pair/redeem"})
 
 
 @dataclass
@@ -282,12 +287,12 @@ class UserRateLimiter:
         return remaining
 
     @staticmethod
-    def _is_login(request: Request) -> bool:
-        return request.url.path.rstrip("/") == "/auth/login"
+    def _is_lockout_path(request: Request) -> bool:
+        return request.url.path.rstrip("/") in _LOCKOUT_PATHS
 
     def login_lock_remaining(self, request: Request) -> float:
-        """Seconds of /auth/login lockout left for this peer (0 if unlocked)."""
-        if not self._is_login(request):
+        """Seconds of credential-endpoint lockout left for this peer (0 if unlocked)."""
+        if not self._is_lockout_path(request):
             return 0.0
         attempt = self._login_attempts.get(self._client_ip(request))
         if attempt is None:
@@ -295,18 +300,24 @@ class UserRateLimiter:
         return max(0.0, attempt.locked_until - time.time())
 
     def record_login_result(self, request: Request, status_code: int) -> None:
-        """Track consecutive 401s on /auth/login and apply exponential lockout.
+        """Track consecutive credential failures and apply exponential lockout.
 
-        The counter only resets on a successful (<400) response, so
-        interleaving malformed requests cannot clear it.
+        ``/auth/login`` counts only 401s (a 4xx/5xx is neither a credential
+        failure nor a success); ``/auth/pair/redeem`` counts any 4xx — its
+        failure codes (404/410/422) are all brute-force signal (#2741). The
+        counter only resets on a successful (<400) response, so interleaving
+        malformed requests cannot clear it.
         """
-        if not self._is_login(request):
+        if not self._is_lockout_path(request):
             return
         ip = self._client_ip(request)
         if status_code < 400:
             self._login_attempts.pop(ip, None)
             return
-        if status_code != 401:
+        path = request.url.path.rstrip("/")
+        if path == "/auth/login" and status_code != 401:
+            return
+        if path == "/auth/pair/redeem" and status_code >= 500:
             return
         attempt = self._login_attempts.get(ip)
         if attempt is None:

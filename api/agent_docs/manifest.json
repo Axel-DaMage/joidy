@@ -6,8 +6,8 @@
       "kind": "root",
       "path": "AGENTS.md",
       "source": "AGENTS.md",
-      "sha256": "2056892949cf024afc493fd6a6cabcb8935523fe2d16d6a8dbdc0beb29fadb9f",
-      "bytes": 33323
+      "sha256": "1bed49b212cd3a7b65ef7c5e0c183e701c81770b46c58e98ce923d0f73629cda",
+      "bytes": 33359
     },
     {
       "id": "adr/0001-sveltekit-for-frontend",
@@ -150,16 +150,16 @@
       "kind": "doc",
       "path": "docs/api.md",
       "source": "docs/api.md",
-      "sha256": "b1e869f6cb3dec5ea7ad8db7b4e9b3c08e59239de0114a94026b419a0d5b2e4b",
-      "bytes": 57864
+      "sha256": "2e77864ce0668b3746c68a1a1898ce33fcc2b5a2178701bbd98954af28a05a66",
+      "bytes": 58286
     },
     {
       "id": "docs/architecture",
       "kind": "doc",
       "path": "docs/architecture.md",
       "source": "docs/architecture.md",
-      "sha256": "85e11298acadf51d452841e9fd9d37024d18e6c11bf3b7b420b4cde18a9e6259",
-      "bytes": 47926
+      "sha256": "f020947425823d924004f40439f5d7a966f62b0b6699a4b5be1383b38b5b56bf",
+      "bytes": 48206
     },
     {
       "id": "docs/ci-pipeline",
@@ -182,8 +182,8 @@
       "kind": "doc",
       "path": "docs/database.md",
       "source": "docs/database.md",
-      "sha256": "ac02068dbc1e19cf23cc363abefcd08f4b3f2d0dcd20be2c19c912923f7fa71e",
-      "bytes": 94998
+      "sha256": "382dcc166065640140c3fba1e1fe072c76127b3d0da24a75d7ae948090aa789b",
+      "bytes": 96922
     },
     {
       "id": "docs/desktop",
@@ -328,6 +328,14 @@
       "source": "ai-service/skills/packs/joidy-product.md",
       "sha256": "b383eb78ea28c2adfcadbc009f4b94a04be013e829451682ab36bbe3a0830631",
       "bytes": 5280
+    },
+    {
+      "id": "skills/mobile-setup",
+      "kind": "skill",
+      "path": "skills/mobile-setup.md",
+      "source": "ai-service/skills/packs/mobile-setup.md",
+      "sha256": "6adb082c0afd8cf323712207ccc6fbac16b07ac9d5d692101d0d2eb26db21b64",
+      "bytes": 5866
     },
     {
       "id": "skills/obsidian-vault",

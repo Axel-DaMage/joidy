@@ -457,6 +457,7 @@
       "app": "Application",
       "desktop": "Bureau",
       "session": "Session",
+      "mobile": "Application mobile",
       "users": "Utilisateurs",
       "services": "Services",
       "developer": "Développeur"
@@ -473,6 +474,7 @@
       "app": "Installez Joidy comme application sur votre appareil.",
       "desktop": "Version de l’application de bureau et mises à jour.",
       "session": "Utilisateur actuel et déconnexion.",
+      "mobile": "Associez l'app Android à ce serveur Joidy en scannant un code QR.",
       "users": "Gérer les comptes utilisateurs (admin uniquement).",
       "services": "État et contrôle des services Joidy.",
       "developer": "Dépôt et mode développement."
@@ -680,6 +682,19 @@
       "sessionsEmpty": "Aucune session active trouvée.",
       "apiDown": "La gestion du profil et du mot de passe nécessite l’API utilisateurs, pas encore disponible sur ce backend.",
       "sessionsApiDown": "L’API des sessions n’est pas encore disponible sur ce backend."
+    },
+    "mobile": {
+      "hint": "Scannez le code QR avec l'app Joidy sur votre téléphone pour l'associer — le code est à usage unique et expire vite.",
+      "pair": "Associer l'appareil",
+      "pairAnother": "Associer un autre appareil",
+      "regenerate": "Générer un nouveau code",
+      "scanHint": "Ouvrez l'app Joidy sur votre téléphone et scannez ce code.",
+      "code": "Code :",
+      "expiresIn": "Expire dans {time}",
+      "expired": "Ce code a expiré — générez-en un nouveau.",
+      "paired": "Appareil associé avec succès.",
+      "unsupported": "Ce serveur ne prend pas encore en charge l'association d'appareils — mettez Joidy à jour pour utiliser cette fonctionnalité.",
+      "qrAlt": "Code QR d'association"
     },
     "status": {
       "connected": "Connecté",
@@ -2037,7 +2052,8 @@
       "learn": "Que devrais-je apprendre cette semaine ?",
       "goal": "Aidez-moi à définir un nouvel objectif",
       "organize": "Comment mieux organiser mes notes ?",
-      "progress": "Faites-moi un résumé de ma progression"
+      "progress": "Faites-moi un résumé de ma progression",
+      "mobileSetup": "Configurer l'app mobile"
     },
     "emptyHint": "Posez des questions sur vos notes, objectifs et progression. Joidy utilise votre contexte personnel pour répondre.",
     "contactError": "Désolé, une erreur est survenue en contactant l’assistant.",

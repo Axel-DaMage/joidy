@@ -36,6 +36,7 @@ the internal caller's input is still untrusted model output.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import datetime as _dt
 import hashlib
 import inspect
@@ -44,6 +45,7 @@ import logging
 from collections.abc import Callable
 from datetime import UTC, datetime, time, timedelta
 from typing import Any, cast
+from urllib.parse import urlencode
 
 from fastapi import HTTPException
 from models.agent_action import AgentAction
@@ -288,6 +290,18 @@ class CreateCalendarTaskArgs(BaseModel):
 
 class CompleteCalendarTaskArgs(BaseModel):
     task_id: int = Field(ge=1, le=_MAX_ID)
+
+
+class MobilePairingStatusArgs(BaseModel):
+    pass
+
+
+class MobileCreatePairingCodeArgs(BaseModel):
+    pass
+
+
+class SystemConnectivityHintsArgs(BaseModel):
+    pass
 
 
 # ── Tool registry ──────────────────────────────────────────────────────────
@@ -710,6 +724,38 @@ TOOL_SPECS: dict[str, dict[str, Any]] = {
         ),
         "args_model": ContactsDeleteArgs,
     },
+    # ── Mobile device pairing (#2742, epic #2733) ──
+    "mobile_pairing_status": {
+        "kind": "read",
+        "description": (
+            "Report device-pairing state for mobile-app onboarding: whether "
+            "pairing is available, the pending code and its expiry, the "
+            "effective base URL the app could reach (public_url or the "
+            "request-derived origin) and remote-access signals (share tunnel)."
+        ),
+        "parameters": _obj({}),
+        "args_model": MobilePairingStatusArgs,
+    },
+    "mobile_create_pairing_code": {
+        "kind": "write",
+        "description": (
+            "Mint a single-use mobile pairing code (10-minute TTL) for the "
+            "companion app and return it with the joidy-pair://v1 pair_url "
+            "for QR rendering. Credential-adjacent — requires user confirmation."
+        ),
+        "parameters": _obj({}),
+        "args_model": MobileCreatePairingCodeArgs,
+    },
+    "system_connectivity_hints": {
+        "kind": "read",
+        "description": (
+            "Best-effort remote-access signals for connectivity guidance: "
+            "configured public_url, share-tunnel state and the effective base "
+            "URL. Read-only hints — never mutates settings."
+        ),
+        "parameters": _obj({}),
+        "args_model": SystemConnectivityHintsArgs,
+    },
 }
 
 
@@ -787,6 +833,14 @@ def is_auto_confirmed(db: Session, name: str) -> bool:
 
 # ── Shared helpers ─────────────────────────────────────────────────────────
 
+# Request-derived origin for tools that build user-facing URLs (the mobile
+# pairing QR payload, #2742). Populated per call from the *trusted* internal
+# caller's forwarded ``client_origin`` / the confirm request's Origin header —
+# model-produced arguments can never inject it.
+_TOOL_REQUEST_ORIGIN: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "agent_tool_request_origin", default=None
+)
+
 
 def _escape_like(value: str) -> str:
     """Escape LIKE metacharacters so a model-supplied query is literal text."""
@@ -828,7 +882,14 @@ def _repo_parts(full_name: str) -> tuple[str, str]:
     return owner, repo
 
 
-def _run_executor(fn: Callable, db: Session, args: BaseModel, user_id: int) -> dict[str, Any]:
+def _run_executor(
+    fn: Callable,
+    db: Session,
+    args: BaseModel,
+    user_id: int,
+    *,
+    request_origin: str | None = None,
+) -> dict[str, Any]:
     """Run an executor; async router/service calls get a private event loop.
 
     Callers are always sync contexts (threadpool endpoint or
@@ -836,7 +897,11 @@ def _run_executor(fn: Callable, db: Session, args: BaseModel, user_id: int) -> d
     loop. HTTPException / reconsent errors map to closed error payloads —
     the write path must fail closed, never raise through. ``user_id`` is the
     requesting owner — integration executors act on that user's accounts.
+
+    ``request_origin`` is exposed to executors through the
+    ``_TOOL_REQUEST_ORIGIN`` contextvar for the duration of the call only.
     """
+    token = _TOOL_REQUEST_ORIGIN.set(request_origin)
     try:
         result = fn(db, args, user_id)
         if inspect.isawaitable(result):
@@ -859,6 +924,8 @@ def _run_executor(fn: Callable, db: Session, args: BaseModel, user_id: int) -> d
         # (same posture as ai-service ``agent_loop``).
         logger.exception("[agent-tools] executor for args %s failed", type(args).__name__)
         return {"status": "error", "error": "tool execution failed"}
+    finally:
+        _TOOL_REQUEST_ORIGIN.reset(token)
     return _jsonable(result) if isinstance(result, (BaseModel, dict)) else {"result": result}
 
 
@@ -1368,6 +1435,110 @@ async def _tool_contacts_delete(db: Session, args: ContactsDeleteArgs, user_id: 
     return _result(await delete_contact(args.resource_name, db=db, user_id=user_id))
 
 
+# ── Mobile device pairing executors (#2742, epic #2733) ───────────────────
+# Thin wrappers over the #2741 pairing surface — the tools expose the same
+# service calls the /auth/pair endpoints use; they never reimplement code
+# minting or redemption.
+
+
+def _pairing_base_url(db: Session) -> str | None:
+    """Effective base URL for the ``joidy-pair://`` payload.
+
+    Mirrors the frontend's ``resolvePairingBase`` precedence: the configured
+    ``public_url`` (reverse-proxied/tunneled deployments) wins; otherwise the
+    request-derived origin forwarded by the chat/confirm layer (the same
+    origin the browser used to reach the UI — the LAN case). ``None`` when
+    neither is knowable server-side; the UI rebuilds the URI against its own
+    origin then.
+    """
+    from services.collab_service import get_public_url
+
+    public = (get_public_url(db) or "").strip().rstrip("/")
+    if public:
+        return public
+    origin = (_TOOL_REQUEST_ORIGIN.get() or "").strip().rstrip("/")
+    if origin.startswith(("http://", "https://")):
+        return origin
+    return None
+
+
+def _pair_url(base: str, code: str) -> str:
+    """``joidy-pair://v1?base=…&code=…`` — the #2741 QR contract the app parses."""
+    return f"joidy-pair://v1?{urlencode({'base': base, 'code': code})}"
+
+
+def _remote_access_signals(db: Session) -> dict[str, Any]:
+    """Remote-access hints shared by both read tools — pure DB reads."""
+    from services import share_tunnel
+
+    tunnel = share_tunnel.tunnel_status(db)
+    return {
+        "public_url": tunnel["public_url"],
+        "public_url_configured": bool(tunnel["public_url"]),
+        "share_tunnel": {
+            "enabled": tunnel["enabled"],
+            "active": tunnel["active"],
+            "runtime": tunnel["runtime"],
+            "url": tunnel["url"],
+        },
+    }
+
+
+def _tool_mobile_pairing_status(db: Session, args: MobilePairingStatusArgs, user_id: int = 1) -> dict[str, Any]:
+    from services.auth_service import _effective_secret_key
+    from services.pairing_service import get_pending_pairing
+
+    result: dict[str, Any] = {
+        "pairing_available": bool(_effective_secret_key()),
+        "pending": False,
+        "base_url": _pairing_base_url(db),
+        "remote_access": _remote_access_signals(db),
+    }
+    pending = get_pending_pairing(db, user_id)
+    if pending is not None:
+        # Naive DateTime column stores UTC — reattach tz before serializing
+        # (same contract as routers.pairing._aware_utc, #2730).
+        expires_at = pending.expires_at.replace(tzinfo=UTC)
+        result["pending"] = True
+        result["code"] = pending.code
+        result["expires_at"] = expires_at.isoformat()
+        result["expires_in"] = max(0, int((expires_at - datetime.now(UTC)).total_seconds()))
+    return result
+
+
+def _tool_system_connectivity_hints(db: Session, args: SystemConnectivityHintsArgs, user_id: int = 1) -> dict[str, Any]:
+    return {
+        "base_url": _pairing_base_url(db),
+        "request_origin": _TOOL_REQUEST_ORIGIN.get(),
+        **_remote_access_signals(db),
+    }
+
+
+def _tool_mobile_create_pairing_code(
+    db: Session, args: MobileCreatePairingCodeArgs, user_id: int = 1
+) -> dict[str, Any]:
+    from services.auth_service import _effective_secret_key
+    from services.pairing_service import PAIRING_CODE_TTL_MINUTES, create_pairing_code
+
+    if not _effective_secret_key():
+        # Same guard as POST /auth/pair/start — no secret means no JWTs can be
+        # minted on redeem, so the code would be a dead credential.
+        return {"status": "error", "error": "server not configured for auth"}
+    pairing = create_pairing_code(db, user_id)
+    expires_at = pairing.expires_at.replace(tzinfo=UTC)
+    base = _pairing_base_url(db)
+    return {
+        "code": pairing.code,
+        "expires_in": max(0, int((expires_at - datetime.now(UTC)).total_seconds())),
+        "expires_at": expires_at.isoformat(),
+        "base": base,
+        # The QR payload; None when no base URL is knowable — the UI rebuilds
+        # it locally from `code` + `base` (resolvePairingBase precedence).
+        "pair_url": _pair_url(base, pairing.code) if base else None,
+        "ttl_minutes": PAIRING_CODE_TTL_MINUTES,
+    }
+
+
 ToolExecutor = Callable[[Session, Any, int], dict[str, Any]]
 
 _TOOL_EXECUTORS: dict[str, Callable[..., Any]] = {
@@ -1404,6 +1575,9 @@ _TOOL_EXECUTORS: dict[str, Callable[..., Any]] = {
     "contacts_create": _tool_contacts_create,
     "contacts_update": _tool_contacts_update,
     "contacts_delete": _tool_contacts_delete,
+    "mobile_pairing_status": _tool_mobile_pairing_status,
+    "mobile_create_pairing_code": _tool_mobile_create_pairing_code,
+    "system_connectivity_hints": _tool_system_connectivity_hints,
 }
 
 
@@ -1554,6 +1728,19 @@ def _preview_contacts_delete(db: Session, args: ContactsDeleteArgs, user_id: int
     return _preview_generic(args, f"Delete contact {args.resource_name}")
 
 
+def _preview_mobile_create_pairing_code(
+    db: Session, args: MobileCreatePairingCodeArgs, user_id: int = 1
+) -> dict[str, Any]:
+    from services.pairing_service import PAIRING_CODE_TTL_MINUTES
+
+    return {
+        "summary": f"Generate a mobile pairing code (single-use, {PAIRING_CODE_TTL_MINUTES}-minute expiry)",
+        # Surface where the QR will point so the confirmation card can show it.
+        "base_url": _pairing_base_url(db),
+        "arguments": _jsonable(args),
+    }
+
+
 _PREVIEW_BUILDERS: dict[str, Callable[[Session, Any, int], dict[str, Any]]] = {
     "create_note": _preview_create_note,
     "update_note": _preview_update_note,
@@ -1575,6 +1762,7 @@ _PREVIEW_BUILDERS: dict[str, Callable[[Session, Any, int], dict[str, Any]]] = {
     "contacts_create": _preview_contacts_create,
     "contacts_update": _preview_contacts_update,
     "contacts_delete": _preview_contacts_delete,
+    "mobile_create_pairing_code": _preview_mobile_create_pairing_code,
 }
 
 
@@ -1723,8 +1911,15 @@ def _summarize(result: dict[str, Any]) -> str:
     return text[:_RESULT_SUMMARY_CHARS]
 
 
-def _execute_write(db: Session, name: str, parsed_args: BaseModel, user_id: int) -> dict[str, Any]:
-    return _run_executor(_TOOL_EXECUTORS[name], db, parsed_args, user_id)
+def _execute_write(
+    db: Session,
+    name: str,
+    parsed_args: BaseModel,
+    user_id: int,
+    *,
+    request_origin: str | None = None,
+) -> dict[str, Any]:
+    return _run_executor(_TOOL_EXECUTORS[name], db, parsed_args, user_id, request_origin=request_origin)
 
 
 def confirm_actions(
@@ -1733,6 +1928,7 @@ def confirm_actions(
     *,
     actor: str = "user",
     user_id: int = 1,
+    request_origin: str | None = None,
 ) -> list[dict[str, Any]]:
     """Execute pending actions in id order — one user confirmation can batch
     several writes ("create goal + schedule focus time" = one approval).
@@ -1821,8 +2017,10 @@ def confirm_actions(
         row.actor = actor
         try:
             # Execute as the row's owner so integration tools act on the
-            # account that staged the action.
-            result = _execute_write(db, name, parsed, row.user_id)
+            # account that staged the action. ``request_origin`` is the
+            # confirming request's Origin — tools that build user-facing
+            # URLs (mobile pairing QR, #2742) resolve their base from it.
+            result = _execute_write(db, name, parsed, row.user_id, request_origin=request_origin)
         except Exception:  # noqa: BLE001 — a claimed row must never dangle in ``executing``
             logger.exception("[agent-tools] write executor for %s failed", name)
             db.rollback()
@@ -1865,7 +2063,14 @@ def reject_action(db: Session, action_id: int, *, actor: str = "user", user_id: 
 # ── Entry point (internal endpoint) ────────────────────────────────────────
 
 
-def execute_tool(db: Session, name: str, arguments: dict[str, Any], user_id: int = 1) -> dict[str, Any]:
+def execute_tool(
+    db: Session,
+    name: str,
+    arguments: dict[str, Any],
+    user_id: int = 1,
+    *,
+    request_origin: str | None = None,
+) -> dict[str, Any]:
     """Validate arguments and run a registered tool.
 
     Read tools execute immediately. Write tools dry-run into a pending
@@ -1873,6 +2078,10 @@ def execute_tool(db: Session, name: str, arguments: dict[str, Any], user_id: int
     ``auto_confirm``). ``user_id`` scopes the staged action and every
     owner-aware executor to the requesting user — it is asserted by the
     trusted internal caller, never taken from model arguments (#2552).
+
+    ``request_origin`` is the browser origin the internal caller observed —
+    forwarded out-of-band (like ``user_id``, never a model argument) so tools
+    that build user-facing URLs resolve the same base the UI would (#2742).
 
     Raises ``KeyError`` for an unregistered name (router → 404) and
     ``pydantic.ValidationError`` for bad arguments (router → 422) so the
@@ -1887,11 +2096,11 @@ def execute_tool(db: Session, name: str, arguments: dict[str, Any], user_id: int
         return {"status": "error", "error": "tool disabled by settings", "tool": name, "code": 403}
 
     if spec["kind"] == "read":
-        return _run_executor(_TOOL_EXECUTORS[name], db, parsed_args, user_id)
+        return _run_executor(_TOOL_EXECUTORS[name], db, parsed_args, user_id, request_origin=request_origin)
 
     # Write path — auto-confirm allowlist executes directly (still audited).
     if is_auto_confirmed(db, name):
-        result = _execute_write(db, name, parsed_args, user_id)
+        result = _execute_write(db, name, parsed_args, user_id, request_origin=request_origin)
         row = AgentAction(
             user_id=user_id,
             tool=name,
@@ -1916,10 +2125,13 @@ def execute_tool(db: Session, name: str, arguments: dict[str, Any], user_id: int
         return {"status": "executed", "action_id": row.id, "auto_confirmed": True, "result": result}
 
     # Default: dry-run + pending confirmation.
+    token = _TOOL_REQUEST_ORIGIN.set(request_origin)
     try:
         preview = _PREVIEW_BUILDERS[name](db, parsed_args, user_id)
     except HTTPException as exc:
         return {"status": "error", "error": str(exc.detail), "code": exc.status_code, "tool": name}
+    finally:
+        _TOOL_REQUEST_ORIGIN.reset(token)
     row = _create_pending(db, name, parsed_args, preview, user_id)
     return {
         "status": "pending_confirmation",

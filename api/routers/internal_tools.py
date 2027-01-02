@@ -37,6 +37,10 @@ class ToolExecuteIn(BaseModel):
     # from the requesting user's JWT — never taken from model-produced
     # arguments (#2591, #2552).
     user_id: int = Field(default=1, ge=1)
+    # Browser origin the user-facing caller observed (#2742) — forwarded
+    # out-of-band like user_id so tools that build user-facing URLs (the
+    # joidy-pair:// QR payload) resolve the same base the UI would.
+    client_origin: str | None = Field(default=None, max_length=2048)
 
 
 def _require_internal_auth(
@@ -86,7 +90,9 @@ def execute_agent_tool(
     if tool_name not in agent_tools.TOOL_SPECS:
         raise HTTPException(status_code=404, detail=f"Unknown tool '{tool_name}'")
     try:
-        result = agent_tools.execute_tool(db, tool_name, payload.arguments, user_id=payload.user_id)
+        result = agent_tools.execute_tool(
+            db, tool_name, payload.arguments, user_id=payload.user_id, request_origin=payload.client_origin
+        )
     except ValidationError as exc:
         raise HTTPException(status_code=422, detail=exc.errors(include_url=False)) from exc
     return {"status": "ok", "tool": tool_name, "result": result}
