@@ -48,6 +48,17 @@ def ls(
     source_path: Annotated[str | None, typer.Option("--source-path", help="Filter by vault path.")] = None,
     limit: Annotated[int, typer.Option("--limit", min=1, max=1000)] = 100,
     skip: Annotated[int, typer.Option("--skip", min=0)] = 0,
+    updated_since: Annotated[
+        str | None,
+        typer.Option(
+            "--updated-since",
+            help="Incremental sync cursor (ISO-8601, inclusive): only notes changed since then, oldest first.",
+        ),
+    ] = None,
+    include_content: Annotated[
+        bool,
+        typer.Option("--include-content", help="Include note bodies (the API defers them by default)."),
+    ] = False,
     json: JSONOpt = False,
     output_format: OutputOpt = None,
     jq: JQOpt = None,
@@ -56,7 +67,7 @@ def ls(
     api_url: ApiUrlOpt = None,
     token: TokenOpt = None,
 ) -> None:
-    """List notes (newest first)."""
+    """List notes (newest first; ``--updated-since`` switches to the incremental sync pull)."""
     flags = Flags.make(
         ctx,
         json=json,
@@ -68,10 +79,14 @@ def ls(
         token=token,
     )
     params: dict = {"limit": limit, "skip": skip}
+    if include_content:
+        params["include_content"] = "true"
     if tag:
         params["tag"] = tag
     if source_path:
         params["source_path"] = source_path
+    if updated_since:
+        params["updated_since"] = updated_since
     flags.emit(client_mod.call(flags.client(), "GET", "/notes/", params=params))
 
 
@@ -84,6 +99,13 @@ def new(
         typer.Option("--content", "-c", help="Note body; '-' reads it from stdin."),
     ] = None,
     tag: Annotated[list[str] | None, typer.Option("--tag", help="Tag to attach (repeatable).")] = None,
+    client_request_id: Annotated[
+        str | None,
+        typer.Option(
+            "--client-request-id",
+            help="Idempotency key (UUID): retrying with the same key replays the first response, no duplicate.",
+        ),
+    ] = None,
     json: JSONOpt = False,
     output_format: OutputOpt = None,
     jq: JQOpt = None,
@@ -109,6 +131,8 @@ def new(
         "tags": tag or [],
         "source": "api",
     }
+    if client_request_id is not None:
+        body["client_request_id"] = client_request_id
     flags.emit(client_mod.call(flags.client(), "POST", "/notes/", body=body))
 
 
@@ -145,6 +169,13 @@ def edit(
     title: Annotated[str | None, typer.Option("--title", "-t")] = None,
     content: Annotated[str | None, typer.Option("--content", "-c", help="New body; '-' reads stdin.")] = None,
     tag: Annotated[list[str] | None, typer.Option("--tag", help="Replace tag set (repeatable).")] = None,
+    expected_updated_at: Annotated[
+        str | None,
+        typer.Option(
+            "--expected-updated-at",
+            help="Optimistic etag (the note's updated_at); the API refuses with 409 on mismatch.",
+        ),
+    ] = None,
     json: JSONOpt = False,
     output_format: OutputOpt = None,
     jq: JQOpt = None,
@@ -171,6 +202,8 @@ def edit(
         body["content"] = sys.stdin.read() if content == "-" else content
     if tag is not None:
         body["tags"] = tag
+    if expected_updated_at is not None:
+        body["expected_updated_at"] = expected_updated_at
     if not body:
         output.die("nothing to update — pass --title, --content or --tag", output.EXIT_USAGE)
     flags.emit(client_mod.call(flags.client(), "PUT", f"/notes/{note_id}", body=body))

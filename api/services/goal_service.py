@@ -270,6 +270,11 @@ def resolve_pending_removal(db: Session, goal_id: int, action: str, user_id: int
     goal.pending_removal = False
 
     if action == "delete":
+        # Tombstone for client-sync pulls (#2793) — flushed with the row
+        # delete, committed by the caller.
+        from services.client_sync import ENTITY_GOAL, record_tombstone
+
+        record_tombstone(db, entity_type=ENTITY_GOAL, entity_id=goal.id, user_id=user_id)
         GoalRepository(db).delete(goal)
         db.flush()
         return None

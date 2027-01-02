@@ -3,6 +3,7 @@ import logging
 import os
 from datetime import UTC, datetime
 from typing import Any
+from uuid import UUID
 
 from config import settings
 from database import get_db
@@ -11,6 +12,7 @@ from models.note import EmbeddingFailure, Note, NoteTag, Tag
 from pydantic import BaseModel, Field, field_validator
 from services.ai_status import ai_module_available
 from services.auth_service import get_current_user_or_internal, verify_internal_token
+from services.client_sync import ENDPOINT_NOTES_CREATE, ENTITY_NOTE, find_replay, store_replay
 from services.embedding_service import (
     get_dead_letter_entries,
     get_retryable_embedding_notes,
@@ -53,6 +55,7 @@ from services.note_service import (
 from services.pagination import add_pagination_headers
 from services.response_cache import invalidate_cache_groups
 from services.sanitizer import MAX_TAG_LENGTH, sanitize_content, sanitize_tag, sanitize_title
+from services.sync_service import to_utc_naive
 from services.vault_paths import normalize_source_path, resolve_confined_source_path
 from sqlalchemy import and_, not_, or_, text
 from sqlalchemy.orm import Session, defer, selectinload
@@ -95,6 +98,10 @@ class NoteCreate(BaseModel):
     tags: list[str] = []
     source: str = "joidy"
     source_path: str | None = None
+    # Optional idempotency key (#2793): replaying a POST with the same
+    # (user, endpoint, key) returns the stored first response instead of
+    # creating a second note.
+    client_request_id: UUID | None = None
 
     @field_validator("title")
     @classmethod
@@ -130,6 +137,11 @@ class NoteUpdate(BaseModel):
     tags: list[str] | None = None
     source_path: str | None = None
     source: str | None = None
+    # Optimistic-concurrency precondition (#2793): ISO-8601 timestamp of the
+    # ``updated_at`` the client last saw — a mismatch refuses the write with
+    # 409 instead of a silent last-writer-wins overwrite. Same etag
+    # semantics as ``expected_updated_at`` on DELETE /notes/by-path.
+    expected_updated_at: str | None = None
 
     @field_validator("title")
     @classmethod
@@ -294,14 +306,25 @@ def list_notes(
     limit: int = Query(100, ge=1, le=1000),
     tag: str | None = None,
     source_path: str | None = None,
+    updated_since: datetime | None = Query(None),
+    include_content: bool = Query(False),
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_or_internal),
 ) -> Any:
-    query = (
-        db.query(Note)
-        .options(defer(Note.content), selectinload(Note.tags).selectinload(NoteTag.tag))
-        .filter(Note.user_id == user_id)
-    )
+    """List notes (newest first).
+
+    ``updated_since`` (ISO-8601, inclusive) turns this into the incremental
+    sync pull (#2793): only rows whose ``updated_at`` changed since the
+    cursor are returned, ordered oldest→newest by ``updated_at`` so the
+    client can page forward and store the last seen timestamp as its next
+    cursor. ``content`` stays deferred by default so metadata-only pulls
+    stay cheap — ``include_content=true`` lifts it for clients that need
+    full bodies (a replayed body includes any concurrent vault edits).
+    """
+    options = [selectinload(Note.tags).selectinload(NoteTag.tag)]
+    if not include_content:
+        options.insert(0, defer(Note.content))
+    query = db.query(Note).options(*options).filter(Note.user_id == user_id)
     # Goal files under the managed objectives folder are never notes:
     # hide any residual row from the tree/dashboard/search surfaces. It also
     # makes the watcher lookup see them as unimported, so a stale row
@@ -320,8 +343,15 @@ def list_notes(
         query = query.join(NoteTag).join(Tag).filter(Tag.user_id == user_id, Tag.name == tag.lower())
     if source_path:
         query = query.filter(Note.source_path == source_path)
+    if updated_since is not None:
+        query = query.filter(Note.updated_at >= to_utc_naive(updated_since))
     total = query.count()
-    notes = query.order_by(Note.created_at.desc()).offset(skip).limit(limit).all()
+    if updated_since is not None:
+        # Sync pulls walk the change stream oldest→newest with a stable id
+        # tiebreak; the client stores the last ``updated_at`` as its cursor.
+        notes = query.order_by(Note.updated_at.asc(), Note.id.asc()).offset(skip).limit(limit).all()
+    else:
+        notes = query.order_by(Note.created_at.desc()).offset(skip).limit(limit).all()
     add_pagination_headers(response, total=total, limit=limit, offset=skip)
     return [note_to_response(n) for n in notes]
 
@@ -476,6 +506,17 @@ def create_note(
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_or_internal),
 ) -> Any:
+    # Idempotent retry (#2793): a client_request_id that already completed
+    # replays its stored response instead of creating a second note.
+    if data.client_request_id is not None:
+        replay = find_replay(
+            db,
+            user_id=user_id,
+            endpoint=ENDPOINT_NOTES_CREATE,
+            client_request_id=str(data.client_request_id),
+        )
+        if replay is not None:
+            return replay
     # Trust headers are honored only for the internal service token — a
     # regular client sending them gets the normal (stricter) write path.
     internal = _internal_service_request(request)
@@ -524,7 +565,22 @@ def create_note(
         raise HTTPException(status_code=400, detail="Invalid source_path")
     background_tasks.add_task(trigger_embedding, note.id, note.content)
 
-    return {**note_to_response(note), "gamification": vars(gami)}
+    response_payload = {**note_to_response(note), "gamification": vars(gami)}
+    if data.client_request_id is not None:
+        # Lost a same-key race → replay the winner's stored response so both
+        # callers converge on the canonical first write (#2793).
+        winner = store_replay(
+            db,
+            user_id=user_id,
+            endpoint=ENDPOINT_NOTES_CREATE,
+            client_request_id=str(data.client_request_id),
+            entity_type=ENTITY_NOTE,
+            entity_id=note.id,
+            response=response_payload,
+        )
+        if winner is not None:
+            return winner
+    return response_payload
 
 
 @router.put("/{note_id}")
@@ -561,6 +617,7 @@ def update_note(
         rebuild_derived_data=not bulk_import,
         from_vault=from_vault,
         user_id=user_id,
+        expected_updated_at=data.expected_updated_at,
     )
     if note is None or gami is None:
         raise HTTPException(status_code=404, detail="Note not found")

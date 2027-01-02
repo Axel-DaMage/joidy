@@ -741,6 +741,16 @@ def _delete_goal(db: Session, goal: Goal, user_id: int | None = 1) -> None:
         else:
             task.goal_id = None
             task.google_event_id = None
+    # Tombstone for client-sync pulls (#2793) — same transaction as the row.
+    from services.client_sync import ENTITY_GOAL, record_tombstone
+
+    record_tombstone(
+        db,
+        entity_type=ENTITY_GOAL,
+        entity_id=goal.id,
+        user_id=user_id if user_id is not None else goal.user_id,
+        deleted_by="inbox",
+    )
     db.delete(goal)
     db.commit()
     invalidate_cache_groups("planning")

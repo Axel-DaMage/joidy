@@ -9,12 +9,14 @@ from datetime import UTC, datetime
 from typing import Any, cast
 
 from database import get_db
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from models.note import Note
 from models.sync_state import SyncState
 from pydantic import BaseModel, field_validator
 from services.auth_service import get_current_user
-from services.sync_service import ConflictResolution, list_conflicts, resolve_conflict
+from services.client_sync import MAX_LISTED_TOMBSTONES, list_tombstones, tombstone_to_response
+from services.pagination import add_pagination_headers
+from services.sync_service import ConflictResolution, list_conflicts, resolve_conflict, to_utc_naive
 from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/sync", tags=["sync"])
@@ -72,6 +74,38 @@ def resolve_note_conflict(
         raise HTTPException(status_code=400, detail=result["message"])
 
     return result
+
+
+@router.get("/tombstones")
+def get_tombstones(
+    response: Response,
+    since: datetime | None = Query(None),
+    entity_type: str | None = Query(None, max_length=50),
+    limit: int = Query(200, ge=1, le=MAX_LISTED_TOMBSTONES),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user),
+) -> Any:
+    """Deletion records for incremental client sync (#2793).
+
+    Every hard delete on a syncable entity (notes, goals) leaves a
+    tombstone so a client pulling with ``since=`` learns about removals
+    without a full-ID-set reconciliation. ``since`` is inclusive — the
+    client replays the max ``deleted_at`` it already consumed as its next
+    cursor; the boundary row repeats and is deduped client-side.
+    ``entity_type`` narrows the pull to one entity kind; rows are ordered
+    oldest→newest by ``deleted_at`` with a stable id tiebreak.
+    """
+    rows, total = list_tombstones(
+        db,
+        user_id=user_id,
+        since=to_utc_naive(since),
+        entity_type=entity_type,
+        limit=limit,
+        offset=offset,
+    )
+    add_pagination_headers(response, total=total, limit=limit, offset=offset)
+    return [tombstone_to_response(t) for t in rows]
 
 
 @router.get("/status")

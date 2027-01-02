@@ -34,6 +34,39 @@ def status(
     flags.emit(client_mod.call(flags.client(), "GET", "/sync/status"))
 
 
+@sync_app.command("tombstones")
+def tombstones(
+    ctx: typer.Context,
+    since: Annotated[
+        str | None,
+        typer.Option("--since", help="Incremental cursor (ISO-8601, inclusive): only deletions since then."),
+    ] = None,
+    entity_type: Annotated[
+        str | None,
+        typer.Option("--entity-type", help="Narrow the pull to one entity kind (e.g. note, goal)."),
+    ] = None,
+    limit: Annotated[int, typer.Option("--limit", min=1, max=1000)] = 200,
+    offset: Annotated[int, typer.Option("--offset", min=0)] = 0,
+    json: JSONOpt = False,
+    output_format: OutputOpt = None,
+    jq: JQOpt = None,
+    yes: YesOpt = False,
+    no_color: NoColorOpt = False,
+    api_url: ApiUrlOpt = None,
+    token: TokenOpt = None,
+) -> None:
+    """List deletion tombstones for incremental client sync (oldest first)."""
+    flags = Flags.make(
+        ctx, json=json, output_format=output_format, jq=jq, yes=yes, no_color=no_color, api_url=api_url, token=token
+    )
+    params: dict[str, Any] = {"limit": limit, "offset": offset}
+    if since is not None:
+        params["since"] = since
+    if entity_type is not None:
+        params["entity_type"] = entity_type
+    flags.emit(client_mod.call(flags.client(), "GET", "/sync/tombstones", params=params))
+
+
 @sync_app.command("conflicts")
 def conflicts(
     ctx: typer.Context,

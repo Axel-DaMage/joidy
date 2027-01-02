@@ -155,7 +155,7 @@ def process_webhook_event(
         sync = db.query(SyncState).filter(SyncState.note_id == note_id).first()
         if sync:
             db.delete(sync)
-        delete_note(db, note_id, user_id=user_id)
+        delete_note(db, note_id, user_id=user_id, deleted_by="vault")
         logger.info("[webhook] Deleted note %d for path %s", note_id, path)
         return {"status": "ok", "note_id": note_id, "action": "deleted", "conflict": False}
 

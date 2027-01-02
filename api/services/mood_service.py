@@ -1,6 +1,6 @@
 """Mood Tracker Service — daily mood recording and analytics."""
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from models.mood_entry import MoodEntry
 from services.timezone_utils import get_logical_today
@@ -71,8 +71,27 @@ def get_today_mood(db: Session, user_id: int) -> MoodEntry | None:
     return db.query(MoodEntry).filter(MoodEntry.user_id == user_id, MoodEntry.entry_date == _today()).first()
 
 
-def get_mood_history(db: Session, user_id: int, days: int = 30) -> list[MoodEntry]:
-    """Get mood entries for the last N days, ordered oldest → newest."""
+def get_mood_history(
+    db: Session, user_id: int, days: int = 30, updated_since: datetime | None = None
+) -> list[MoodEntry]:
+    """Get mood entries for the last N days, ordered oldest → newest.
+
+    ``updated_since`` (naive UTC, inclusive) turns this into the incremental
+    sync pull (#2793): the ``days`` window is dropped and every entry whose
+    ``updated_at`` changed since the cursor is returned, oldest→newest by
+    ``updated_at`` so the client can store the last seen timestamp as its
+    next cursor.
+    """
+    if updated_since is not None:
+        return (
+            db.query(MoodEntry)
+            .filter(
+                MoodEntry.user_id == user_id,
+                MoodEntry.updated_at >= updated_since,
+            )
+            .order_by(MoodEntry.updated_at.asc(), MoodEntry.id.asc())
+            .all()
+        )
     if days < 1:
         days = 1
     if days > 366:

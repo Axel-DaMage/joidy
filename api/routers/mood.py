@@ -1,16 +1,20 @@
+from datetime import datetime
 from typing import Any
+from uuid import UUID
 
 from database import get_db
 from fastapi import APIRouter, Depends, Query
 from models.mood_entry import MoodEntry
 from pydantic import BaseModel, Field, field_validator
 from services.auth_service import get_current_user
+from services.client_sync import ENDPOINT_MOOD_CREATE, find_replay, store_replay
 from services.mood_service import (
     create_or_update_mood,
     get_mood_history,
     get_mood_stats,
     get_today_mood,
 )
+from services.sync_service import to_utc_naive
 from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/mood", tags=["mood"])
@@ -21,6 +25,10 @@ class MoodCreate(BaseModel):
 
     score: int
     note: str | None = Field(default=None, max_length=500)  # bound note size (#1321)
+    # Optional idempotency key (#2793): replaying a POST with the same
+    # (user, endpoint, key) returns the stored first response instead of
+    # writing twice.
+    client_request_id: UUID | None = None
 
     @field_validator("score")
     @classmethod
@@ -49,8 +57,30 @@ def create_mood(
     user_id: int = Depends(get_current_user),
 ) -> Any:
     """Create or update today's mood entry."""
+    if data.client_request_id is not None:
+        replay = find_replay(
+            db,
+            user_id=user_id,
+            endpoint=ENDPOINT_MOOD_CREATE,
+            client_request_id=str(data.client_request_id),
+        )
+        if replay is not None:
+            return replay
     entry = create_or_update_mood(db, user_id, data.score, data.note)
-    return _serialize_mood(entry)
+    response = _serialize_mood(entry)
+    if data.client_request_id is not None:
+        winner = store_replay(
+            db,
+            user_id=user_id,
+            endpoint=ENDPOINT_MOOD_CREATE,
+            client_request_id=str(data.client_request_id),
+            entity_type="mood_entry",
+            entity_id=entry.id,
+            response=response,
+        )
+        if winner is not None:
+            return winner
+    return response
 
 
 @router.get("/today")
@@ -68,11 +98,17 @@ def get_today(
 @router.get("/history")
 def get_history(
     days: int = Query(30, ge=1, le=366),
+    updated_since: datetime | None = Query(None),
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
 ) -> Any:
-    """Get mood history for the last N days (oldest → newest)."""
-    entries = get_mood_history(db, user_id, days)
+    """Get mood history for the last N days (oldest → newest).
+
+    ``updated_since`` (ISO-8601, inclusive) turns this into the incremental
+    sync pull (#2793): the ``days`` window is dropped and every entry
+    changed since the cursor is returned, oldest→newest by ``updated_at``.
+    """
+    entries = get_mood_history(db, user_id, days, to_utc_naive(updated_since))
     return [_serialize_mood(e) for e in entries]
 
 

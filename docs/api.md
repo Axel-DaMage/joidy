@@ -72,7 +72,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 <!-- BEGIN GENERATED ENDPOINTS (api/scripts/gen_api_reference.py) -->
 <!-- Do not edit by hand: run `make api-docs` to regenerate. -->
 
-364 operations in 46 groups (grouped by OpenAPI tag; integrations by provider).
+365 operations in 46 groups (grouped by OpenAPI tag; integrations by provider).
 
 ### core
 
@@ -236,7 +236,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 
 | Method | Path | Auth | Summary | Query | Body | Response |
 |--------|------|------|---------|-------|------|----------|
-| GET | `/focus/sessions` | JWT | Session history, newest first. Counts ride along as headers (#579). | `limit`, `offset` | — | — |
+| GET | `/focus/sessions` | JWT | Session history, newest first. Counts ride along as headers (#579). | `limit`, `offset`, `updated_since` | — | — |
 | POST | `/focus/sessions` | JWT | Start (or idempotently re-fetch) a focus session. | — | `SessionStart` | — |
 | POST | `/focus/sessions/{session_id}/events` | JWT | Record a distraction/return/heartbeat event; nag on distractions. | — | `FocusEventIn` | — |
 | POST | `/focus/sessions/{session_id}/finish` | JWT | Close a session. Clean completions award `focus_clean_session` XP; concept-linked completions also award `concept_study_session` (#2720). | — | `SessionFinish` | — |
@@ -271,8 +271,8 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 
 | Method | Path | Auth | Summary | Query | Body | Response |
 |--------|------|------|---------|-------|------|----------|
-| GET | `/goals/` | JWT | List Goals | `skip`, `limit`, `state`, `context` | — | — |
-| POST | `/goals/` | JWT | Create Goal | — | `GoalCreate` | (201) |
+| GET | `/goals/` | JWT | List goals. ACTIVE rows are the current period instances. | `skip`, `limit`, `state`, `context`, `updated_since` | — | — |
+| POST | `/goals/` | JWT | Create a goal. | — | `GoalCreate` | (201) |
 | GET | `/goals/streak` | JWT | Goal Streak | — | — | — |
 | GET | `/goals/{goal_id}` | JWT | Get Goal | — | — | — |
 | PUT | `/goals/{goal_id}` | JWT | Update Goal | — | `GoalUpdate` | — |
@@ -482,14 +482,14 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 |--------|------|------|---------|-------|------|----------|
 | POST | `/mood/` | JWT | Create or update today's mood entry. | — | `MoodCreate` | — |
 | GET | `/mood/today` | JWT | Get today's mood entry, or null if not yet recorded. | — | — | — |
-| GET | `/mood/history` | JWT | Get mood history for the last N days (oldest → newest). | `days` | — | — |
+| GET | `/mood/history` | JWT | Get mood history for the last N days (oldest → newest). | `days`, `updated_since` | — | — |
 | GET | `/mood/stats` | JWT | Get mood statistics: average, streak, total entries, notes correlation. | — | — | — |
 
 ### notes
 
 | Method | Path | Auth | Summary | Query | Body | Response |
 |--------|------|------|---------|-------|------|----------|
-| GET | `/notes/` | JWT | List Notes | `skip`, `limit`, `tag`, `source_path` | — | — |
+| GET | `/notes/` | JWT | List notes (newest first). | `skip`, `limit`, `tag`, `source_path`, `updated_since`, `include_content` | — | — |
 | POST | `/notes/` | JWT | Create Note | — | `NoteCreate` | (201) |
 | GET | `/notes/source-paths` | JWT | Every non-null `source_path` currently stored in the notes table. | — | — | — |
 | POST | `/notes/search/semantic` | JWT | Semantic search over note embeddings using pgvector cosine similarity (#353). | — | `SemanticSearchRequest` | — |
@@ -590,6 +590,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 |--------|------|------|---------|-------|------|----------|
 | GET | `/sync/conflicts` | JWT | List all notes with unresolved sync conflicts. | — | — | — |
 | POST | `/sync/resolve/{note_id}` | JWT | Resolve a sync conflict for a specific note. | — | `ResolveConflictIn` | — |
+| GET | `/sync/tombstones` | JWT | Deletion records for incremental client sync (#2793). | `since`, `entity_type`, `limit`, `offset` | — | — |
 | GET | `/sync/status` | JWT | Return the current vault sync status (#73). | — | — | — |
 
 ### system-power
