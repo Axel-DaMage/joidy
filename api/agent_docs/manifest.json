@@ -150,8 +150,8 @@
       "kind": "doc",
       "path": "docs/api.md",
       "source": "docs/api.md",
-      "sha256": "b1e869f6cb3dec5ea7ad8db7b4e9b3c08e59239de0114a94026b419a0d5b2e4b",
-      "bytes": 57864
+      "sha256": "2e77864ce0668b3746c68a1a1898ce33fcc2b5a2178701bbd98954af28a05a66",
+      "bytes": 58286
     },
     {
       "id": "docs/architecture",
@@ -328,6 +328,14 @@
       "source": "ai-service/skills/packs/joidy-product.md",
       "sha256": "b383eb78ea28c2adfcadbc009f4b94a04be013e829451682ab36bbe3a0830631",
       "bytes": 5280
+    },
+    {
+      "id": "skills/mobile-setup",
+      "kind": "skill",
+      "path": "skills/mobile-setup.md",
+      "source": "ai-service/skills/packs/mobile-setup.md",
+      "sha256": "6adb082c0afd8cf323712207ccc6fbac16b07ac9d5d692101d0d2eb26db21b64",
+      "bytes": 5866
     },
     {
       "id": "skills/obsidian-vault",

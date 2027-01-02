@@ -13,9 +13,9 @@ from skills.loader import (
 )
 
 
-def test_list_packs_ships_initial_three():
+def test_list_packs_ships_bundled_packs():
     names = [p.name for p in list_packs()]
-    assert names == ["joidy-domain", "joidy-product", "obsidian-vault"]
+    assert names == ["joidy-domain", "joidy-product", "mobile-setup", "obsidian-vault"]
 
 
 def test_packs_carry_version_and_release_stamp():
@@ -43,7 +43,7 @@ def test_render_block_wraps_packs_in_trusted_tag():
     assert block.startswith("<joidy_skills>")
     assert block.endswith("</joidy_skills>")
     assert '<skill name="obsidian-vault" version="1"' in block
-    assert block.count("<skill name=") == 3
+    assert block.count("<skill name=") == 4
 
 
 def test_render_block_subset_and_order():

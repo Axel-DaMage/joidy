@@ -2052,7 +2052,8 @@
       "learn": "Wat moet ik deze week leren?",
       "goal": "Help me een nieuw doel te definiëren",
       "organize": "Hoe kan ik mijn notities beter organiseren?",
-      "progress": "Geef me een samenvatting van mijn voortgang"
+      "progress": "Geef me een samenvatting van mijn voortgang",
+      "mobileSetup": "Mobiele app instellen"
     },
     "emptyHint": "Vraag naar je notities, doelen en voortgang. Joidy gebruikt je persoonlijke context om te antwoorden.",
     "contactError": "Sorry, er ging iets mis bij het bereiken van de assistent.",

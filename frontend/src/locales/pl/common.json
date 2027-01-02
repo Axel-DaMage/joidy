@@ -2052,7 +2052,8 @@
       "learn": "Czego powinienem się uczyć w tym tygodniu?",
       "goal": "Pomóż mi zdefiniować nowy cel",
       "organize": "Jak mogę lepiej uporządkować notatki?",
-      "progress": "Podsumuj moje postępy"
+      "progress": "Podsumuj moje postępy",
+      "mobileSetup": "Skonfiguruj aplikację mobilną"
     },
     "emptyHint": "Pytaj o swoje notatki, cele i postępy. Joidy odpowiada, korzystając z Twojego osobistego kontekstu.",
     "contactError": "Przepraszam, coś poszło nie tak podczas kontaktu z asystentem.",

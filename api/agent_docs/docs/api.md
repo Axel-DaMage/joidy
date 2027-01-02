@@ -72,7 +72,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 <!-- BEGIN GENERATED ENDPOINTS (api/scripts/gen_api_reference.py) -->
 <!-- Do not edit by hand: run `make api-docs` to regenerate. -->
 
-360 operations in 46 groups (grouped by OpenAPI tag; integrations by provider).
+363 operations in 46 groups (grouped by OpenAPI tag; integrations by provider).
 
 ### core
 
@@ -163,6 +163,9 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | POST | `/auth/refresh` | No | Exchange a valid refresh token for a new token pair (#1285, #1457). | — | `RefreshRequest` | `TokenResponse` |
 | POST | `/auth/logout` | No | Invalidate the active refresh-token family (#1457). | — | `LogoutRequest` | — |
 | GET | `/auth/status` | No | Check if authentication is configured. | — | — | — |
+| POST | `/auth/pair/start` | JWT | Mint a single-use pairing code for the authenticated user. | — | — | `PairStartResponse` |
+| GET | `/auth/pair/status` | JWT | Report the caller's pending pairing code for the Settings poll. | — | — | `PairStatusResponse` |
+| POST | `/auth/pair/redeem` | No | Exchange a pairing code for a normal JWT session — unauthenticated. | — | `PairRedeemRequest` | `TokenResponse` |
 | GET | `/auth/sessions` | JWT | List the caller's active sessions (live refresh-token families, #2588). | — | — | `SessionListResponse` |
 | DELETE | `/auth/sessions/others` | JWT | Revoke every session of the caller except the current one (#2730). | — | — | — |
 | DELETE | `/auth/sessions/{family_id}` | JWT | Revoke one of the caller's sessions by family id (#2588). | — | — | — |

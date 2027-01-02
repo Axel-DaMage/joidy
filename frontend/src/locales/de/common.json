@@ -2052,7 +2052,8 @@
       "learn": "Was sollte ich diese Woche lernen?",
       "goal": "Hilf mir, ein neues Ziel zu definieren",
       "organize": "Wie kann ich meine Notizen besser organisieren?",
-      "progress": "Gib mir eine Zusammenfassung meines Fortschritts"
+      "progress": "Gib mir eine Zusammenfassung meines Fortschritts",
+      "mobileSetup": "Mobile App einrichten"
     },
     "emptyHint": "Frag zu deinen Notizen, Zielen und deinem Fortschritt. Joidy nutzt deinen persönlichen Kontext für Antworten.",
     "contactError": "Entschuldigung, beim Kontaktieren des Assistenten ist etwas schiefgelaufen.",

@@ -2052,7 +2052,8 @@
       "learn": "¿Qué debería aprender esta semana?",
       "goal": "Ayúdame a definir una nueva meta",
       "organize": "¿Cómo organizo mejor mis notas?",
-      "progress": "Dame un resumen de mi progreso"
+      "progress": "Dame un resumen de mi progreso",
+      "mobileSetup": "Configurar app móvil"
     },
     "emptyHint": "Pregunta sobre tus notas, metas y progreso. Joidy usa tu contexto personal para responder.",
     "contactError": "Lo siento, ocurrió un error al contactar al asistente.",

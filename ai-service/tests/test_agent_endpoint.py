@@ -86,13 +86,41 @@ class TestAgentEndpoint:
         assert body["tool_capability"] == "native"
         # The endpoint binds the request's user_id (default 1) so api-side
         # tool callbacks and staged actions stay owner-scoped (#2591, #2552).
-        executor.assert_awaited_once_with("search_notes", {"query": "metas"}, user_id=1)
+        executor.assert_awaited_once_with("search_notes", {"query": "metas"}, user_id=1, client_origin=None)
         audit = body["tool_calls"]
         assert len(audit) == 1
         assert audit[0]["tool"] == "search_notes"
         assert audit[0]["status"] == "ok"
         assert "args_digest" in audit[0]
         assert "metas" not in audit[0]["args_digest"]
+
+    def test_agent_forwards_client_origin_to_tool_callbacks(self, agent_enabled, monkeypatch):
+        """#2742: the api's chat route forwards the browser origin so tools
+        that build user-facing URLs (pairing QR) resolve the UI's base."""
+        agent_enabled.llm.chat_with_tools = AsyncMock(
+            side_effect=[
+                ToolTurn(
+                    text="",
+                    tool_calls=[ToolCall(id="c1", name="mobile_pairing_status", arguments={})],
+                ),
+                ToolTurn(text="ok", tool_calls=[]),
+            ]
+        )
+        executor = AsyncMock(return_value={"pairing_available": True, "pending": False})
+        monkeypatch.setattr(tool_registry, "execute_tool", executor)
+        monkeypatch.setattr(cost_tracker, "record_usage", MagicMock())
+
+        resp = _client().post(
+            "/agent",
+            json={
+                "messages": [{"role": "user", "content": "pair my phone"}],
+                "client_origin": "http://192.168.1.10:3000",
+            },
+        )
+        assert resp.status_code == 200
+        executor.assert_awaited_once_with(
+            "mobile_pairing_status", {}, user_id=1, client_origin="http://192.168.1.10:3000"
+        )
 
     def test_agent_rejects_bad_last_role(self, agent_enabled):
         resp = _client().post("/agent", json={"messages": [{"role": "assistant", "content": "hi"}]})

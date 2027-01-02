@@ -1,9 +1,12 @@
 <script lang="ts">
   import { t } from 'svelte-i18n';
+  import { browser } from '$app/env';
   import { Check, X, Wrench, LoaderCircle } from '$lib/icons';
   import { api, type AgentActionView } from '$lib/api';
   import { showNotification } from '$lib/stores/notifications';
   import { logger } from '$lib/utils/logger';
+  import { extractPairingPayload, resolvePairingUri } from '$lib/utils/pairing';
+  import PairingQrCard from './PairingQrCard.svelte';
 
   // Confirmation card for a pending agent write action (#2552). The backend
   // never executes a write tool inline — it dry-runs it, stores an
@@ -20,6 +23,7 @@
   let status = $state('pending');
   let resultSummary = $state<string | null>(null);
   let errorText = $state<string | null>(null);
+  let actionResult = $state<Record<string, unknown> | null>(null);
   let busy = $state(false);
 
   // A batch "approve all" in the parent replaces the action objects in the
@@ -28,7 +32,17 @@
     status = action.status;
     resultSummary = action.result_summary ?? null;
     errorText = action.error ?? null;
+    actionResult = action.result ?? null;
   });
+
+  // Scan-to-pair card (#2742): when the executed write produced a
+  // joidy-pair:// payload, render the QR inline — zero context switch.
+  const pairing = $derived(
+    status === 'executed' ? extractPairingPayload(actionResult ?? action) : null
+  );
+  const pairingUri = $derived(
+    pairing ? resolvePairingUri(pairing, browser ? window.location.origin : '') : null
+  );
 
   const digest = $derived(action.args_digest.slice(0, 8));
   const previewArgs = $derived(
@@ -56,6 +70,7 @@
           : r?.status === 'error'
             ? 'failed'
             : (r?.status ?? 'executed');
+      actionResult = (r?.result as Record<string, unknown> | undefined) ?? null;
       if (status === 'executed') {
         resultSummary =
           (r?.result as Record<string, unknown> | undefined)?.summary as
@@ -136,7 +151,11 @@
       </button>
     </footer>
   {:else if status === 'executed'}
-    <p class="outcome ok">{resultSummary ?? $t('chat.agent.actionDone')}</p>
+    <!-- For pairing results the audit summary is raw JSON — the QR card is the outcome. -->
+    <p class="outcome ok">{pairing ? $t('chat.agent.actionDone') : (resultSummary ?? $t('chat.agent.actionDone'))}</p>
+    {#if pairing && pairingUri}
+      <PairingQrCard uri={pairingUri} code={pairing.code} expiresAt={pairing.expiresAt} />
+    {/if}
   {:else if status === 'failed'}
     <p class="outcome err">{errorText ?? $t('chat.agent.actionFailed')}</p>
   {/if}
