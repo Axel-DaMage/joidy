@@ -61,6 +61,7 @@ import com.joidy.app.feature.timers.TimerOverlay
 import com.joidy.app.feature.timers.TimerScreen
 import com.joidy.app.feature.timers.TimerService
 import com.joidy.app.feature.today.TodayScreen
+import com.joidy.app.feature.update.UpdateDialog
 import com.joidy.app.net.WsClient
 import kotlinx.coroutines.launch
 
@@ -103,6 +104,9 @@ fun AppShell(
     var menuOpen by remember { mutableStateOf(false) }
     var themeDialogOpen by remember { mutableStateOf(false) }
     var lockDialogOpen by remember { mutableStateOf(false) }
+    // Update check (#2780): fires once per session (remote call throttled to
+    // 24h inside UpdateChecker); pending → the dialog below.
+    val pendingUpdate by container.updates.pending.collectAsStateWithLifecycle()
 
     // The /ws connection lives while the shell is shown — real-time events
     // drive the surfaces added in later issues. While the timers service is
@@ -111,6 +115,7 @@ fun AppShell(
     LaunchedEffect(profile.id) {
         container.wsClient.start()
         container.timers.ensureService()
+        container.updates.onSessionStart()
     }
     DisposableEffect(Unit) {
         onDispose { if (!TimerService.isRunning) container.wsClient.stop() }
@@ -291,6 +296,19 @@ fun AppShell(
         LockSettingsDialog(
             store = container.lockStore,
             onDismiss = { lockDialogOpen = false },
+        )
+    }
+
+    pendingUpdate?.let { update ->
+        UpdateDialog(
+            update = update,
+            onClose = { skipThisVersion ->
+                if (skipThisVersion) {
+                    scope.launch { container.updates.skipVersion(update.version) }
+                } else {
+                    container.updates.dismiss()
+                }
+            },
         )
     }
 }

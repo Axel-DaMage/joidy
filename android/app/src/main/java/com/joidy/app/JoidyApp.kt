@@ -6,9 +6,11 @@ import com.joidy.app.data.LockStore
 import com.joidy.app.data.ProfileStore
 import com.joidy.app.data.ThemeStore
 import com.joidy.app.data.TokenStore
+import com.joidy.app.data.UpdateStore
 import com.joidy.app.feature.capture.CaptureOutbox
 import com.joidy.app.feature.capture.CaptureShortcuts
 import com.joidy.app.feature.timers.TimerController
+import com.joidy.app.feature.update.UpdateChecker
 import com.joidy.app.net.ApiFactory
 import com.joidy.app.net.SessionManager
 import com.joidy.app.net.WsClient
@@ -44,6 +46,10 @@ class AppContainer(context: Context) {
     // Offline write outbox for quick capture (#2777) — drains itself on WS
     // Connected transitions and app start.
     val captureOutbox = CaptureOutbox(appContext, apiFactory, wsClient)
+    // In-app update check (#2780): GitHub Releases is the distribution
+    // channel — throttled to one remote call per 24h, prompted once/session.
+    val updateStore = UpdateStore(appContext)
+    val updates = UpdateChecker(updateStore, apiFactory.json)
     val timers = TimerController(appContext)
 
     /** Notification deep-links (#2738): MainActivity writes the tapped
