@@ -146,6 +146,14 @@
       "bytes": 16722
     },
     {
+      "id": "docs/android",
+      "kind": "doc",
+      "path": "docs/android.md",
+      "source": "docs/android.md",
+      "sha256": "df1c1bf01c002e73594e6d3dc104a320ec56e1a40af1ac23a418b1ff95be8af8",
+      "bytes": 4718
+    },
+    {
       "id": "docs/api",
       "kind": "doc",
       "path": "docs/api.md",
@@ -238,8 +246,8 @@
       "kind": "doc",
       "path": "docs/index.md",
       "source": "docs/index.md",
-      "sha256": "123c7f508b25e6e6cada2dd510b6683932d265c106cb63e3c76d648aa7dd2fe9",
-      "bytes": 5122
+      "sha256": "3a88d61d599a8944a6f36037385a9cd0fd0d5d719f070be1f12f73cf0d9b9286",
+      "bytes": 5268
     },
     {
       "id": "docs/install-channels",
