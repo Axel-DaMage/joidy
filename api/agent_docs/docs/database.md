@@ -46,7 +46,7 @@ Las migraciones se gestionan con **Alembic** (`api/alembic/versions/`). Aplicar 
 
 ## 2. Esquema de Tablas
 
-El esquema activo consta de **48 tablas con modelo ORM** en `api/models/` más **2 tablas gestionadas por SQLAlchemy Core** (`api_usage`, escrita por `ai-service`, y `concept_prerequisites`, aristas del DAG de learning paths). La antigua tabla huérfana `email_messages` fue eliminada por la migración `p8q9r0s1t2u3` (ver [Sección 2.19](#219-esquema-huerfano--en-desuso)).
+El esquema activo consta de **50 tablas con modelo ORM** en `api/models/` más **2 tablas gestionadas por SQLAlchemy Core** (`api_usage`, escrita por `ai-service`, y `concept_prerequisites`, aristas del DAG de learning paths). La antigua tabla huérfana `email_messages` fue eliminada por la migración `p8q9r0s1t2u3` (ver [Sección 2.19](#219-esquema-huerfano--en-desuso)).
 
 ### 2.1 Notas y Etiquetas
 
@@ -1438,6 +1438,77 @@ CREATE TABLE vault_git_sync_state (
 
 ---
 
+#### sync_tombstones
+
+Registro de borrados para sincronización incremental de clientes offline (#2793
+, migración `d6e7f8a9b0c1`): las filas de entidad se eliminan físicamente (hard
+delete) y el tombstone solo conserva lo que un cliente necesita para descartar
+su copia local en el próximo pull. `deleted_by` distingue el origen del borrado
+(`api`, `vault`, `inbox`).
+
+```sql
+CREATE TABLE sync_tombstones (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    entity_type VARCHAR(50) NOT NULL,
+    entity_id INTEGER NOT NULL,
+    deleted_by VARCHAR(50) NOT NULL DEFAULT 'api',
+    deleted_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+| Campo | Tipo | Descripción |
+|-------|------|-------------|
+| id | INTEGER | Primary key |
+| user_id | INTEGER | Tenant dueño de la fila eliminada (índice; convención sin FK, #2554) |
+| entity_type | VARCHAR(50) | Tipo de entidad (`note`, `goal`, …) |
+| entity_id | INTEGER | ID de la entidad eliminada |
+| deleted_by | VARCHAR(50) | Superficie que borró: `api`, `vault`, `inbox` |
+| deleted_at | DATETIME | Timestamp del borrado (cursor de pull incremental) |
+
+Índices: `ix_sync_tombstones_pull (user_id, deleted_at)` para `GET /sync/tombstones?since=`; `ix_sync_tombstones_entity (entity_type, entity_id)` para dedup/lookups.
+
+---
+
+#### client_idempotency
+
+Respuesta almacenada por clave de idempotencia del cliente (#2793, migración `d
+6e7f8a9b0c1`): los POST de escritura (`/notes/`, `/goals/`, `/mood/`) aceptan `cl
+ient_request_id` (UUID) opcional; un retry con la misma clave repite la respues
+a grabada en vez de duplicar la entidad. Generaliza el precedente `client_sess
+ion_id` de focus sessions a tabla.
+
+```sql
+CREATE TABLE client_idempotency (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    endpoint VARCHAR(100) NOT NULL,
+    client_request_id VARCHAR(64) NOT NULL,
+    entity_type VARCHAR(50),
+    entity_id INTEGER,
+    response_json TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_client_idempotency_key UNIQUE (user_id, endpoint, client_reque
+st_id)
+);
+```
+
+| Campo | Tipo | Descripción |
+|-------|------|-------------|
+| id | INTEGER | Primary key |
+| user_id | INTEGER | Tenant dueño de la request (índice) |
+| endpoint | VARCHAR(100) | Ruta lógica del request (ej. `POST /notes/`) — la misma UUID en otro endpoint es otro request |
+| client_request_id | VARCHAR(64) | UUID aportado por el cliente |
+| entity_type / entity_id | VARCHAR(50) / INTEGER | Referencia a la entidad creada (observabilidad/joins) |
+| response_json | TEXT | Body serializado que se repite verbatim al reutilizar la clave |
+| created_at | DATETIME | Timestamp del primer request |
+
+`uq_client_idempotency_key` es el backstop del check select-then-insert: un ins
+ert duplicado en carrera pierde contra el constraint y repite la respuesta del
+ganador.
+
+---
+
 ### 2.15 Configuración
 
 #### system_config
@@ -2266,6 +2337,8 @@ erDiagram
 | `agent_action.py` | `AgentAction` | `agent_actions` |
 | `calendar_task.py` | `CalendarTask` | `calendar_tasks` |
 | `chat_session.py` | `ChatSession` | `chat_sessions` |
+| `client_sync.py` | `SyncTombstone`, `ClientIdempotency` | `sync_tombstones`, `c
+lient_idempotency` |
 | `config.py` | `SystemConfig` | `system_config` |
 | `daily_session.py` | `DailySession` | `daily_sessions` |
 | `email_account.py` | `EmailAccount` | `email_accounts` |
