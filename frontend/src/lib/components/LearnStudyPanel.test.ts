@@ -2,10 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/svelte';
 import type { LearnConceptDetail } from '$lib/api';
 
-const { apiMock } = vi.hoisted(() => ({
+const { apiMock, openExternalMock, copyToClipboardMock } = vi.hoisted(() => ({
   apiMock: {
     vault: {
       readFile: vi.fn(async () => '# Arrays\n\n- [ ] Read intro\n'),
+    },
+    config: {
+      get: vi.fn(),
     },
     focus: {
       startSession: vi.fn(async () => ({ id: 1 })),
@@ -26,6 +29,8 @@ const { apiMock } = vi.hoisted(() => ({
       })),
     },
   },
+  openExternalMock: vi.fn(async (_url: string, _features?: string) => {}),
+  copyToClipboardMock: vi.fn(async () => true),
 }));
 
 vi.mock('$app/state', () => import('$lib/testing/kitState'));
@@ -36,11 +41,14 @@ vi.mock('$lib/api', async (importOriginal) => {
   const { mockApi } = await import('$lib/testing/apiMock');
   return { ...mod, api: mockApi(mod.api, apiMock) };
 });
+vi.mock('$lib/utils/openExternal', () => ({ openExternal: openExternalMock }));
+vi.mock('$lib/utils/clipboard', () => ({ copyToClipboard: copyToClipboardMock }));
 
 import LearnStudyPanel from './LearnStudyPanel.svelte';
-import { stopFocusMode } from '$lib/stores/focusMode';
-import { stopTimer } from '$lib/stores/pomodoro';
+import { isActive as focusActive, sessionMode, stopFocusMode } from '$lib/stores/focusMode';
+import { stopTimer, workMins } from '$lib/stores/pomodoro';
 import { find, need } from '$lib/testing/dom';
+import { get } from 'svelte/store';
 
 function makeDetail(overrides: Partial<LearnConceptDetail> = {}): LearnConceptDetail {
   return {
@@ -68,13 +76,19 @@ describe('LearnStudyPanel', () => {
   beforeEach(() => {
     cleanup();
     vi.clearAllMocks();
+    // clearAllMocks keeps implementations — pin the default vault config so
+    // per-test overrides can't leak across renders.
+    apiMock.config.get.mockResolvedValue({ vault_path: '/home/u/Brain' });
+    workMins.set(25);
   });
 
   afterEach(() => {
     // Release any concept-linked session the panel minted so state can't
-    // leak into the next test.
+    // leak into the next test — presentation mode included (#2757).
     stopFocusMode({ stopTimer: true });
     stopTimer();
+    focusActive.set(false);
+    sessionMode.set('immersive');
   });
 
   it('an available concept shows the checklist, timer CTA and master action', async () => {
@@ -161,6 +175,89 @@ describe('LearnStudyPanel', () => {
     await waitFor(() =>
       expect(find('span', /vinculada a este concepto/)).not.toBeNull()
     );
+  });
+
+  it('start focus rides a widget session and auto-opens the managed note (#2757)', async () => {
+    render(LearnStudyPanel, { detail: makeDetail() });
+
+    await fireEvent.click(need('button', /Iniciar sesión de enfoque/));
+
+    await waitFor(() => expect(get(focusActive)).toBe(true));
+    // The study session presents as the floating card, not the takeover.
+    expect(get(sessionMode)).toBe('widget');
+    // The note expands on its own — the checklist lives inside it.
+    await waitFor(() =>
+      expect(apiMock.vault.readFile).toHaveBeenCalledWith(
+        'Aprendizaje/dsa/arrays.md'
+      )
+    );
+    await waitFor(() => expect(find('.note-render')).not.toBeNull());
+  });
+
+  it('the timer row exposes a single start affordance (#2757)', async () => {
+    render(LearnStudyPanel, { detail: makeDetail() });
+
+    // Before start: the primary CTA only — no duplicate ghost play button.
+    expect(document.querySelectorAll('.timer-row button')).toHaveLength(1);
+
+    await fireEvent.click(need('button', /Iniciar sesión de enfoque/));
+    await waitFor(() => expect(get(focusActive)).toBe(true));
+
+    // While the session is live: the pause/resume ghost stays, the CTA goes.
+    expect(find('button', /Iniciar sesión de enfoque/)).toBeNull();
+    expect(need('button.timer-btn')).not.toBeNull();
+    // …and mid-session duration edits are locked out.
+    expect(
+      [...document.querySelectorAll<HTMLButtonElement>('.dur-chip')].every(
+        (b) => b.disabled
+      )
+    ).toBe(true);
+  });
+
+  it('the duration presets write the shared workMins pref (#2757)', async () => {
+    render(LearnStudyPanel, { detail: makeDetail() });
+
+    await fireEvent.click(need('button.dur-chip', '45'));
+
+    expect(get(workMins)).toBe(45);
+    expect(need('button.dur-chip.selected').textContent?.trim()).toBe('45');
+  });
+
+  it('open-note deep-links into Obsidian with the vault basename (#2757)', async () => {
+    render(LearnStudyPanel, { detail: makeDetail() });
+
+    await fireEvent.click(need('button[aria-label="Abrir nota"]'));
+
+    await waitFor(() =>
+      expect(openExternalMock).toHaveBeenCalledWith(
+        'obsidian://open?vault=Brain&file=Aprendizaje%2Fdsa%2Farrays.md',
+        ''
+      )
+    );
+    expect(copyToClipboardMock).not.toHaveBeenCalled();
+  });
+
+  it('open-note falls back to copying the path without a vault (#2757)', async () => {
+    apiMock.config.get.mockResolvedValue({ vault_path: '' });
+    render(LearnStudyPanel, { detail: makeDetail() });
+
+    await fireEvent.click(need('button[aria-label="Abrir nota"]'));
+
+    await waitFor(() =>
+      expect(copyToClipboardMock).toHaveBeenCalledWith(
+        'Aprendizaje/dsa/arrays.md'
+      )
+    );
+    expect(openExternalMock).not.toHaveBeenCalled();
+  });
+
+  it('the checklist head offers the same direct note access (#2757)', async () => {
+    render(LearnStudyPanel, { detail: makeDetail() });
+
+    await fireEvent.click(need('button[aria-label="Abrir la lista en la nota"]'));
+
+    await waitFor(() => expect(openExternalMock).toHaveBeenCalledOnce());
+    expect(openExternalMock.mock.calls[0][0]).toMatch(/^obsidian:\/\/open\?/);
   });
 
   it('a re-master award surfaces the XP line', () => {

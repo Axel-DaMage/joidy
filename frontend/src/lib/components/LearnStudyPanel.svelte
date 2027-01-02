@@ -14,25 +14,30 @@
     phase,
     running,
     secondsLeft,
-    totalSec,
-    pomodorosDone,
     toggleTimer,
+    workMins,
   } from '$lib/stores/pomodoro';
   import {
     isActive as focusActive,
     focusSession,
     startFocusMode,
   } from '$lib/stores/focusMode';
+  import { showNotification } from '$lib/stores/notifications';
   import { getTimerParts } from '$lib/utils/clock';
   import { formatDate } from '$lib/utils/date';
   import { renderMarkdown } from '$lib/utils/markdown';
+  import { copyToClipboard } from '$lib/utils/clipboard';
+  import { openExternal } from '$lib/utils/openExternal';
   import { drawerIn } from '$lib/utils/motion';
   import { logger } from '$lib/utils/logger';
   import {
     focusLinkFor,
     masteryAward,
     noteSyncKey,
+    obsidianOpenUri,
     studyPanelModel,
+    STUDY_DURATION_PRESETS,
+    vaultNameFromPath,
   } from '$lib/utils/learnStudy';
   import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
   import {
@@ -40,6 +45,7 @@
     Check,
     ChevronDown,
     ChevronRight,
+    ExternalLink,
     Flame,
     Info,
     LoaderCircle,
@@ -96,7 +102,16 @@
     if (!detail || !model?.canStudy || $focusActive) return;
     // Session metadata carries concept_id → its completion counts as mastery
     // evidence server-side (#2720). The pomodoro timer starts with it.
-    startFocusMode(undefined, undefined, detail.id);
+    // `widget` mode (#2757): the session rides a floating bottom card plus the
+    // status-bar timers pill — no fullscreen/zen takeover, so the panel (and
+    // the note) stay usable while studying.
+    startFocusMode(undefined, undefined, detail.id, 'widget');
+    // The managed note IS the study surface — expand it at once so the
+    // session opens on the material (the joidy:begin checklist lives inside).
+    if (model.hasNote && !noteOpen) {
+      noteOpen = true;
+      if (noteContent === null) void loadNote();
+    }
   }
 
   // ── Managed note preview — the concept note is `joidy_generated` on disk
@@ -129,6 +144,54 @@
   function toggleNote() {
     noteOpen = !noteOpen;
     if (noteOpen && noteContent === null) void loadNote();
+  }
+
+  // ── Direct note access (#2757) — joidy_generated files are not notes rows
+  // and /vault/files forces `Content-Disposition: attachment` on .md, so the
+  // deepest link that actually *opens* the note for editing is the Obsidian
+  // URI (the vault's editing surface per docs/vault-format.md). Vault name =
+  // basename of the configured vault_path; when it's unknown the fallback is
+  // copy-path + toast. ────────────────────────────────────────────────────
+  let vaultName: string | null | undefined;
+  let noteOpening = $state(false);
+
+  async function resolveVaultName(): Promise<string | null> {
+    if (vaultName !== undefined) return vaultName;
+    try {
+      const cfg = await api.config.get();
+      vaultName = vaultNameFromPath(cfg.vault_path);
+    } catch (e) {
+      logger.warn('[paths] vault config fetch failed:', e);
+      vaultName = null;
+    }
+    return vaultName ?? null;
+  }
+
+  async function copyNotePath(path: string) {
+    if (await copyToClipboard(path)) {
+      showNotification($t('learn.study.notePathCopied'), 'info');
+    }
+  }
+
+  async function openManagedNote() {
+    const path = detail?.note_path;
+    if (!path || noteOpening) return;
+    noteOpening = true;
+    try {
+      const name = await resolveVaultName();
+      if (name) {
+        await openExternal(obsidianOpenUri(name, path), '');
+      } else {
+        await copyNotePath(path);
+      }
+    } catch (e) {
+      // Protocol hand-off failed (no handler / opener blocked) — degrade to
+      // the copy-path affordance instead of a dead click.
+      logger.warn('[paths] managed note open failed:', e);
+      await copyNotePath(path);
+    } finally {
+      noteOpening = false;
+    }
   }
 
   // Refetch an open preview whenever the note's generated sections change —
@@ -182,11 +245,16 @@
         </span>
       </div>
       <div class="timer-row">
+        <!-- Single start affordance (#2757): while no session is live the
+             primary CTA is the only entry — it adopts/resumes the shared
+             timer AND mints the linked session, so a separate ghost
+             play-button would be a duplicate "start". Pause stays for live
+             timers; resume belongs to the focus-active state. -->
         {#if $running}
           <button class="btn btn-ghost timer-btn" onclick={toggleTimer} aria-label={$t('learn.study.pause')}>
             <Pause size={12} />
           </button>
-        {:else if $focusActive || $secondsLeft < $totalSec || $pomodorosDone > 0}
+        {:else if $focusActive}
           <button class="btn btn-ghost timer-btn" onclick={toggleTimer} aria-label={$t('learn.study.resume')}>
             <Play size={12} />
           </button>
@@ -212,6 +280,32 @@
           </span>
         {/if}
       </div>
+      <!-- Duration picker (#2757): preset chips + custom minutes write the
+           shared `workMins` pref — persisted via the pomodoro user-settings
+           blob, same pattern as PomodoroWidget's duration inputs. Disabled
+           while a countdown is live (mid-session resizing is a trap). -->
+      <div class="duration-row">
+        <span class="caption dur-caption">{$t('learn.study.duration')}</span>
+        <div class="dur-presets" role="group" aria-label={$t('learn.study.duration')}>
+          {#each STUDY_DURATION_PRESETS as mins (mins)}
+            <button
+              type="button"
+              class={['dur-chip', { selected: $workMins === mins }]}
+              disabled={$running || $focusActive}
+              onclick={() => ($workMins = mins)}
+            >{mins}</button>
+          {/each}
+        </div>
+        <input
+          class="dur-input mono"
+          type="number"
+          min="5"
+          max="180"
+          bind:value={$workMins}
+          disabled={$running || $focusActive}
+          aria-label={$t('learn.study.duration')}
+        />
+      </div>
     </section>
 
     <!-- Checklist — persisted via PUT /learn/concepts/{id}/items; locked
@@ -220,8 +314,23 @@
       <section class="panel-section">
         <div class="section-head label">
           {$t('learn.detail.checklist')}
-          <span class="mono detail-progress">
-            {$t('learn.detail.progress', { values: { done: model.checklistDone, total: model.checklistTotal } })}
+          <span class="checklist-side">
+            <span class="mono detail-progress">
+              {$t('learn.detail.progress', { values: { done: model.checklistDone, total: model.checklistTotal } })}
+            </span>
+            <!-- The checklist lives inside the managed note (joidy:begin
+                 id=checklist) — same direct-access affordance as the note
+                 section so the file is one click away (#2757). -->
+            <button
+              type="button"
+              class="note-open-btn"
+              onclick={openManagedNote}
+              disabled={!model.hasNote || noteOpening}
+              title={$t('learn.study.openChecklist')}
+              aria-label={$t('learn.study.openChecklist')}
+            >
+              <ExternalLink size={11} />
+            </button>
           </span>
         </div>
         <ul class="detail-items">
@@ -261,8 +370,20 @@
       {#if !model.hasNote}
         <p class="caption note-hint">{$t('learn.study.noteMissing')}</p>
       {:else}
-        <div class="detail-note caption" title={detail.note_path}>
-          {$t('learn.detail.note', { values: { path: detail.note_path } })}
+        <div class="note-path-row">
+          <div class="detail-note caption" title={detail.note_path}>
+            {$t('learn.detail.note', { values: { path: detail.note_path } })}
+          </div>
+          <button
+            type="button"
+            class="note-open-btn"
+            onclick={openManagedNote}
+            disabled={noteOpening}
+            title={$t('learn.study.openNote')}
+            aria-label={$t('learn.study.openNote')}
+          >
+            <ExternalLink size={12} />
+          </button>
         </div>
         {#if noteOpen}
           <div class="note-body">
@@ -473,6 +594,106 @@
   .focus-state[data-link='other'] {
     color: var(--text-muted);
     font-style: italic;
+  }
+
+  /* Duration picker (#2757): compact chip row + free-form minutes input,
+     mirroring PomodoroWidget's .duration-row vocabulary. */
+  .duration-row {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+  }
+  .dur-caption {
+    color: var(--text-muted);
+    flex-shrink: 0;
+  }
+  .dur-presets {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    flex: 1;
+    min-width: 0;
+  }
+  .dur-chip {
+    font-size: 9px;
+    font-family: var(--font-mono);
+    letter-spacing: 0.04em;
+    padding: 2px 7px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: all var(--t-fast);
+  }
+  .dur-chip:hover:not(:disabled) {
+    border-color: var(--text-muted);
+    color: var(--text-primary);
+  }
+  .dur-chip.selected {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+  }
+  .dur-chip:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .dur-input {
+    width: 44px;
+    padding: 2px 6px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    background: var(--surface);
+    color: var(--text-primary);
+    font-size: 10px;
+    text-align: center;
+    outline: none;
+  }
+  .dur-input:focus {
+    border-color: var(--accent);
+  }
+  .dur-input:disabled {
+    opacity: 0.5;
+  }
+
+  .checklist-side {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s1_5);
+  }
+
+  .note-path-row {
+    display: flex;
+    align-items: center;
+    gap: var(--s1_5);
+  }
+  .note-path-row .detail-note {
+    flex: 1;
+    min-width: 0;
+  }
+  .note-open-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: all var(--t-fast);
+  }
+  .note-open-btn:hover:not(:disabled) {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .note-open-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
 
   .detail-progress {

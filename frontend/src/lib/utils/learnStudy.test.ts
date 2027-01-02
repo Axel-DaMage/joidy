@@ -4,7 +4,10 @@ import {
   focusLinkFor,
   masteryAward,
   noteSyncKey,
+  obsidianOpenUri,
   studyPanelModel,
+  STUDY_DURATION_PRESETS,
+  vaultNameFromPath,
 } from './learnStudy';
 
 function makeDetail(overrides: Partial<LearnConceptDetail> = {}): LearnConceptDetail {
@@ -141,5 +144,39 @@ describe('focusLinkFor', () => {
   it('distinguishes this concept from another one', () => {
     expect(focusLinkFor(42, true, 42)).toBe('linked');
     expect(focusLinkFor(42, true, 7)).toBe('other');
+  });
+});
+
+describe('STUDY_DURATION_PRESETS (#2757)', () => {
+  it('offers the same pick-list as the pomodoro launcher', () => {
+    expect(STUDY_DURATION_PRESETS).toEqual([15, 25, 45, 60]);
+  });
+});
+
+describe('vaultNameFromPath (#2757)', () => {
+  it('derives the vault name from the configured path basename', () => {
+    expect(vaultNameFromPath('/home/u/vaults/Brain')).toBe('Brain');
+    expect(vaultNameFromPath('/vault/')).toBe('vault');
+    expect(vaultNameFromPath('C:\\Users\\u\\Brain\\')).toBe('Brain');
+    expect(vaultNameFromPath('Brain')).toBe('Brain');
+  });
+
+  it('returns null for empty or missing paths', () => {
+    expect(vaultNameFromPath(null)).toBeNull();
+    expect(vaultNameFromPath(undefined)).toBeNull();
+    expect(vaultNameFromPath('')).toBeNull();
+    expect(vaultNameFromPath('   ')).toBeNull();
+    expect(vaultNameFromPath('///')).toBeNull();
+  });
+});
+
+describe('obsidianOpenUri (#2757)', () => {
+  it('percent-encodes vault and file params whole', () => {
+    expect(obsidianOpenUri('Brain', 'Aprendizaje/dsa/arrays.md')).toBe(
+      'obsidian://open?vault=Brain&file=Aprendizaje%2Fdsa%2Farrays.md'
+    );
+    expect(obsidianOpenUri('Mi Bóveda', 'nota con espacios.md')).toBe(
+      'obsidian://open?vault=Mi%20B%C3%B3veda&file=nota%20con%20espacios.md'
+    );
   });
 });

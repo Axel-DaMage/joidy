@@ -95,6 +95,7 @@
     initFocusModeConfig,
     startFocusMode,
     isActive as focusSessionActive,
+    sessionMode as focusSessionMode,
     isFocusRouteAllowedNow,
     requestAbandon,
     recordDistraction,
@@ -282,9 +283,12 @@
   // rendered inside the FocusMode overlay. Composition with the ritual lock
   // (#1809): the guard stands down whenever the takeover owns the shell — the
   // takeover already unmounts every navigable surface, so there is nothing to
-  // double-guard.
+  // double-guard. Widget-mode sessions (#2757) never gate navigation either —
+  // the floating study card is meant to ride along while the user keeps using
+  // the app.
   beforeNavigate((nav) => {
     if (!browser || !get(focusSessionActive) || get(ritualTakeoverOpen)) return;
+    if (get(focusSessionMode) === 'widget') return;
     if (nav.willUnload) {
       // Hard navigation/tab close: no in-app confirm is possible — cancel()
       // surfaces the browser's native "leave site?" dialog instead.

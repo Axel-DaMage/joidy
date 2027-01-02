@@ -639,13 +639,20 @@
     background: var(--elevated);
   }
 
+  /* Single-line chip strip (#2757): never wraps to two rows — overflow
+     scrolls horizontally instead. */
   .state-filters {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     gap: 3px;
     padding: var(--s2) var(--s4);
     border-bottom: 1px solid var(--border-light);
     flex-shrink: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .state-filters::-webkit-scrollbar {
+    display: none;
   }
 
   .state-filter-btn {
@@ -660,6 +667,8 @@
     color: var(--text-muted);
     cursor: pointer;
     transition: all var(--t-fast);
+    white-space: nowrap;
+    flex-shrink: 0;
   }
   .state-filter-btn:hover {
     border-color: var(--text-muted);

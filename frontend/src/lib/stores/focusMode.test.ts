@@ -54,7 +54,17 @@ vi.mock('$lib/utils/userSettings', () => ({
   userSettingsRemoteSynced: remoteSyncedStoreMock,
 }));
 
-import { focusSession, isActive, startFocusMode, stopFocusMode } from './focusMode';
+import {
+  focusSession,
+  isActive,
+  queueNotificationIfActive,
+  queuedNotifications,
+  sessionMode,
+  startFocusMode,
+  stopFocusMode,
+} from './focusMode';
+import { uiSidebarOpen } from './ui';
+import { showNotification } from './gamification';
 import {
   breakMins,
   phase,
@@ -391,5 +401,80 @@ describe('focus mode timer-engine preservation (#2484)', () => {
     expect(get(running)).toBe(false);
     expect(get(secondsLeft)).toBe(12 * 60);
     expect(get(pomodorosDone)).toBe(1);
+  });
+});
+
+describe('focus mode widget presentation (#2757)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(HTMLAudioElement.prototype, 'play').mockResolvedValue(undefined);
+    apiMock.gamification.pomodoro.mockResolvedValue({ xp_awarded: 15 });
+    workMins.set(25);
+    breakMins.set(5);
+    resetTimer();
+    resetTimersEngine();
+    uiSidebarOpen.set(true);
+  });
+
+  afterEach(() => {
+    stopFocusMode();
+    isActive.set(false);
+    sessionMode.set('immersive');
+    uiSidebarOpen.set(true);
+    resetTimer();
+    resetTimersEngine();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.clearAllMocks();
+  });
+
+  it('widget sessions skip the zen sidebar takeover', () => {
+    startFocusMode(undefined, undefined, undefined, 'widget');
+
+    expect(get(isActive)).toBe(true);
+    expect(get(sessionMode)).toBe('widget');
+    // The sidebar stays exactly as the user left it.
+    expect(get(uiSidebarOpen)).toBe(true);
+    // Session sync and the pomodoro link behave identically.
+    expect(get(running)).toBe(true);
+    expect(get(phase)).toBe('work');
+  });
+
+  it('immersive remains the default and still collapses the sidebar', () => {
+    startFocusMode(undefined, undefined, 42);
+
+    expect(get(sessionMode)).toBe('immersive');
+    expect(get(uiSidebarOpen)).toBe(false);
+    expect(get(focusSession).conceptId).toBe(42);
+  });
+
+  it('widget sessions show notifications directly instead of queueing', () => {
+    startFocusMode(undefined, undefined, undefined, 'widget');
+
+    queueNotificationIfActive('build done', 'info');
+
+    expect(showNotification).toHaveBeenCalledWith('build done', 'info', undefined);
+    expect(get(queuedNotifications)).toHaveLength(0);
+  });
+
+  it('immersive sessions still queue non-allowed notifications', () => {
+    startFocusMode();
+
+    queueNotificationIfActive('build done', 'info');
+
+    expect(showNotification).not.toHaveBeenCalledWith('build done', 'info', undefined);
+    expect(get(queuedNotifications)).toHaveLength(1);
+  });
+
+  it('stopFocusMode resets the presentation mode to immersive', () => {
+    startFocusMode(undefined, undefined, undefined, 'widget');
+    expect(get(sessionMode)).toBe('widget');
+
+    stopFocusMode();
+
+    expect(get(sessionMode)).toBe('immersive');
+    // A widget session never collapsed the sidebar, so there is nothing to
+    // restore — it must stay as the user left it.
+    expect(get(uiSidebarOpen)).toBe(true);
   });
 });

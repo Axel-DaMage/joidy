@@ -52,4 +52,41 @@ describe('FocusMode overlay', () => {
     await click('.abandon-card button', /abandonar sesión/i);
     await waitFor(() => expect(find('.focus-overlay')).toBeNull());
   });
+
+  it('widget sessions ride a floating card instead of the takeover', async () => {
+    startFocusMode(undefined, undefined, undefined, 'widget');
+    await waitFor(() => expect(find('.focus-widget')).not.toBeNull());
+    expect(find('.focus-overlay')).toBeNull();
+
+    // Esc is not captured — widget sessions never gate the app around them.
+    await fireEvent.keyDown(window, { key: 'Escape' });
+    expect(find('.abandon-card')).toBeNull();
+  });
+
+  it('the widget expand affordance upgrades to the immersive overlay', async () => {
+    startFocusMode(undefined, undefined, undefined, 'widget');
+    await waitFor(() => expect(find('.focus-widget')).not.toBeNull());
+
+    await fireEvent.click(
+      document.querySelector<HTMLButtonElement>(
+        'button[aria-label="Expandir a pantalla completa"]'
+      )!
+    );
+    await waitFor(() => expect(find('.focus-overlay')).not.toBeNull());
+    expect(find('.focus-widget')).toBeNull();
+  });
+
+  it('the widget exit affordance routes through the same abandon flow', async () => {
+    startFocusMode(undefined, undefined, undefined, 'widget');
+    await waitFor(() => expect(find('.focus-widget')).not.toBeNull());
+
+    await fireEvent.click(
+      document.querySelector<HTMLButtonElement>(
+        'button[aria-label="Salir del modo enfoque"]'
+      )!
+    );
+    await waitFor(() => expect(find('.abandon-card')).not.toBeNull());
+    // The widget stays up until the abandon is confirmed.
+    expect(find('.focus-widget')).not.toBeNull();
+  });
 });
