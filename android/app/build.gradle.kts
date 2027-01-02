@@ -169,4 +169,8 @@ dependencies {
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+
+    // Palette engine is pure JVM (ui/theme/Palette.kt has no Android deps) —
+    // plain JUnit local tests, no Robolectric needed (#2797).
+    testImplementation("junit:junit:4.13.2")
 }

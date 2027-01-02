@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -20,14 +19,10 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -42,14 +37,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.joidy.app.net.ApiFactory
+import com.joidy.app.ui.components.JoidyButton
+import com.joidy.app.ui.components.JoidyButtonVariant
+import com.joidy.app.ui.components.JoidyCard
+import com.joidy.app.ui.components.JoidySectionHeader
+import com.joidy.app.ui.components.JoidyTextField
+import com.joidy.app.ui.theme.joidy
 
 /**
  * Quick-capture surface (#2736): three one-tap actions (note / goal / mood
@@ -206,18 +205,16 @@ private fun CaptureActionRow(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    ElevatedCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+    JoidyCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Icon(icon, contentDescription = null, tint = joidy().accent)
             Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             if (selected) {
-                Icon(Icons.Filled.Check, contentDescription = "Selected", tint = MaterialTheme.colorScheme.primary)
+                Icon(Icons.Filled.Check, contentDescription = "Selected", tint = joidy().accent)
             }
         }
     }
@@ -232,18 +229,12 @@ private fun OutboxSection(
     onRetry: (String) -> Unit,
     onRemove: (String) -> Unit,
 ) {
-    Text(
-        "Outbox",
-        style = MaterialTheme.typography.titleMedium,
-        modifier = Modifier.semantics { heading() },
-    )
+    JoidySectionHeader(title = "Outbox")
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         entries.forEach { entry ->
-            ElevatedCard(Modifier.fillMaxWidth()) {
+            JoidyCard(compact = true, modifier = Modifier.fillMaxWidth()) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
@@ -299,7 +290,7 @@ private fun TextCaptureInput(
     focusRequester: FocusRequester,
     onSubmit: () -> Unit,
 ) {
-    OutlinedTextField(
+    JoidyTextField(
         value = value,
         onValueChange = onValueChange,
         label = { Text(label) },
@@ -309,7 +300,7 @@ private fun TextCaptureInput(
             .fillMaxWidth()
             .focusRequester(focusRequester),
     )
-    Button(
+    JoidyButton(
         onClick = onSubmit,
         enabled = !submitting && value.isNotBlank(),
         modifier = Modifier.fillMaxWidth(),
@@ -340,20 +331,18 @@ private fun MoodCaptureInput(
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (score in 1..5) {
-            OutlinedButton(
+            JoidyButton(
                 onClick = { onScore(score) },
+                variant = JoidyButtonVariant.Outline,
                 enabled = !submitting,
-                // 48dp minimum touch target (#2779) — OutlinedButton's
-                // default height is only 40dp.
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp),
+                // 48dp minimum touch target (#2779).
+                modifier = Modifier.weight(1f),
             ) {
                 Text("$score")
             }
         }
     }
-    OutlinedTextField(
+    JoidyTextField(
         value = note,
         onValueChange = onNoteChange,
         label = { Text("Optional note") },

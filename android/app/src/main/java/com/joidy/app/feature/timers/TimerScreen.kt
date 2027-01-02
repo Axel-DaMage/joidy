@@ -10,9 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -22,6 +20,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.joidy.app.ui.components.JoidyButton
+import com.joidy.app.ui.components.JoidyButtonVariant
+import com.joidy.app.ui.theme.GeistMonoFamily
 
 /**
  * Timer destination (#2738) — hidden nav route "timer", reached via
@@ -53,7 +54,9 @@ fun TimerScreen(controller: TimerController) {
             is TimerStatus.Running -> {
                 Text(
                     TimerNotifications.formatRemaining(s.remainingMs),
-                    style = MaterialTheme.typography.displayLarge,
+                    // Timers read in mono — the web's .mono clock face.
+                    style = MaterialTheme.typography.displayLarge
+                        .copy(fontFamily = GeistMonoFamily),
                 )
                 Text(
                     s.timer.label,
@@ -64,10 +67,11 @@ fun TimerScreen(controller: TimerController) {
                     modifier = Modifier.padding(top = 24.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    OutlinedButton(onClick = { controller.extendTimer(5) }) {
-                        Text("+5 min")
-                    }
-                    Button(onClick = { controller.stopTimer() }) {
+                    JoidyButton(
+                        variant = JoidyButtonVariant.Outline,
+                        onClick = { controller.extendTimer(5) },
+                    ) { Text("+5 min") }
+                    JoidyButton(onClick = { controller.stopTimer() }) {
                         Text("Stop")
                     }
                 }
@@ -85,10 +89,11 @@ fun TimerScreen(controller: TimerController) {
                     modifier = Modifier.padding(top = 24.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    OutlinedButton(onClick = { controller.startTimer(5, "Snooze", bindSession = false) }) {
-                        Text("Snooze 5m")
-                    }
-                    Button(onClick = { controller.markDone() }) {
+                    JoidyButton(
+                        variant = JoidyButtonVariant.Outline,
+                        onClick = { controller.startTimer(5, "Snooze", bindSession = false) },
+                    ) { Text("Snooze 5m") }
+                    JoidyButton(onClick = { controller.markDone() }) {
                         Text("Mark done")
                     }
                 }
@@ -109,15 +114,17 @@ fun TimerScreen(controller: TimerController) {
                         .fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
                 ) {
-                    Button(onClick = { controller.startTimer(25, "Focus") }) {
+                    JoidyButton(onClick = { controller.startTimer(25, "Focus") }) {
                         Text("25m Focus")
                     }
-                    OutlinedButton(onClick = { controller.startTimer(5, "Break", bindSession = false) }) {
-                        Text("5m Break")
-                    }
-                    OutlinedButton(onClick = { controller.startTimer(15, "Long break", bindSession = false) }) {
-                        Text("15m")
-                    }
+                    JoidyButton(
+                        variant = JoidyButtonVariant.Outline,
+                        onClick = { controller.startTimer(5, "Break", bindSession = false) },
+                    ) { Text("5m Break") }
+                    JoidyButton(
+                        variant = JoidyButtonVariant.Outline,
+                        onClick = { controller.startTimer(15, "Long break", bindSession = false) },
+                    ) { Text("15m") }
                 }
             }
         }

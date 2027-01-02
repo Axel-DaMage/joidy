@@ -14,12 +14,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,6 +30,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
+import com.joidy.app.ui.components.JoidyCard
+import com.joidy.app.ui.components.JoidySectionHeader
+import com.joidy.app.ui.components.JoidyStatusPill
+import com.joidy.app.ui.components.JoidyStatus
 import androidx.lifecycle.compose.LifecycleResumeEffect
 
 /**
@@ -150,13 +152,12 @@ fun PermissionCenterScreen(onBack: () -> Unit) {
             },
         )
 
-        Text(
-            "Granted automatically",
-            style = MaterialTheme.typography.titleSmall,
+        JoidySectionHeader(
+            title = "Granted automatically",
             modifier = Modifier.padding(top = 8.dp),
         )
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp)) {
+        JoidyCard(modifier = Modifier.fillMaxWidth()) {
+            Column {
                 AppPermissions.AUTOMATIC_PERMISSIONS.forEachIndexed { i, (name, why) ->
                     if (i > 0) HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                     Text(name, style = MaterialTheme.typography.bodyMedium)
@@ -181,9 +182,9 @@ private fun PermissionSection(
     onOpenSettings: (AppPermission) -> Unit,
 ) {
     if (permissions.isEmpty()) return
-    Text(header, style = MaterialTheme.typography.titleSmall)
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp)) {
+    JoidySectionHeader(title = header)
+    JoidyCard(modifier = Modifier.fillMaxWidth()) {
+        Column {
             permissions.forEachIndexed { i, perm ->
                 if (i > 0) HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
                 PermissionRow(
@@ -243,29 +244,17 @@ private fun PermissionRow(
 
 @Composable
 private fun StatusChip(permission: AppPermission, granted: Boolean) {
-    val (label, container, content) = when {
-        granted -> Triple(
-            "Granted",
-            MaterialTheme.colorScheme.primaryContainer,
-            MaterialTheme.colorScheme.onPrimaryContainer,
-        )
-        permission.need == PermissionNeed.REQUIRED -> Triple(
-            "Required",
-            MaterialTheme.colorScheme.errorContainer,
-            MaterialTheme.colorScheme.onErrorContainer,
-        )
-        else -> Triple(
-            "Optional",
-            MaterialTheme.colorScheme.tertiaryContainer,
-            MaterialTheme.colorScheme.onTertiaryContainer,
-        )
-    }
-    Surface(color = container, shape = MaterialTheme.shapes.small) {
-        Text(
-            label,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-            style = MaterialTheme.typography.labelSmall,
-            color = content,
-        )
-    }
+    // .intg-status twin — Granted=on, Required=error, Optional=off.
+    JoidyStatusPill(
+        status = when {
+            granted -> JoidyStatus.On
+            permission.need == PermissionNeed.REQUIRED -> JoidyStatus.Error
+            else -> JoidyStatus.Off
+        },
+        label = when {
+            granted -> "Granted"
+            permission.need == PermissionNeed.REQUIRED -> "Required"
+            else -> "Optional"
+        },
+    )
 }

@@ -24,16 +24,8 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -53,6 +45,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.lifecycle.viewmodel.initializer
+import com.joidy.app.ui.components.JoidyButton
+import com.joidy.app.ui.components.JoidyButtonVariant
+import com.joidy.app.ui.components.JoidyCard
+import com.joidy.app.ui.components.JoidyChip
+import com.joidy.app.ui.components.JoidyStatus
+import com.joidy.app.ui.components.JoidyStatusPill
+import com.joidy.app.ui.components.JoidyTextField
 import kotlinx.coroutines.delay
 
 /**
@@ -158,14 +157,8 @@ fun FocusScreen(onOpenPermissions: (() -> Unit)? = null) {
 
 @Composable
 private fun FinishedBanner(status: String, xp: Int, onDismiss: () -> Unit) {
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-        ),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
+    JoidyCard(modifier = Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -200,9 +193,8 @@ private fun GrantsCard(
         ActivityResultContracts.RequestPermission(),
     ) { onChanged() }
 
-    Card(modifier = Modifier.fillMaxWidth()) {
+    JoidyCard(modifier = Modifier.fillMaxWidth()) {
         Column(
-            modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text("Permissions for full Focus Mode", style = MaterialTheme.typography.titleSmall)
@@ -296,9 +288,8 @@ private fun IdleContent(state: FocusState, vm: FocusViewModel) {
     val plannedOptions = listOf(15, 25, 45, 60, 90)
     var planned by remember { mutableStateOf(25) }
 
-    Card(modifier = Modifier.fillMaxWidth()) {
+    JoidyCard(modifier = Modifier.fillMaxWidth()) {
         Column(
-            modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("Start a focus session", style = MaterialTheme.typography.titleSmall)
@@ -309,14 +300,14 @@ private fun IdleContent(state: FocusState, vm: FocusViewModel) {
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 plannedOptions.forEach { minutes ->
-                    FilterChip(
+                    JoidyChip(
+                        label = "$minutes min",
                         selected = planned == minutes,
                         onClick = { planned = minutes },
-                        label = { Text("$minutes min") },
                     )
                 }
             }
-            Button(
+            JoidyButton(
                 onClick = { vm.start(planned) },
                 enabled = !state.busy,
                 modifier = Modifier.fillMaxWidth(),
@@ -338,9 +329,8 @@ private fun ActiveContent(
     nowMs: Long,
     vm: FocusViewModel,
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    JoidyCard(modifier = Modifier.fillMaxWidth()) {
         Column(
-            modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
@@ -366,15 +356,13 @@ private fun ActiveContent(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AssistChip(
-                    onClick = {},
-                    enabled = false,
-                    label = { Text(if (grants.dnd) "DND on" else "DND off") },
+                JoidyStatusPill(
+                    status = if (grants.dnd) JoidyStatus.On else JoidyStatus.Off,
+                    label = if (grants.dnd) "DND on" else "DND off",
                 )
-                AssistChip(
-                    onClick = {},
-                    enabled = false,
-                    label = { Text(if (grants.usageAccess) "Watching apps" else "No app watch") },
+                JoidyStatusPill(
+                    status = if (grants.usageAccess) JoidyStatus.On else JoidyStatus.Off,
+                    label = if (grants.usageAccess) "Watching apps" else "No app watch",
                 )
             }
 
@@ -382,7 +370,8 @@ private fun ActiveContent(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                OutlinedButton(
+                JoidyButton(
+                    variant = JoidyButtonVariant.Outline,
                     onClick = vm::togglePause,
                     enabled = !state.busy,
                     modifier = Modifier.weight(1f),
@@ -390,7 +379,8 @@ private fun ActiveContent(
                     Text(if (session.paused) "Resume" else "Pause")
                 }
                 if (state.lastDistractingPackage != null) {
-                    OutlinedButton(
+                    JoidyButton(
+                        variant = JoidyButtonVariant.Outline,
                         onClick = vm::imBack,
                         enabled = !state.busy,
                         modifier = Modifier.weight(1f),
@@ -404,7 +394,7 @@ private fun ActiveContent(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Button(
+                JoidyButton(
                     onClick = vm::finishCompleted,
                     enabled = !state.busy,
                     modifier = Modifier.weight(1f),
@@ -412,7 +402,8 @@ private fun ActiveContent(
                     Icon(Icons.Filled.Check, contentDescription = null)
                     Text("Finish")
                 }
-                OutlinedButton(
+                JoidyButton(
+                    variant = JoidyButtonVariant.Ghost,
                     onClick = vm::requestAbandon,
                     enabled = !state.busy,
                     modifier = Modifier.weight(1f),
@@ -431,9 +422,8 @@ private fun ActiveContent(
 private fun AllowlistCard(state: FocusState, vm: FocusViewModel) {
     var newPackage by remember { mutableStateOf("") }
 
-    Card(modifier = Modifier.fillMaxWidth()) {
+    JoidyCard(modifier = Modifier.fillMaxWidth()) {
         Column(
-            modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text("Allowed apps", style = MaterialTheme.typography.titleSmall)
@@ -444,11 +434,10 @@ private fun AllowlistCard(state: FocusState, vm: FocusViewModel) {
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 state.allowlist.forEach { pkg ->
-                    InputChip(
-                        selected = false,
+                    JoidyChip(
+                        label = pkg.substringAfterLast('.'),
                         onClick = { vm.removeAllowlist(pkg) },
-                        label = { Text(pkg.substringAfterLast('.')) },
-                        trailingIcon = {
+                        trailing = {
                             Icon(
                                 Icons.Filled.Close,
                                 contentDescription = "Remove",
@@ -462,7 +451,7 @@ private fun AllowlistCard(state: FocusState, vm: FocusViewModel) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                OutlinedTextField(
+                JoidyTextField(
                     value = newPackage,
                     onValueChange = { newPackage = it },
                     label = { Text("package.name") },
