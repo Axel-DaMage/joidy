@@ -2514,7 +2514,6 @@
     "pathNotFound": "Учебный путь не найден.",
     "backToPaths": "Все пути",
     "totals": "{concepts} концепций · {mastered} освоено · {available} доступно",
-    "nextUp": "Далее",
     "continue": "Продолжить",
     "masteredProgress": "{mastered}/{total} освоено",
     "availableNow": "Доступно: {count}",

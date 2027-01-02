@@ -2514,7 +2514,6 @@
     "pathNotFound": "Trilha de aprendizagem não encontrada.",
     "backToPaths": "Todas as trilhas",
     "totals": "{concepts} conceitos · {mastered} dominados · {available} disponíveis",
-    "nextUp": "A seguir",
     "continue": "Continuar",
     "masteredProgress": "{mastered}/{total} dominados",
     "availableNow": "{count} disponíveis",

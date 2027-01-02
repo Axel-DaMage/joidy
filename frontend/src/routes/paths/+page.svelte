@@ -1,10 +1,10 @@
 <script lang="ts">
   // /paths — Learning Paths global view (#2718, epic #2713): every visible
-  // path as a card with live per-user progress, plus the cross-path study
-  // frontier ("next up"). Dev-mode gated like /ai, /skills (#1492).
+  // path as a card with live per-user progress. Dev-mode gated like /ai,
+  // /skills (#1492).
   import { resolve } from '$app/paths';
   import { t } from 'svelte-i18n';
-  import { api, type LearnFrontierItem, type LearnGlobalGraph } from '$lib/api';
+  import { api, type LearnGlobalGraph } from '$lib/api';
   import { devMode } from '$lib/stores/settings';
   import DynamicIcon from '$lib/components/DynamicIcon.svelte';
   import EmptyState from '$lib/components/EmptyState.svelte';
@@ -13,7 +13,6 @@
   import { staggerStyle } from '$lib/utils/motion';
 
   let data = $state<LearnGlobalGraph | null>(null);
-  let frontier = $state<LearnFrontierItem[]>([]);
   let loading = $state(true);
   let loadError = $state(false);
 
@@ -21,7 +20,7 @@
     loading = true;
     loadError = false;
     try {
-      [data, frontier] = await Promise.all([api.learn.graph(), api.learn.next(8)]);
+      data = await api.learn.graph();
     } catch (e) {
       logger.error('[paths] load failed:', e);
       loadError = true;
@@ -75,25 +74,6 @@
           {#snippet icon()}<Route size={28} />{/snippet}
         </EmptyState>
       {:else}
-        {#if frontier.length > 0}
-          <section class="frontier">
-            <div class="frontier-head label">{$t('learn.nextUp')}</div>
-            <div class="frontier-list">
-              {#each frontier as item (item.id)}
-                <a
-                  class="frontier-chip"
-                  href="{resolve('/paths/[slug]', { slug: item.path_slug })}?focus={item.id}"
-                  title={item.title}
-                >
-                  <span class="frontier-path caption">{item.path_title}</span>
-                  <span class="frontier-title">{item.title}</span>
-                  <ArrowRight size={11} />
-                </a>
-              {/each}
-            </div>
-          </section>
-        {/if}
-
         <section class="paths-grid">
           {#each data.paths as p, i (p.id)}
             <a
@@ -182,54 +162,6 @@
     flex: 1;
     overflow-y: auto;
     padding: var(--s3);
-  }
-
-  .frontier {
-    margin-bottom: var(--s4);
-  }
-
-  .frontier-head {
-    color: var(--text-muted);
-    margin-bottom: var(--s2);
-  }
-
-  .frontier-list {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--s2);
-  }
-
-  .frontier-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--s2);
-    padding: var(--s1_5) var(--s3);
-    border: 1px solid var(--border);
-    border-radius: var(--r-full);
-    background: var(--surface);
-    color: var(--text-primary);
-    text-decoration: none;
-    font-size: 12px;
-    transition: border-color var(--t-fast), color var(--t-fast);
-    max-width: 320px;
-  }
-
-  .frontier-chip:hover {
-    border-color: var(--accent);
-  }
-
-  .frontier-chip .frontier-path {
-    color: var(--accent);
-    font-size: 10px;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    white-space: nowrap;
-  }
-
-  .frontier-chip .frontier-title {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .paths-grid {
@@ -339,9 +271,6 @@
     }
     .paths-grid {
       grid-template-columns: 1fr;
-    }
-    .frontier-chip {
-      max-width: 100%;
     }
   }
 </style>

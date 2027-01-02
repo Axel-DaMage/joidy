@@ -2514,7 +2514,6 @@
     "pathNotFound": "Percorso di apprendimento non trovato.",
     "backToPaths": "Tutti i percorsi",
     "totals": "{concepts} concetti · {mastered} padroneggiati · {available} disponibili",
-    "nextUp": "Prossimi",
     "continue": "Continua",
     "masteredProgress": "{mastered}/{total} padroneggiati",
     "availableNow": "{count} disponibili",

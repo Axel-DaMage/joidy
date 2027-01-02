@@ -2514,7 +2514,6 @@
     "pathNotFound": "Parcours introuvable.",
     "backToPaths": "Tous les parcours",
     "totals": "{concepts} concepts · {mastered} maîtrisés · {available} disponibles",
-    "nextUp": "À suivre",
     "continue": "Continuer",
     "masteredProgress": "{mastered}/{total} maîtrisés",
     "availableNow": "{count} disponibles",

@@ -2514,7 +2514,6 @@
     "pathNotFound": "Lernpfad nicht gefunden.",
     "backToPaths": "Alle Pfade",
     "totals": "{concepts} Konzepte · {mastered} gemeistert · {available} verfügbar",
-    "nextUp": "Als Nächstes",
     "continue": "Fortsetzen",
     "masteredProgress": "{mastered}/{total} gemeistert",
     "availableNow": "{count} verfügbar",

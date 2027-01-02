@@ -2514,7 +2514,6 @@
     "pathNotFound": "Ruta de aprendizaje no encontrada.",
     "backToPaths": "Todas las rutas",
     "totals": "{concepts} conceptos · {mastered} dominados · {available} disponibles",
-    "nextUp": "A continuación",
     "continue": "Continuar",
     "masteredProgress": "{mastered}/{total} dominados",
     "availableNow": "{count} disponibles",

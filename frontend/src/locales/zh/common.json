@@ -2514,7 +2514,6 @@
     "pathNotFound": "未找到学习路径。",
     "backToPaths": "所有路径",
     "totals": "{concepts} 个概念 · {mastered} 已掌握 · {available} 可用",
-    "nextUp": "接下来",
     "continue": "继续",
     "masteredProgress": "已掌握 {mastered}/{total}",
     "availableNow": "{count} 个可用",
