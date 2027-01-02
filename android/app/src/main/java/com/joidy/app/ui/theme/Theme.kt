@@ -7,45 +7,94 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import com.joidy.app.data.ThemeMode
+import kotlinx.coroutines.delay
+
+/** How often scheduled palette modes re-resolve — the web engine's TICK_MS
+ *  (lib/stores/palettes.ts): once a minute covers slot/day boundaries. */
+private const val PALETTE_TICK_MS = 60_000L
 
 /**
- * App theme (#2775 → #2797): the Joidy token system is now the single source
- * of truth — `MaterialTheme.colorScheme` is *derived from* Joidy tokens
- * ([JoidyColors.toColorScheme]), so every existing `colorScheme.*` usage
- * inherits the web look (flat #000/#fff surfaces, hairline borders, gold
- * accent, Geist type).
+ * App theme (#2775 → #2797 → #2798): the Joidy token system is the single
+ * source of truth — `MaterialTheme.colorScheme` is *derived from* Joidy
+ * tokens ([JoidyColors.toColorScheme]), so every existing `colorScheme.*`
+ * usage inherits the web look (flat surfaces, hairline borders, Geist type).
  *
- * Dynamic color reconciliation (#2775): Material You no longer swaps in a
- * stock M3 scheme — that produced the generic-Material look this issue kills.
- * Instead, the dynamic scheme's [primary, secondary, tertiary] are used as
- * the *accent seed trio* fed into [derivePalette], the same engine the web
- * runs on user picks. Result: wallpaper personalization flows through the
- * Joidy token system while surfaces, borders, radii and type stay Joidy.
+ * Personalization resolution order (#2798), mirroring the web's
+ * stores/palettes.ts `applyResolution` plus the Android-only Material You
+ * reconciliation (#2775):
  *
- * [accentColors] is the seam for accent customization (#2798): 1–3 `#rrggbb`
- * picks (as stored by the web's `joidy-accent-colors`) — when present they
- * win over both the default gold trio and dynamic color.
+ *  1. `palette` prefs run through [resolvePalette] (fixed / system /
+ *     time-of-day / weekday / daily rotate) — the resolved preset supplies
+ *     the surface tokens and, for scheduled modes, can also own the
+ *     dark/light theme like the web engine owns `data-theme`.
+ *  2. Accent trio: `customAccents` + stored [accentColors] wins over
+ *     everything; an explicitly picked preset supplies its curated trio;
+ *     on the default `joidy` preset [dynamicColor] (API 31+) still seeds
+ *     the trio from the wallpaper; last fallback is the preset trio itself
+ *     (for `joidy` = the classic gold — identical to the old default).
  */
 @Composable
 fun JoidyTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     dynamicColor: Boolean = true,
     accentColors: List<String> = emptyList(),
+    palette: PalettePrefs = PalettePrefs(),
     content: @Composable () -> Unit,
 ) {
-    val darkTheme = when (themeMode) {
-        ThemeMode.SYSTEM -> isSystemInDarkTheme()
-        ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
+    val systemDark = isSystemInDarkTheme()
+    val baseTheme = when (themeMode) {
+        ThemeMode.SYSTEM -> if (systemDark) PaletteTheme.DARK else PaletteTheme.LIGHT
+        ThemeMode.LIGHT -> PaletteTheme.LIGHT
+        ThemeMode.DARK -> PaletteTheme.DARK
     }
+
+    // Scheduled modes (time/weekday/rotate) re-resolve on a minute tick so
+    // slot/day boundaries flip the palette while the app is open — the web
+    // engine's TICK_MS behavior. Fixed/system need no tick (systemDark is
+    // already a Compose state read).
+    var nowEpoch by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(palette.switchMode) {
+        if (palette.switchMode == PaletteSwitchMode.TIME ||
+            palette.switchMode == PaletteSwitchMode.WEEKDAY ||
+            palette.switchMode == PaletteSwitchMode.ROTATE
+        ) {
+            while (true) {
+                delay(PALETTE_TICK_MS)
+                nowEpoch = System.currentTimeMillis()
+            }
+        }
+    }
+
+    val ctx = remember(nowEpoch, baseTheme, systemDark) {
+        PaletteContext.now(
+            epochMillis = nowEpoch,
+            theme = baseTheme,
+            systemTheme = if (systemDark) PaletteTheme.DARK else PaletteTheme.LIGHT,
+        )
+    }
+    val resolution = resolvePalette(palette, ctx)
+    val darkTheme = resolution.theme == PaletteTheme.DARK
+    val variant = getPalettePreset(resolution.presetId).variant(resolution.theme)
+
     val context = LocalContext.current
     val joidyColors = joidyColors(
         dark = darkTheme,
+        variant = variant,
         accents = when {
-            accentColors.isNotEmpty() -> accentColors
+            // Hand-picked trio always wins (web customAccents semantics).
+            palette.customAccents && accentColors.isNotEmpty() -> accentColors
+            // An explicit preset choice carries its own curated accents.
+            resolution.presetId != DEFAULT_PRESET_ID -> variant.accents
+            // Default palette: wallpaper personalization keeps flowing
+            // through the same derivePalette engine (#2775).
             dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
                 val dynamic =
                     if (darkTheme) dynamicDarkColorScheme(context)
@@ -53,7 +102,7 @@ fun JoidyTheme(
                 listOf(dynamic.primary, dynamic.secondary, dynamic.tertiary)
                     .map { "#%06X".format(it.toArgb() and 0xFFFFFF) }
             }
-            else -> null
+            else -> variant.accents
         },
     )
     CompositionLocalProvider(LocalJoidyColors provides joidyColors) {
