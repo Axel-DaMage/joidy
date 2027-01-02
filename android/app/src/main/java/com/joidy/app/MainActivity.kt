@@ -76,6 +76,8 @@ class MainActivity : FragmentActivity() {
             JoidyTheme(
                 themeMode = themeSettings.mode,
                 dynamicColor = themeSettings.dynamicColor,
+                accentColors = themeSettings.accentColors,
+                palette = themeSettings.palette,
             ) {
                 val state by container.sessionManager.state.collectAsStateWithLifecycle()
                 val pairLink by pendingPairLink.collectAsStateWithLifecycle()

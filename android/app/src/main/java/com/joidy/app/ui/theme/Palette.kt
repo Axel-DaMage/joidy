@@ -337,12 +337,15 @@ fun derivePalette(
 /**
  * Indices of picked colors whose contrast against the active theme background
  * falls below the UI-element floor. Warn — never block (web behavior).
+ * `surfaces` overrides the stock extremes for preset-tinted backgrounds
+ * (#2798), same as in [derivePalette].
  */
 fun getAccentWarnings(
     colors: List<String>,
     theme: PaletteTheme,
+    surfaces: PaletteSurfaces? = null,
 ): List<AccentWarning> {
-    val bg = THEME_SURFACES.getValue(theme).bg
+    val bg = (surfaces ?: THEME_SURFACES.getValue(theme)).bg
     return colors.mapIndexedNotNull { i, c ->
         val ratio = contrastRatio(c, bg)
         if (ratio < MIN_CONTRAST_UI) AccentWarning(index = i, ratio = ratio) else null

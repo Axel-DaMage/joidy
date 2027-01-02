@@ -169,15 +169,26 @@ data class JoidyColors(
 
 /**
  * Build the full token set for a theme. `accents` are 1–3 `#rrggbb` user
- * picks; `null` falls back to the Joidy defaults (dark: #c8a96e gold trio;
- * light: the darker preset trio #9a7a45…). Fewer than 3 voices derive as
- * text-tinted shades of the primary — identical to the web.
+ * picks; `null` falls back to the resolved variant's default trio (or the
+ * Joidy defaults when no variant is given — dark: #c8a96e gold; light: the
+ * darker preset trio #9a7a45…). Fewer than 3 voices derive as text-tinted
+ * shades of the primary — identical to the web.
+ *
+ * `variant` (#2798) swaps the surface/text token base for a palette preset
+ * variant; `null` keeps the stock Joidy monochrome. Contrast floors then
+ * hold against the variant's tinted surfaces, as on web.
  */
-fun joidyColors(dark: Boolean, accents: List<String>? = null): JoidyColors {
-    val base = if (dark) joidyDarkTokens else joidyLightTokens
+fun joidyColors(
+    dark: Boolean,
+    accents: List<String>? = null,
+    variant: PaletteVariant? = null,
+): JoidyColors {
+    val base = variant?.toTokenMap()
+        ?: if (dark) joidyDarkTokens else joidyLightTokens
     val theme = if (dark) PaletteTheme.DARK else PaletteTheme.LIGHT
     val trio = accents?.takeIf { it.isNotEmpty() }?.filter(::isValidHex)
         ?.takeIf { it.isNotEmpty() }
+        ?: variant?.accents
         ?: if (dark) DEFAULT_ACCENT_COLORS else DEFAULT_ACCENT_COLORS_LIGHT
     val p = derivePalette(
         colors = trio,
