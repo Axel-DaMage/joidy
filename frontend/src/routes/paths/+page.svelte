@@ -8,7 +8,7 @@
   import { devMode } from '$lib/stores/settings';
   import DynamicIcon from '$lib/components/DynamicIcon.svelte';
   import EmptyState from '$lib/components/EmptyState.svelte';
-  import { Route, RefreshCw, ArrowRight } from '$lib/icons';
+  import { Route, RefreshCw, ArrowRight, GraduationCap } from '$lib/icons';
   import { logger } from '$lib/utils/logger';
   import { staggerStyle } from '$lib/utils/motion';
 
@@ -33,6 +33,19 @@
     if (!$devMode) return;
     void load();
   });
+
+  // Active paths (started or actionable) float to the top, most progressed
+  // first; untouched paths keep catalog order below.
+  let sortedPaths = $derived(
+    [...(data?.paths ?? [])].sort((a, b) => {
+      const aActive = a.mastered_count > 0 || a.available_count > 0;
+      const bActive = b.mastered_count > 0 || b.available_count > 0;
+      if (aActive !== bActive) return aActive ? -1 : 1;
+      if (a.progress_pct !== b.progress_pct) return b.progress_pct - a.progress_pct;
+      if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order;
+      return a.title.localeCompare(b.title);
+    })
+  );
 </script>
 
 <svelte:head>
@@ -58,14 +71,7 @@
     </div>
   {:else}
     <header class="paths-header">
-      <div>
-        <h3>{$t('learn.pageTitle')}</h3>
-        <span class="caption">
-          {$t('learn.totals', {
-            values: { concepts: data.totals.concepts, mastered: data.totals.mastered, available: data.totals.available },
-          })}
-        </span>
-      </div>
+      <h3><GraduationCap size={15} /> {$t('learn.pageTitle')}</h3>
     </header>
 
     <div class="paths-body">
@@ -75,7 +81,7 @@
         </EmptyState>
       {:else}
         <section class="paths-grid">
-          {#each data.paths as p, i (p.id)}
+          {#each sortedPaths as p, i (p.id)}
             <a
               class="path-card m-rise"
               href={resolve('/paths/[slug]', { slug: p.slug })}
@@ -152,10 +158,12 @@
   }
 
   .paths-header h3 {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s2);
     font-size: 14px;
     font-weight: 400;
     color: var(--text-secondary);
-    margin-bottom: 2px;
   }
 
   .paths-body {

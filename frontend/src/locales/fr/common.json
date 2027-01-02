@@ -2513,7 +2513,6 @@
     "emptyHint": "Les cursus intégrés apparaîtront ici une fois le catalogue chargé.",
     "pathNotFound": "Parcours introuvable.",
     "backToPaths": "Tous les parcours",
-    "totals": "{concepts} concepts · {mastered} maîtrisés · {available} disponibles",
     "continue": "Continuer",
     "masteredProgress": "{mastered}/{total} maîtrisés",
     "availableNow": "{count} disponibles",

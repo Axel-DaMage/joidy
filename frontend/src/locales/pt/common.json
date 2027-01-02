@@ -2513,7 +2513,6 @@
     "emptyHint": "Os currículos incluídos aparecerão aqui quando o catálogo carregar.",
     "pathNotFound": "Trilha de aprendizagem não encontrada.",
     "backToPaths": "Todas as trilhas",
-    "totals": "{concepts} conceitos · {mastered} dominados · {available} disponíveis",
     "continue": "Continuar",
     "masteredProgress": "{mastered}/{total} dominados",
     "availableNow": "{count} disponíveis",

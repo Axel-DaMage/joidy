@@ -2513,7 +2513,6 @@
     "emptyHint": "카탈로그가 로드되면 기본 커리큘럼이 여기에 표시됩니다.",
     "pathNotFound": "학습 경로를 찾을 수 없습니다.",
     "backToPaths": "모든 경로",
-    "totals": "개념 {concepts}개 · 마스터 {mastered}개 · 사용 가능 {available}개",
     "continue": "계속",
     "masteredProgress": "{mastered}/{total} 마스터",
     "availableNow": "{count}개 사용 가능",

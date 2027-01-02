@@ -2513,7 +2513,6 @@
     "emptyHint": "カタログが読み込まれると、同梱カリキュラムがここに表示されます。",
     "pathNotFound": "学習パスが見つかりません。",
     "backToPaths": "すべてのパス",
-    "totals": "{concepts} 概念 · {mastered} 習得済み · {available} 利用可能",
     "continue": "続ける",
     "masteredProgress": "{mastered}/{total} 習得済み",
     "availableNow": "{count} 件利用可能",

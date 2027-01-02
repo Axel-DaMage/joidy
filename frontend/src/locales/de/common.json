@@ -2513,7 +2513,6 @@
     "emptyHint": "Gebündelte Lehrpläne erscheinen hier, sobald der Katalog geladen ist.",
     "pathNotFound": "Lernpfad nicht gefunden.",
     "backToPaths": "Alle Pfade",
-    "totals": "{concepts} Konzepte · {mastered} gemeistert · {available} verfügbar",
     "continue": "Fortsetzen",
     "masteredProgress": "{mastered}/{total} gemeistert",
     "availableNow": "{count} verfügbar",

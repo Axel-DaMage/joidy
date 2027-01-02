@@ -2513,7 +2513,6 @@
     "emptyHint": "Встроенные программы появятся здесь после загрузки каталога.",
     "pathNotFound": "Учебный путь не найден.",
     "backToPaths": "Все пути",
-    "totals": "{concepts} концепций · {mastered} освоено · {available} доступно",
     "continue": "Продолжить",
     "masteredProgress": "{mastered}/{total} освоено",
     "availableNow": "Доступно: {count}",
