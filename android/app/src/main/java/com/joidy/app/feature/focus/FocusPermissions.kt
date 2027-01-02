@@ -1,9 +1,11 @@
 package com.joidy.app.feature.focus
 
+import android.app.AlarmManager
 import android.app.AppOpsManager
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Process
 import android.provider.Settings
@@ -54,6 +56,14 @@ object FocusPermissions {
                     android.Manifest.permission.POST_NOTIFICATIONS,
                 ) == android.content.pm.PackageManager.PERMISSION_GRANTED)
 
+    /** SCHEDULE_EXACT_ALARM — special app access on API 31+. Granted by
+     *  default but revocable by OEMs/user, so exact timers check first
+     *  (TimerService falls back to inexact alarms when false). */
+    fun canScheduleExactAlarms(context: Context): Boolean =
+        Build.VERSION.SDK_INT < 31 ||
+            context.getSystemService(AlarmManager::class.java)
+                ?.canScheduleExactAlarms() == true
+
     fun usageAccessSettingsIntent(): Intent =
         Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
 
@@ -63,4 +73,16 @@ object FocusPermissions {
     fun notificationSettingsIntent(context: Context): Intent =
         Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
             .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+
+    /** API 31+ special-access screen for SCHEDULE_EXACT_ALARM. The package
+     *  data URI is optional per docs but required by several OEM builds. */
+    fun exactAlarmSettingsIntent(context: Context): Intent =
+        Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
+            .setData(Uri.fromParts("package", context.packageName, null))
+
+    /** System app-details page — the fallback when a runtime permission was
+     *  permanently denied ("don't ask again") and no dialog can be shown. */
+    fun appDetailsSettingsIntent(context: Context): Intent =
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+            .setData(Uri.fromParts("package", context.packageName, null))
 }

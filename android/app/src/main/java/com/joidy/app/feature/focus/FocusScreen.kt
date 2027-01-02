@@ -61,7 +61,7 @@ import kotlinx.coroutines.delay
  * and renders grants, the session timer and the allowlist.
  */
 @Composable
-fun FocusScreen() {
+fun FocusScreen(onOpenPermissions: (() -> Unit)? = null) {
     val context = LocalContext.current
     val app = context.applicationContext
     val vm: FocusViewModel = viewModel(
@@ -129,7 +129,12 @@ fun FocusScreen() {
         }
 
         if (!grants.allGranted) {
-            GrantsCard(grants, context, onChanged = { vm.refreshGrants(context) })
+            GrantsCard(
+                grants,
+                context,
+                onChanged = { vm.refreshGrants(context) },
+                onOpenPermissions = onOpenPermissions,
+            )
         }
 
         val session = state.active
@@ -185,7 +190,12 @@ private fun FinishedBanner(status: String, xp: Int, onDismiss: () -> Unit) {
 // ── Permission grants ────────────────────────────────────────────────────────
 
 @Composable
-private fun GrantsCard(grants: FocusGrants, context: Context, onChanged: () -> Unit) {
+private fun GrantsCard(
+    grants: FocusGrants,
+    context: Context,
+    onChanged: () -> Unit,
+    onOpenPermissions: (() -> Unit)? = null,
+) {
     val notifLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { onChanged() }
@@ -236,6 +246,11 @@ private fun GrantsCard(grants: FocusGrants, context: Context, onChanged: () -> U
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (onOpenPermissions != null) {
+                TextButton(onClick = onOpenPermissions) {
+                    Text("Manage all permissions")
+                }
+            }
         }
     }
 }
