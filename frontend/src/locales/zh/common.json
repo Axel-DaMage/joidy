@@ -474,7 +474,7 @@
       "app": "将 Joidy 作为应用安装到你的设备。",
       "desktop": "桌面应用版本与更新。",
       "session": "当前用户与退出登录。",
-      "mobile": "扫描二维码，将 Android 应用与此 Joidy 服务器配对。",
+      "mobile": "下载 Android 应用并扫描二维码与此 Joidy 服务器配对。",
       "users": "管理用户账户(仅管理员)。",
       "services": "Joidy 服务的状态与控制。",
       "developer": "仓库与开发者模式。"
@@ -694,7 +694,13 @@
       "expired": "此代码已过期 — 请生成新代码。",
       "paired": "设备配对成功。",
       "unsupported": "此服务器尚不支持设备配对 — 请更新 Joidy 以使用此功能。",
-      "qrAlt": "设备配对二维码"
+      "qrAlt": "设备配对二维码",
+      "androidTitle": "Joidy Android 版",
+      "checkingRelease": "正在检查最新版本…",
+      "downloadApk": "下载 APK",
+      "apkComingSoon": "Android APK 尚未附加到任何版本 — 发布后下载按钮会自动出现在这里。",
+      "releaseUnavailable": "无法检查最新版本 — 请在 GitHub 上查看发布页。",
+      "viewReleases": "在 GitHub 查看版本"
     },
     "status": {
       "connected": "已连接",

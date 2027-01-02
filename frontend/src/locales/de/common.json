@@ -474,7 +474,7 @@
       "app": "Installiere Joidy als App auf deinem Gerät.",
       "desktop": "Desktop-App-Version und Updates.",
       "session": "Aktueller Benutzer und Abmelden.",
-      "mobile": "Verknüpfe die Android-App mit diesem Joidy-Server per QR-Code-Scan.",
+      "mobile": "Lade die Android-App herunter und verknüpfe sie per QR-Code-Scan mit diesem Joidy-Server.",
       "users": "Benutzerkonten verwalten (nur Admin).",
       "services": "Status und Steuerung der Joidy-Dienste.",
       "developer": "Repository und Entwicklermodus."
@@ -694,7 +694,13 @@
       "expired": "Dieser Code ist abgelaufen — erzeuge einen neuen.",
       "paired": "Gerät erfolgreich verknüpft.",
       "unsupported": "Dieser Server unterstützt die Gerätekopplung noch nicht — aktualisiere Joidy, um diese Funktion zu nutzen.",
-      "qrAlt": "QR-Code zur Gerätekopplung"
+      "qrAlt": "QR-Code zur Gerätekopplung",
+      "androidTitle": "Joidy für Android",
+      "checkingRelease": "Neueste Version wird geprüft…",
+      "downloadApk": "APK herunterladen",
+      "apkComingSoon": "Die Android-APK ist noch keiner Veröffentlichung beigefügt — der Download-Button erscheint hier automatisch, sobald sie veröffentlicht wird.",
+      "releaseUnavailable": "Die neueste Version konnte nicht geprüft werden — sieh dir die Releases auf GitHub an.",
+      "viewReleases": "Releases auf GitHub ansehen"
     },
     "status": {
       "connected": "Verbunden",

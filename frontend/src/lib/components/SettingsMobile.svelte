@@ -123,7 +123,7 @@
       <span class="hint">{$t('settings.mobile.unsupported')}</span>
     </div>
   {:else if pairState === 'idle'}
-    <button class="save-config-btn pair-btn" onclick={startPairing} disabled={loading}>
+    <button class="intg-btn pair-btn" onclick={startPairing} disabled={loading}>
       <Smartphone size={12} /> {$t('settings.mobile.pair')}
     </button>
   {:else if pairState === 'active'}
@@ -156,7 +156,7 @@
     <div class="row">
       <span class="hint expired">{$t('settings.mobile.expired')}</span>
     </div>
-    <button class="save-config-btn pair-btn" onclick={startPairing} disabled={loading}>
+    <button class="intg-btn pair-btn" onclick={startPairing} disabled={loading}>
       <RefreshCw size={12} /> {$t('settings.mobile.regenerate')}
     </button>
   {:else if pairState === 'paired'}
@@ -164,7 +164,7 @@
       <QrCode size={14} />
       <span class="paired">{$t('settings.mobile.paired')}</span>
     </div>
-    <button class="save-config-btn pair-btn" onclick={startPairing} disabled={loading}>
+    <button class="intg-btn pair-btn" onclick={startPairing} disabled={loading}>
       <Smartphone size={12} /> {$t('settings.mobile.pairAnother')}
     </button>
   {/if}

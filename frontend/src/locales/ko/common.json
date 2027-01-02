@@ -474,7 +474,7 @@
       "app": "Joidy를 기기에 앱으로 설치해요.",
       "desktop": "데스크톱 앱 버전과 업데이트.",
       "session": "현재 사용자와 로그아웃.",
-      "mobile": "QR 코드를 스캔해 Android 앱을 이 Joidy 서버와 페어링하세요.",
+      "mobile": "Android 앱을 다운로드하고 QR 코드를 스캔하여 이 Joidy 서버와 페어링하세요.",
       "users": "사용자 계정을 관리해요(관리자 전용).",
       "services": "Joidy 서비스 상태와 제어.",
       "developer": "저장소와 개발자 모드."
@@ -694,7 +694,13 @@
       "expired": "이 코드는 만료되었습니다 — 새 코드를 생성하세요.",
       "paired": "기기가 성공적으로 페어링되었습니다.",
       "unsupported": "이 서버는 아직 기기 페어링을 지원하지 않습니다 — 이 기능을 사용하려면 Joidy를 업데이트하세요.",
-      "qrAlt": "기기 페어링 QR 코드"
+      "qrAlt": "기기 페어링 QR 코드",
+      "androidTitle": "Android용 Joidy",
+      "checkingRelease": "최신 릴리스 확인 중…",
+      "downloadApk": "APK 다운로드",
+      "apkComingSoon": "Android APK가 아직 릴리스에 첨부되지 않았습니다. 게시되면 여기에 다운로드 버튼이 자동으로 표시됩니다.",
+      "releaseUnavailable": "최신 릴리스를 확인할 수 없습니다 — GitHub 릴리스를 확인하세요.",
+      "viewReleases": "GitHub에서 릴리스 보기"
     },
     "status": {
       "connected": "연결됨",
