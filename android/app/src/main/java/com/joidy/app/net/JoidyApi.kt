@@ -1,10 +1,12 @@
 package com.joidy.app.net
 
 import kotlinx.serialization.json.JsonElement
+import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -46,6 +48,36 @@ interface JoidyApi {
     // ── Notes ──
     @POST("notes/")
     suspend fun createNote(@Body body: NoteCreate): NoteDto
+
+    /** Response wrapper (not a bare List) so the caller can read the
+     *  X-Total-Count / X-Has-More pagination headers (services/pagination.py).
+     *  List items carry metadata only — the server defers `content`. */
+    @GET("notes/")
+    suspend fun listNotes(
+        @Query("skip") skip: Int = 0,
+        @Query("limit") limit: Int = 50,
+        @Query("tag") tag: String? = null,
+        @Query("source_path") sourcePath: String? = null,
+    ): Response<List<NoteDto>>
+
+    /** Full note incl. markdown content. */
+    @GET("notes/{id}")
+    suspend fun getNote(@Path("id") noteId: Int): NoteDto
+
+    /** Partial update — null fields in [body] stay untouched server-side. */
+    @PUT("notes/{id}")
+    suspend fun updateNote(
+        @Path("id") noteId: Int,
+        @Body body: NoteUpdate,
+    ): NoteDto
+
+    /** 204 on success; 404 surfaces as HttpException. */
+    @DELETE("notes/{id}")
+    suspend fun deleteNote(@Path("id") noteId: Int)
+
+    /** Notes that [[wikilink]] to this one (list shape — no content). */
+    @GET("notes/{id}/backlinks")
+    suspend fun noteBacklinks(@Path("id") noteId: Int): List<NoteDto>
 
     // ── Goals ──
     @POST("goals/")

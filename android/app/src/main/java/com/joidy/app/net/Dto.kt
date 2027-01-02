@@ -184,16 +184,31 @@ data class NoteCreate(
     val source: String = "joidy",
 )
 
-/** Response body of POST /notes (the `gamification` key is ignored). */
+/** Response body of POST /notes (the `gamification` key is ignored). The same
+ *  shape serves GET /notes/ (content deferred server-side → "") and
+ *  GET /notes/{id} (full content) — note_service.py::note_to_response. */
 @Serializable
 data class NoteDto(
     val id: Int,
     val title: String = "",
     val content: String = "",
     val source: String = "",
+    @SerialName("source_path") val sourcePath: String? = null,
     val tags: List<String> = emptyList(),
     @SerialName("created_at") val createdAt: String? = null,
     @SerialName("updated_at") val updatedAt: String? = null,
+)
+
+/** PUT /notes/{id} — partial update (api/routers/notes.py::NoteUpdate): null
+ *  fields are omitted on the wire (`explicitNulls = false`) and left
+ *  untouched server-side. */
+@Serializable
+data class NoteUpdate(
+    val title: String? = null,
+    val content: String? = null,
+    val tags: List<String>? = null,
+    @SerialName("source_path") val sourcePath: String? = null,
+    val source: String? = null,
 )
 
 /** POST /goals — everything else defaults server-side (ONEOFF / COUNT / 1.0). */
