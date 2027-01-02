@@ -14,13 +14,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Face
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -57,15 +60,17 @@ import com.joidy.app.net.ApiFactory
 @Composable
 fun CaptureScreen(
     apiFactory: ApiFactory,
+    outbox: CaptureOutbox,
     deepLink: String? = null,
     onDeepLinkConsumed: () -> Unit = {},
 ) {
     val vm: CaptureViewModel = viewModel(
         factory = viewModelFactory {
-            initializer { CaptureViewModel(apiFactory) }
+            initializer { CaptureViewModel(apiFactory, outbox) }
         },
     )
     val submitting by vm.submitting.collectAsStateWithLifecycle()
+    val outboxEntries by vm.outboxEntries.collectAsStateWithLifecycle()
 
     var selected by remember { mutableStateOf<CaptureKind?>(null) }
     var text by remember { mutableStateOf("") }
@@ -88,9 +93,15 @@ fun CaptureScreen(
                     moodNote = ""
                     snackbar.showSnackbar(event.message)
                 }
-                // No offline outbox exists server-side (api/routers/sync.py is
-                // conflict-resolution only) — the write simply failed; offer
-                // a clear retry instead of queueing a parallel path.
+                // Offline (#2777): the capture is queued in the local outbox
+                // and the input clears as if saved — the entry below shows
+                // it is pending, not yet on the server.
+                CaptureViewModel.CaptureEvent.Queued -> {
+                    selected = null
+                    text = ""
+                    moodNote = ""
+                    snackbar.showSnackbar("Offline — queued. Will send when you're back online.")
+                }
                 CaptureViewModel.CaptureEvent.Failed -> snackbar.showSnackbar(
                     "Couldn't reach the server — nothing was saved. Try again.",
                 )
@@ -171,6 +182,15 @@ fun CaptureScreen(
 
                 null -> Unit
             }
+
+            if (outboxEntries.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                OutboxSection(
+                    entries = outboxEntries,
+                    onRetry = vm::retryEntry,
+                    onRemove = vm::removeEntry,
+                )
+            }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
@@ -195,6 +215,67 @@ private fun CaptureActionRow(
             Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             if (selected) {
                 Icon(Icons.Filled.Check, contentDescription = "Selected", tint = MaterialTheme.colorScheme.primary)
+            }
+        }
+    }
+}
+
+/** Queued + failed captures (#2777): honest state for every offline write —
+ *  pending sends itself on reconnect; failed ones wait for a manual retry or
+ *  delete. */
+@Composable
+private fun OutboxSection(
+    entries: List<CaptureOutbox.Entry>,
+    onRetry: (String) -> Unit,
+    onRemove: (String) -> Unit,
+) {
+    Text("Outbox", style = MaterialTheme.typography.titleMedium)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        entries.forEach { entry ->
+            ElevatedCard(Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            entry.label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                        )
+                        Text(
+                            when (entry.status) {
+                                CaptureOutbox.Status.PENDING ->
+                                    "Queued — will send when you're back online"
+                                CaptureOutbox.Status.FAILED ->
+                                    entry.lastError?.let { "Failed — $it" } ?: "Failed to send"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = when (entry.status) {
+                                CaptureOutbox.Status.PENDING -> MaterialTheme.colorScheme.onSurfaceVariant
+                                CaptureOutbox.Status.FAILED -> MaterialTheme.colorScheme.error
+                            },
+                        )
+                    }
+                    if (entry.status == CaptureOutbox.Status.FAILED) {
+                        IconButton(onClick = { onRetry(entry.id) }) {
+                            Icon(
+                                Icons.Filled.Refresh,
+                                contentDescription = "Retry",
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                    IconButton(onClick = { onRemove(entry.id) }) {
+                        Icon(
+                            Icons.Filled.Close,
+                            contentDescription = "Discard",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
         }
     }
