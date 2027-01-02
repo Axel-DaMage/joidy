@@ -237,6 +237,43 @@
   }
 </script>
 
+<!-- Explicit abandon confirmation (#1912): Esc, the exit button and the
+     navigation guard all land here — there is no silent way out. Rendered
+     INSIDE .focus-overlay for immersive mode (the layering that passed the
+     smoke e2e for months) and as a sibling for widget mode, where no
+     fullscreen layer exists to compete with. -->
+{#snippet abandonDialog()}
+  <div
+    class="abandon-scrim"
+    in:backdropIn
+    role="presentation"
+  >
+    <div
+      class="abandon-card"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="abandon-title"
+      aria-describedby="abandon-desc"
+      {@attach fromAction(focusTrap, () => ({ initialFocus: '.abandon-actions .btn', restoreFocus: false }))}
+      in:dialogIn
+    >
+      <div class="abandon-icon"><TriangleAlert size={22} /></div>
+      <h2 id="abandon-title" class="abandon-title">{$t('focus.abandonTitle')}</h2>
+      <p id="abandon-desc" class="abandon-desc">
+        {$t('focus.abandonDesc', { values: { count: $distractionCount } })}
+      </p>
+      <div class="abandon-actions">
+        <button class="btn" type="button" onclick={cancelAbandon}>
+          {$t('focus.abandonStay')}
+        </button>
+        <button class="btn abandon-danger" type="button" onclick={handleConfirmAbandon}>
+          {$t('focus.abandonConfirm')}
+        </button>
+      </div>
+    </div>
+  </div>
+{/snippet}
+
 {#if $isActive}
   {#if $sessionMode === 'immersive'}
   <div
@@ -409,6 +446,10 @@
         </div>
       {/if}
     </footer>
+
+    {#if $abandonConfirmOpen}
+      {@render abandonDialog()}
+    {/if}
   </div>
   {:else}
     <!-- Widget mode (#2757): the session runs as a floating bottom card —
@@ -469,41 +510,8 @@
     </div>
   {/if}
 
-  <!-- Explicit abandon confirmation (#1912): Esc, the exit button and the
-       navigation guard all land here — there is no silent way out. Shared by
-       both presentation modes as a sibling of the overlay/widget; its layer
-       sits above --z-tooltip (the takeover's own layer) so the card is always
-       clickable over the fullscreen shell (#2757 e2e). -->
-  {#if $abandonConfirmOpen}
-    <div
-      class="abandon-scrim"
-      in:backdropIn
-      role="presentation"
-    >
-      <div
-        class="abandon-card"
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="abandon-title"
-        aria-describedby="abandon-desc"
-        {@attach fromAction(focusTrap, () => ({ initialFocus: '.abandon-actions .btn', restoreFocus: false }))}
-        in:dialogIn
-      >
-        <div class="abandon-icon"><TriangleAlert size={22} /></div>
-        <h2 id="abandon-title" class="abandon-title">{$t('focus.abandonTitle')}</h2>
-        <p id="abandon-desc" class="abandon-desc">
-          {$t('focus.abandonDesc', { values: { count: $distractionCount } })}
-        </p>
-        <div class="abandon-actions">
-          <button class="btn" type="button" onclick={cancelAbandon}>
-            {$t('focus.abandonStay')}
-          </button>
-          <button class="btn abandon-danger" type="button" onclick={handleConfirmAbandon}>
-            {$t('focus.abandonConfirm')}
-          </button>
-        </div>
-      </div>
-    </div>
+  {#if $sessionMode === 'widget' && $abandonConfirmOpen}
+    {@render abandonDialog()}
   {/if}
 {/if}
 
@@ -811,10 +819,9 @@
   .abandon-scrim {
     position: fixed;
     inset: 0;
-    /* Above the takeover itself: .focus-overlay already occupies
-       --z-tooltip, so the shared scrim needs the next tier up — an equal
-       z-index relies on DOM order, which compositing can reorder when the
-       overlay's in/out transitions promote it to its own layer (#2757 e2e). */
+    /* Rendered inside .focus-overlay for immersive mode and as a sibling
+       for widget mode; --z-spotlight wins over both the overlay's auto-z
+       children and the widget's --z-dropdown layer. */
     z-index: var(--z-spotlight);
     display: flex;
     align-items: center;
