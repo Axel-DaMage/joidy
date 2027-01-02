@@ -2513,8 +2513,6 @@
     "emptyHint": "Wbudowane programy pojawią się tutaj po załadowaniu katalogu.",
     "pathNotFound": "Nie znaleziono ścieżki nauki.",
     "backToPaths": "Wszystkie ścieżki",
-    "totals": "{concepts} pojęć · {mastered} opanowanych · {available} dostępnych",
-    "nextUp": "Następne",
     "continue": "Kontynuuj",
     "masteredProgress": "{mastered}/{total} opanowanych",
     "availableNow": "{count} dostępnych",

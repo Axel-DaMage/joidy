@@ -2513,8 +2513,6 @@
     "emptyHint": "Meegeleverde curricula verschijnen hier zodra de catalogus is geladen.",
     "pathNotFound": "Leerpad niet gevonden.",
     "backToPaths": "Alle paden",
-    "totals": "{concepts} concepten · {mastered} beheerst · {available} beschikbaar",
-    "nextUp": "Hierna",
     "continue": "Doorgaan",
     "masteredProgress": "{mastered}/{total} beheerst",
     "availableNow": "{count} beschikbaar",

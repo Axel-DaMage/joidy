@@ -2513,8 +2513,6 @@
     "emptyHint": "Seeded curricula will appear here once the catalog loads.",
     "pathNotFound": "Learning path not found.",
     "backToPaths": "All paths",
-    "totals": "{concepts} concepts · {mastered} mastered · {available} available",
-    "nextUp": "Next up",
     "continue": "Continue",
     "masteredProgress": "{mastered}/{total} mastered",
     "availableNow": "{count} available",
