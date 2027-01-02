@@ -1,0 +1,312 @@
+# SPDX-FileCopyrightText: 2025 D4MAG3_WIZ4RD and contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Builds the Android companion app (android/, com.joidy.app) as a signed
+# release APK and attaches it to a GitHub Release — this is what activates
+# the in-app update checker (#2780, polls /releases/latest for an .apk
+# asset) and the Settings download link (#2785).
+#
+# Triggers:
+#   * push of an `android-vX.Y.Z` tag (e.g. android-v1.2.3) — the release
+#     flow. versionName is taken from the tag; versionCode is derived as
+#     major*10000 + minor*100 + patch (minor/patch must stay <= 99).
+#   * workflow_dispatch with a version_name input — same build, but the
+#     tag is created on the dispatched commit. `version_code` can override
+#     the derived value, `prerelease` marks the release pre-release.
+#
+# Maintainer secrets used by the signed build (see android/README.md and
+# docs/android.md for the one-time setup):
+#   JOIDY_ANDROID_KEYSTORE          base64-encoded release keystore file
+#   JOIDY_ANDROID_KEYSTORE_PASSWORD keystore store password
+#   JOIDY_ANDROID_KEY_ALIAS         key alias inside the keystore
+#   JOIDY_ANDROID_KEY_PASSWORD      key password
+#
+# Fail-closed policy (same convention as desktop-release.yml): a tag push
+# with missing secrets fails before building — an unsigned APK on the
+# release would break signature-continuity updates on every device. The
+# only escape hatch is workflow_dispatch with `allow_unsigned: true`,
+# which produces Joidy_<version>_android-unsigned.apk attached to a DRAFT
+# release (`android-v<version>-unsigned`) for pipeline smoke tests — draft
+# releases are invisible to /releases/latest, so UpdateChecker never sees
+# them. NEVER publish that draft.
+#
+# NEVER on pull_request: the job consumes secrets (#1252 policy).
+name: Android Release
+
+on:
+  push:
+    tags:
+      - 'android-v*'
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: 'Semver for the APK, e.g. 1.2.3 (becomes tag android-v1.2.3)'
+        required: true
+      version_code:
+        description: >-
+          Android versionCode override (positive int). Empty = derived from
+          version_name as major*10000 + minor*100 + patch.
+        required: false
+        default: ''
+      prerelease:
+        description: 'Mark the GitHub release as pre-release (UpdateChecker ignores pre-releases)'
+        type: boolean
+        required: false
+        default: false
+      allow_unsigned:
+        description: >-
+          Permit building without signing secrets (pipeline smoke tests only —
+          the unsigned APK is attached to a draft release, never published).
+          Ignored on tag builds, which always fail closed.
+        type: boolean
+        required: false
+        default: false
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # Serialize, never cancel (#2327): a mid-flight kill can leave a release
+  # with half its assets attached or a pushed tag with no APK.
+  cancel-in-progress: false
+
+# Fail closed: the job declares its own permissions explicitly.
+permissions: {}
+
+jobs:
+  build:
+    name: Release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write # gh release create (tag + release) and gh release upload
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Resolve version and tag
+        id: version
+        env:
+          # Inputs mapped to env — ${{ }} interpolation inside run: expands
+          # before the shell parses the line, so a crafted input could break
+          # quoting and inject arbitrary commands (#1295).
+          EVENT_NAME: ${{ github.event_name }}
+          GIT_REF: ${{ github.ref }}
+          INPUT_VERSION_NAME: ${{ inputs.version_name }}
+          INPUT_VERSION_CODE: ${{ inputs.version_code }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "push" ]; then
+            TAG="${GIT_REF#refs/tags/}"
+            if [[ ! "$TAG" =~ ^android-v([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$ ]]; then
+              echo "::error::Tag '$TAG' does not match 'android-vX.Y.Z[-suffix]' — refusing to build."
+              exit 1
+            fi
+            if [[ "$TAG" == *-unsigned ]]; then
+              echo "::error::'$TAG' collides with the unsigned smoke-test namespace — unsigned builds are workflow_dispatch only."
+              exit 1
+            fi
+            VERSION_NAME="${BASH_REMATCH[1]}"
+          else
+            if [[ ! "$INPUT_VERSION_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+              echo "::error::Invalid version_name '$INPUT_VERSION_NAME' — expected X.Y.Z (e.g. 1.2.3)."
+              exit 1
+            fi
+            VERSION_NAME="$INPUT_VERSION_NAME"
+            TAG="android-v${VERSION_NAME}"
+          fi
+
+          if [ -n "$INPUT_VERSION_CODE" ]; then
+            if [[ ! "$INPUT_VERSION_CODE" =~ ^[1-9][0-9]*$ ]]; then
+              echo "::error::version_code must be a positive integer, got '$INPUT_VERSION_CODE'."
+              exit 1
+            fi
+            VERSION_CODE="$INPUT_VERSION_CODE"
+          else
+            # Derived code: major*10000 + minor*100 + patch — strictly
+            # increasing with semver while minor/patch stay <= 99.
+            CORE="${VERSION_NAME%%-*}"
+            IFS='.' read -r MAJOR MINOR PATCH <<< "$CORE"
+            MAJOR=$((10#$MAJOR)); MINOR=$((10#$MINOR)); PATCH=$((10#$PATCH))
+            if [ "$MINOR" -gt 99 ] || [ "$PATCH" -gt 99 ] || [ "$MAJOR" -gt 20000 ]; then
+              echo "::error::Cannot derive a versionCode from '$VERSION_NAME' (minor/patch must be <= 99) — rerun the dispatch with an explicit version_code."
+              exit 1
+            fi
+            VERSION_CODE=$(( MAJOR * 10000 + MINOR * 100 + PATCH ))
+          fi
+
+          PRE="false"
+          case "$VERSION_NAME" in *-*) PRE="true" ;; esac
+          if [ "$INPUT_PRERELEASE" = "true" ]; then PRE="true"; fi
+
+          {
+            echo "name=${VERSION_NAME}"
+            echo "code=${VERSION_CODE}"
+            echo "tag=${TAG}"
+            echo "prerelease=${PRE}"
+          } >> "$GITHUB_OUTPUT"
+          echo "versionName=${VERSION_NAME} versionCode=${VERSION_CODE} tag=${TAG} prerelease=${PRE}"
+
+      - name: Check release signing material
+        id: signing
+        env:
+          JOIDY_ANDROID_KEYSTORE: ${{ secrets.JOIDY_ANDROID_KEYSTORE }}
+          JOIDY_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.JOIDY_ANDROID_KEYSTORE_PASSWORD }}
+          JOIDY_ANDROID_KEY_ALIAS: ${{ secrets.JOIDY_ANDROID_KEY_ALIAS }}
+          JOIDY_ANDROID_KEY_PASSWORD: ${{ secrets.JOIDY_ANDROID_KEY_PASSWORD }}
+          IS_TAG_BUILD: ${{ startsWith(github.ref, 'refs/tags/') }}
+          ALLOW_UNSIGNED: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_unsigned }}
+        run: |
+          set -euo pipefail
+          missing=()
+          for name in JOIDY_ANDROID_KEYSTORE JOIDY_ANDROID_KEYSTORE_PASSWORD JOIDY_ANDROID_KEY_ALIAS JOIDY_ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then missing+=("$name"); fi
+          done
+          if [ ${#missing[@]} -eq 0 ]; then
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "All four JOIDY_ANDROID_* secrets are set — building a signed APK."
+            exit 0
+          fi
+          echo "Missing secrets: ${missing[*]}"
+          if [ "$IS_TAG_BUILD" = "true" ]; then
+            echo "::error::Signing secrets are incomplete — tag builds always ship signed. Configure the secrets (see docs/android.md) or delete the tag."
+            exit 1
+          fi
+          if [ "$ALLOW_UNSIGNED" != "true" ]; then
+            echo "::error::Signing secrets are incomplete. Rerun via workflow_dispatch with allow_unsigned=true for a pipeline smoke test, or configure the secrets (see docs/android.md)."
+            exit 1
+          fi
+          echo "::warning::allow_unsigned=true — the APK will be UNSIGNED and attached to a draft release only. Do not ship it to users (signature-continuity updates require the release key)."
+          echo "signed=false" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+
+      - name: Install Android 35 platform + build-tools
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$(command -v sdkmanager || echo "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager")"
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Decode release keystore
+        id: keystore
+        if: steps.signing.outputs.signed == 'true'
+        env:
+          KEYSTORE_B64: ${{ secrets.JOIDY_ANDROID_KEYSTORE }}
+          STORE_PASSWORD: ${{ secrets.JOIDY_ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.JOIDY_ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          KEYSTORE_PATH="${RUNNER_TEMP}/joidy-release.keystore"
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+          # Sanity: the file is a readable keystore, the store password opens
+          # it and the alias exists — fail here, not 20 min into the build.
+          if ! keytool -list -keystore "$KEYSTORE_PATH" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" > /dev/null 2>&1; then
+            echo "::error::Decoded keystore does not open with JOIDY_ANDROID_KEYSTORE_PASSWORD or alias '$KEY_ALIAS' is missing — check the secrets."
+            exit 1
+          fi
+          echo "keystore_path=${KEYSTORE_PATH}" >> "$GITHUB_OUTPUT"
+
+      - name: Build release APK
+        working-directory: android
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+          # Empty when signed=false — the gradle config treats blank as unset
+          # and produces app-release-unsigned.apk (#2776 contract).
+          JOIDY_ANDROID_KEYSTORE: ${{ steps.keystore.outputs.keystore_path }}
+          JOIDY_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.JOIDY_ANDROID_KEYSTORE_PASSWORD }}
+          JOIDY_ANDROID_KEY_ALIAS: ${{ secrets.JOIDY_ANDROID_KEY_ALIAS }}
+          JOIDY_ANDROID_KEY_PASSWORD: ${{ secrets.JOIDY_ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          ./gradlew assembleRelease \
+            -PjoidyVersionName="$VERSION_NAME" \
+            -PjoidyVersionCode="$VERSION_CODE" \
+            --stacktrace
+
+      - name: Verify signature and stage assets
+        id: apk
+        env:
+          SIGNED: ${{ steps.signing.outputs.signed }}
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+        run: |
+          set -euo pipefail
+          APK_DIR="android/app/build/outputs/apk/release"
+          APKSIGNER="$(find "${ANDROID_HOME}/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+          mkdir -p release-assets
+          if [ "$SIGNED" = "true" ]; then
+            SRC="${APK_DIR}/app-release.apk"
+            APK_NAME="Joidy_${VERSION_NAME}_android.apk"
+            "$APKSIGNER" verify --print-certs "$SRC"
+          else
+            SRC="${APK_DIR}/app-release-unsigned.apk"
+            APK_NAME="Joidy_${VERSION_NAME}_android-unsigned.apk"
+            if "$APKSIGNER" verify "$SRC" > /dev/null 2>&1; then
+              echo "::error::Expected an unsigned APK but '$SRC' verifies — refusing to label a signed build as unsigned."
+              exit 1
+            fi
+            echo "APK is unsigned as expected (allow_unsigned smoke test)."
+          fi
+          cp "$SRC" "release-assets/${APK_NAME}"
+          (cd release-assets && sha256sum "$APK_NAME" > "${APK_NAME}.sha256")
+          echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "size_bytes=$(stat -c%s "release-assets/${APK_NAME}")" >> "$GITHUB_OUTPUT"
+
+      - name: Create or update GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          SIGNED: ${{ steps.signing.outputs.signed }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+          APK_NAME: ${{ steps.apk.outputs.apk_name }}
+        run: |
+          set -euo pipefail
+          ASSETS=("release-assets/${APK_NAME}" "release-assets/${APK_NAME}.sha256")
+          if [ "$SIGNED" != "true" ]; then
+            # Unsigned smoke builds live on a draft release under a dedicated
+            # tag so they can never shadow a real android-vX.Y.Z release and
+            # /releases/latest (polled by UpdateChecker) never sees them.
+            TAG="${TAG}-unsigned"
+          fi
+          if gh release view "$TAG" --json id > /dev/null 2>&1; then
+            gh release upload "$TAG" "${ASSETS[@]}" --clobber
+            echo "Updated existing release ${TAG} with ${APK_NAME}"
+            exit 0
+          fi
+          if [ "$SIGNED" != "true" ]; then
+            gh release create "$TAG" \
+              --target "$GITHUB_SHA" \
+              --title "UNSIGNED TEST BUILD — Joidy Android ${VERSION_NAME} (do not publish)" \
+              --draft \
+              --notes "Unsigned pipeline smoke-test APK. Publishing this draft would offer an unverifiable APK to UpdateChecker — keep it draft or delete it." \
+              "${ASSETS[@]}"
+          else
+            ARGS=(--title "Joidy Android ${VERSION_NAME}" --generate-notes)
+            if [ "$EVENT_NAME" = "push" ]; then
+              ARGS+=(--verify-tag)
+            else
+              ARGS+=(--target "$GITHUB_SHA")
+            fi
+            if [ "$PRERELEASE" = "true" ]; then
+              ARGS+=(--prerelease)
+            fi
+            gh release create "$TAG" "${ARGS[@]}" "${ASSETS[@]}"
+          fi
+          echo "Created release ${TAG} with ${APK_NAME}"

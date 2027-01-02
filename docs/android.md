@@ -81,10 +81,55 @@ el APK desde fuente.
 
 ## Publicar un APK (mantenedores)
 
+El pipeline está automatizado en `.github/workflows/android-release.yml`
+(#2791). Dos caminos equivalentes:
+
+1. **Tag:** `git tag android-vX.Y.Z && git push origin android-vX.Y.Z` — el
+   workflow compila el APK firmado, lo verifica con `apksigner` y lo adjunta
+   al release como `Joidy_X.Y.Z_android.apk` (+ `.sha256`), creando el
+   release si no existe.
+2. **Dispatch manual:** Actions → *Android Release* → `workflow_dispatch`
+   con `version_name` (`X.Y.Z`); el tag `android-vX.Y.Z` se crea sobre el
+   commit despachado. `version_code` permite sobreescribir el derivado y
+   `prerelease` marca el release (los pre-releases no activan el check de
+   actualización).
+
+El `versionCode` se deriva automáticamente como `major*10000 + minor*100 +
+patch` (minor y patch deben mantenerse ≤ 99); el `versionName` sale del tag
+o del input. El check en la app detecta la versión por el nombre del asset
+en el siguiente ciclo de 24 h.
+
+### Secretos requeridos (Settings → Secrets → Actions)
+
+| Secreto | Contenido |
+|---|---|
+| `JOIDY_ANDROID_KEYSTORE` | keystore de release en base64: `base64 -w0 ~/joidy-release.keystore` |
+| `JOIDY_ANDROID_KEYSTORE_PASSWORD` | contraseña del keystore |
+| `JOIDY_ANDROID_KEY_ALIAS` | alias de la clave (p. ej. `joidy`) |
+| `JOIDY_ANDROID_KEY_PASSWORD` | contraseña de la clave |
+
+Los cuatro son obligatorios para build firmado; un conjunto parcial cuenta
+como ausente. El keystore se genera una sola vez con `keytool -genkeypair`
+(ver « Signing » en `android/README.md`) y **nunca se commitea**.
+
+### Política fail-closed
+
+Un push de tag sin los secretos completos **falla antes de compilar** — un
+APK sin firmar no puede actualizar instalaciones firmadas (Android exige
+continuidad de firma). La única excepción es `workflow_dispatch` con
+`allow_unsigned: true` (smoke test del pipeline): produce
+`Joidy_X.Y.Z_android-unsigned.apk` adjunto a un release **borrador**
+`android-vX.Y.Z-unsigned`. Los borradores son invisibles para
+`/releases/latest`, así que el update checker nunca los ve — no publicar
+ese borrador.
+
+### Publicación manual (fallback)
+
+Si el pipeline no está disponible, el proceso manual sigue siendo:
+
 1. Bump `joidyVersionCode` (entero monotónico) y `joidyVersionName` (semver) —
    ver « Versioning » en `android/README.md`.
 2. `assembleRelease -PjoidyVersionCode=N -PjoidyVersionName=X.Y.Z` con el
    keystore de release configurado.
 3. Adjunta el APK al release de GitHub con un nombre que incluya la versión
-   (p. ej. `Joidy_X.Y.Z_android.apk`) — el check en la app lo detecta en el
-   siguiente ciclo de 24 h.
+   (p. ej. `Joidy_X.Y.Z_android.apk`).

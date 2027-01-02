@@ -113,3 +113,41 @@ Build-time overrides (forks / GitHub Enterprise):
 Shipping an update: stamp the build (`-PjoidyVersionCode`/`-PjoidyVersionName`,
 see Versioning) and attach the APK to the release with a filename containing
 the version — e.g. `Joidy_1.1.0_android.apk`.
+
+## Release pipeline (#2791)
+
+`.github/workflows/android-release.yml` automates the whole flow — it is the
+canonical way to ship an APK:
+
+- **Tag trigger:** push `android-vX.Y.Z` (e.g. `git tag android-v1.2.3 && git
+  push origin android-v1.2.3`). The workflow builds a signed APK, verifies it
+  with `apksigner`, and attaches `Joidy_X.Y.Z_android.apk` (+ `.sha256`) to a
+  release of the same tag — creating the release if needed, clobbering the
+  asset if the release already exists.
+- **Manual trigger:** Actions → *Android Release* → `workflow_dispatch` with
+  `version_name` (e.g. `1.2.3`); the `android-v<version>` tag is created on
+  the dispatched commit. `version_code` overrides the derived value;
+  `prerelease` marks the release (UpdateChecker ignores pre-releases).
+- **versionCode:** derived automatically as `major*10000 + minor*100 + patch`
+  (minor and patch must stay ≤ 99); pass `version_code` to override. It only
+  has to be strictly greater than the previous release's code.
+- **Signing (fail-closed):** tag pushes without complete signing secrets
+  abort before building — a signed install can never update to an unsigned
+  APK. The only escape hatch is `workflow_dispatch` with
+  `allow_unsigned: true`, which uploads `Joidy_X.Y.Z_android-unsigned.apk` to
+  a **draft** release `android-vX.Y.Z-unsigned` (drafts are invisible to
+  `/releases/latest`, so the update checker never sees them — do not publish
+  that draft).
+
+### Maintainer secrets (repo Settings → Secrets and variables → Actions)
+
+| Secret | Content |
+|---|---|
+| `JOIDY_ANDROID_KEYSTORE` | base64 of the release keystore: `base64 -w0 ~/joidy-release.keystore` |
+| `JOIDY_ANDROID_KEYSTORE_PASSWORD` | keystore store password |
+| `JOIDY_ANDROID_KEY_ALIAS` | key alias (e.g. `joidy`) |
+| `JOIDY_ANDROID_KEY_PASSWORD` | key password |
+
+All four are required for a signed build; a partial set is treated as
+missing. Upload with `gh secret set <NAME>` — the keystore itself is never
+committed anywhere.
