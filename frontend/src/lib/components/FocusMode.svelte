@@ -471,7 +471,9 @@
 
   <!-- Explicit abandon confirmation (#1912): Esc, the exit button and the
        navigation guard all land here — there is no silent way out. Shared by
-       both presentation modes; it sits above --z-modal on its own layer. -->
+       both presentation modes as a sibling of the overlay/widget; its layer
+       sits above --z-tooltip (the takeover's own layer) so the card is always
+       clickable over the fullscreen shell (#2757 e2e). -->
   {#if $abandonConfirmOpen}
     <div
       class="abandon-scrim"
@@ -809,7 +811,11 @@
   .abandon-scrim {
     position: fixed;
     inset: 0;
-    z-index: var(--z-tooltip);
+    /* Above the takeover itself: .focus-overlay already occupies
+       --z-tooltip, so the shared scrim needs the next tier up — an equal
+       z-index relies on DOM order, which compositing can reorder when the
+       overlay's in/out transitions promote it to its own layer (#2757 e2e). */
+    z-index: var(--z-spotlight);
     display: flex;
     align-items: center;
     justify-content: center;
