@@ -14,6 +14,8 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -48,6 +50,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.joidy.app.AppContainer
 import com.joidy.app.data.ServerProfile
+import com.joidy.app.feature.capture.CaptureOutbox
 import com.joidy.app.feature.capture.CaptureScreen
 import com.joidy.app.feature.chat.ChatScreen
 import com.joidy.app.feature.focus.FocusScreen
@@ -88,6 +91,11 @@ fun AppShell(
     val navController = rememberNavController()
     val scope = rememberCoroutineScope()
     val wsState by container.wsClient.connection.collectAsStateWithLifecycle()
+    // Offline capture queue (#2777): badge the Capture tab with the number of
+    // sends still waiting to go out.
+    val outboxPending = container.captureOutbox.entries
+        .collectAsStateWithLifecycle()
+        .value.count { it.status == CaptureOutbox.Status.PENDING }
     val profiles by container.profileStore.profiles.collectAsStateWithLifecycle(initialValue = emptyList())
     var menuOpen by remember { mutableStateOf(false) }
 
@@ -188,7 +196,15 @@ fun AppShell(
                                 restoreState = true
                             }
                         },
-                        icon = tab.icon,
+                        icon = {
+                            if (tab.route == "capture" && outboxPending > 0) {
+                                BadgedBox(badge = { Badge { Text("$outboxPending") } }) {
+                                    tab.icon()
+                                }
+                            } else {
+                                tab.icon()
+                            }
+                        },
                         label = { Text(tab.label) },
                     )
                 }
@@ -207,6 +223,7 @@ fun AppShell(
                             "today" -> TodayScreen(container)
                             "capture" -> CaptureScreen(
                                 apiFactory = container.apiFactory,
+                                outbox = container.captureOutbox,
                                 deepLink = captureLink,
                                 onDeepLinkConsumed = onCaptureLinkConsumed,
                             )
