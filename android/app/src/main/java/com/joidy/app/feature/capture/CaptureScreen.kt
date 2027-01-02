@@ -58,6 +58,7 @@ import com.joidy.app.ui.theme.joidy
  *
  * [deepLink] carries a `joidy-capture://<kind>` URI from a launcher shortcut
  * ([CaptureShortcuts]); it is consumed once so tab switches don't re-fire it.
+ * [onViewAllNotes] jumps to the notes tab (#2795); null hides the link.
  */
 @Composable
 fun CaptureScreen(
@@ -65,6 +66,7 @@ fun CaptureScreen(
     outbox: CaptureOutbox,
     deepLink: String? = null,
     onDeepLinkConsumed: () -> Unit = {},
+    onViewAllNotes: (() -> Unit)? = null,
 ) {
     val vm: CaptureViewModel = viewModel(
         factory = viewModelFactory {
@@ -192,6 +194,17 @@ fun CaptureScreen(
                     onRetry = vm::retryEntry,
                     onRemove = vm::removeEntry,
                 )
+            }
+
+            if (onViewAllNotes != null) {
+                Spacer(Modifier.height(8.dp))
+                JoidyButton(
+                    onClick = onViewAllNotes,
+                    variant = JoidyButtonVariant.Ghost,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("View all notes")
+                }
             }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))

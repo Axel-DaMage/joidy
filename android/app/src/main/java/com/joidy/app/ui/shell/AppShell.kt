@@ -13,6 +13,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -47,10 +48,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import com.joidy.app.AppContainer
 import com.joidy.app.data.ServerProfile
 import com.joidy.app.feature.capture.CaptureOutbox
@@ -58,6 +61,9 @@ import com.joidy.app.feature.capture.CaptureScreen
 import com.joidy.app.feature.chat.ChatScreen
 import com.joidy.app.feature.focus.FocusScreen
 import com.joidy.app.feature.lock.LockSettingsDialog
+import com.joidy.app.feature.notes.NoteDetailScreen
+import com.joidy.app.feature.notes.NotesRepository
+import com.joidy.app.feature.notes.NotesScreen
 import com.joidy.app.feature.permissions.PermissionCenterScreen
 import com.joidy.app.feature.settings.ThemeSettingsDialog
 import com.joidy.app.feature.timers.TimerOverlay
@@ -80,6 +86,9 @@ private data class Tab(
 private val TABS = listOf(
     Tab("focus", "Focus", { Icon(Icons.Filled.PlayArrow, contentDescription = null) }, "#2735"),
     Tab("capture", "Capture", { Icon(Icons.Filled.Add, contentDescription = null) }, "#2736"),
+    // Notes sits next to Capture — capture's "view all notes" links here
+    // (#2795). Five tabs is still fine for M3 NavigationBar.
+    Tab("notes", "Notes", { Icon(Icons.AutoMirrored.Filled.List, contentDescription = null) }, "#2795"),
     Tab("today", "Today", { Icon(Icons.Filled.DateRange, contentDescription = null) }, "#2737"),
     Tab("chat", "Chat", { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null) }, "#2736"),
 )
@@ -99,6 +108,10 @@ fun AppShell(
 ) {
     val navController = rememberNavController()
     val scope = rememberCoroutineScope()
+    // Notes gateway (#2795): shared between the list tab and the detail route
+    // so saves/deletes revalidate the list via NotesRepository.changes. The
+    // #2794 sync engine will put its Room cache behind this same surface.
+    val notesRepo = remember(container.apiFactory) { NotesRepository(container.apiFactory) }
     val wsState by container.wsClient.connection.collectAsStateWithLifecycle()
     // Offline capture queue (#2777): badge the Capture tab with the number of
     // sends still waiting to go out.
@@ -279,6 +292,21 @@ fun AppShell(
                                 outbox = container.captureOutbox,
                                 deepLink = captureLink,
                                 onDeepLinkConsumed = onCaptureLinkConsumed,
+                                onViewAllNotes = {
+                                    navController.navigate("notes") {
+                                        popUpTo(navController.graph.findStartDestination().id) {
+                                            saveState = true
+                                        }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                },
+                            )
+                            "notes" -> NotesScreen(
+                                repo = notesRepo,
+                                onOpenNote = { id ->
+                                    navController.navigate("note/$id") { launchSingleTop = true }
+                                },
                             )
                             "chat" -> ChatScreen(
                                 profile = profile,
@@ -291,6 +319,21 @@ fun AppShell(
                 // Hidden timers destination (#2738): notification deep-links
                 // and the overlay chip, not a bottom-nav tab.
                 composable("timer") { TimerScreen(container.timers) }
+                // Note reader/editor (#2795): reached from the notes tab,
+                // wikilink hops, and "note/<id>" deep-link routes.
+                composable(
+                    route = "note/{noteId}",
+                    arguments = listOf(navArgument("noteId") { type = NavType.IntType }),
+                ) { backStackEntry ->
+                    NoteDetailScreen(
+                        repo = notesRepo,
+                        noteId = backStackEntry.arguments?.getInt("noteId") ?: return@composable,
+                        onBack = { navController.popBackStack() },
+                        onOpenNote = { id ->
+                            navController.navigate("note/$id") { launchSingleTop = true }
+                        },
+                    )
+                }
                 // Guided permission center (#2784): overflow-menu destination,
                 // also deep-linked from Focus Mode's grant card.
                 composable("permissions") {
