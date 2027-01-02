@@ -50,7 +50,17 @@ const DEFAULT_CONFIG: FocusModeConfig = {
 
 const STORAGE_KEY = 'joidy-focus-mode-config';
 
+/** How a live focus session presents itself (#2757):
+ *  - `immersive`: the classic fullscreen takeover (overlay + zen sidebar +
+ *    nav guard + notification queueing + distraction tracking).
+ *  - `widget`: a floating bottom card — the app stays fully usable. Used by
+ *    Learning Paths study sessions, which must not lock the UI the user is
+ *    studying in. Session sync, the pomodoro link and concept_id evidence
+ *    behave identically in both modes. */
+export type FocusSessionMode = 'immersive' | 'widget';
+
 export const isActive = writable(false);
+export const sessionMode = writable<FocusSessionMode>('immersive');
 export const config = writable<FocusModeConfig>(DEFAULT_CONFIG);
 export const queuedNotifications = writable<QueuedNotification[]>([]);
 export const focusSession = writable<FocusSession>({
@@ -163,7 +173,8 @@ export function queueNotificationIfActive(
   type: QueuedNotification['type'] = 'info',
   href?: string
 ) {
-  if (!get(isActive)) {
+  // Widget-mode sessions don't capture the UI — toasts render normally.
+  if (!get(isActive) || get(sessionMode) === 'widget') {
     showNotification(message, type, href);
     return;
   }
@@ -201,7 +212,12 @@ function deactivateZenMode() {
   }
 }
 
-export function startFocusMode(noteId?: string, durationMins?: number, conceptId?: number) {
+export function startFocusMode(
+  noteId?: string,
+  durationMins?: number,
+  conceptId?: number,
+  mode: FocusSessionMode = 'immersive'
+) {
   // The pomodoro prefs are the single source of truth for the default
   // session length; durationMins is a one-off override (e.g. the ritual's
   // launch step lets the user pick the first pomodoro length).
@@ -239,7 +255,9 @@ export function startFocusMode(noteId?: string, durationMins?: number, conceptId
     startTimer();
   }
 
-  activateZenMode();
+  // Zen mode (sidebar collapse) belongs to the immersive takeover — a widget
+  // session leaves the app chrome alone (#2757).
+  if (mode === 'immersive') activateZenMode();
 
   // Re-entering focus mid-session (e.g. re-launch from the status bar) keeps
   // the running session's identity — a second POST /focus/sessions would mint
@@ -268,6 +286,7 @@ export function startFocusMode(noteId?: string, durationMins?: number, conceptId
     xpEarned: alreadyActive ? get(focusSession).xpEarned : 0,
   });
   queuedNotifications.set([]);
+  sessionMode.set(mode);
   isActive.set(true);
   logger.info(
     `[focusMode] Started focus session (${dur} min)${noteId ? ` for note ${noteId}` : ''}${linkedConceptId != null ? ` linked to concept ${linkedConceptId}` : ''}${isSessionActive || engineActive ? ' (preserving timer state)' : ''}`
@@ -302,6 +321,7 @@ export function stopFocusMode(options?: { stopTimer?: boolean; status?: FocusSes
   deactivateZenMode();
   deliverQueuedNotifications();
   isActive.set(false);
+  sessionMode.set('immersive');
   abandonConfirmOpen.set(false);
   pendingAbandonTarget.set(null);
   resetDistractionState();
@@ -482,7 +502,8 @@ function resetDistractionState() {
 }
 
 export function recordDistraction(type: FocusEventType, metadata?: Record<string, unknown>) {
-  if (!get(isActive)) return;
+  // Widget-mode sessions mint no distraction events (#2757).
+  if (!get(isActive) || get(sessionMode) !== 'immersive') return;
   const now = Date.now();
   if (now - (lastEventAt[type] ?? -Infinity) < EVENT_DEDUP_MS) return;
   lastEventAt[type] = now;
@@ -524,7 +545,9 @@ function sendFocusNag() {
 }
 
 function handleAway() {
-  if (!get(isActive) || awaySince !== null) return;
+  // Distraction episodes belong to immersive lockdown — a widget-mode study
+  // session expects the user to keep working across apps (#2757).
+  if (!get(isActive) || get(sessionMode) !== 'immersive' || awaySince !== null) return;
   awaySince = Date.now();
   recordDistraction('blur');
   sendFocusNag();
@@ -622,6 +645,7 @@ function resetFocusSessionState() {
   clearActiveSessionRecord();
   resetDistractionState();
   isActive.set(false);
+  sessionMode.set('immersive');
   focusSession.set({
     startTime: null,
     duration: get(config).duration,

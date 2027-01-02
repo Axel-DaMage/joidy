@@ -3,10 +3,11 @@
   import { onDestroy, onMount } from 'svelte';
   import { backdropIn, dialogIn, enter } from '$lib/utils/motion';
   import { goto } from '$app/navigation';
-  import { Target, TriangleAlert, EyeOff, X } from '$lib/icons';
+  import { Maximize, Pause, Play, Target, TriangleAlert, EyeOff, X } from '$lib/icons';
   import {
     isActive,
     focusSession,
+    sessionMode,
     queuedNotifications,
     stopFocusMode,
     distractionCount,
@@ -64,7 +65,7 @@
   // burned ~86k reactive updates/day even when focus mode was never
   // opened (#1548).
   $effect(() => {
-    if (!$isActive) return;
+    if (!$isActive || $sessionMode !== 'immersive') return;
     updateFocusClock();
     // Visibility-gated on top of $isActive: hidden tabs don't tick (#2532).
     return everyWhenVisible(updateFocusClock, 1000);
@@ -76,6 +77,13 @@
   const progress = $derived($secondsLeft / $totalSec);
   const dashOffset = $derived(CIRC * (1 - progress));
   const timerParts = $derived(getTimerParts($secondsLeft));
+  // Compact readout for the widget card (#2757) — same h:mm:ss formatting the
+  // study panel uses.
+  const timeLeft = $derived(
+    timerParts.h > 0
+      ? `${timerParts.hours}:${timerParts.minutes}:${timerParts.seconds}`
+      : `${timerParts.minutes}:${timerParts.seconds}`
+  );
 
   const PHASE_LABEL: Record<string, string> = $derived({
     work: $t('pomodoro.phase.work'),
@@ -101,7 +109,7 @@
 
   $effect(() => {
     const noteId = $focusSession?.noteId ?? null;
-    if (!$isActive || !noteId) {
+    if (!$isActive || !noteId || $sessionMode !== 'immersive') {
       if (!noteId) focusNote = null;
       return;
     }
@@ -193,8 +201,9 @@
 
   // Esc opens the explicit abandon confirmation; while it is open, Esc is the
   // dialog's safe "stay focused" path — there is still no silent exit (#1912).
+  // Widget-mode sessions don't own the keyboard: Esc belongs to the page.
   function handleKeydown(e: KeyboardEvent) {
-    if (!$isActive) return;
+    if (!$isActive || $sessionMode !== 'immersive') return;
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
@@ -229,6 +238,7 @@
 </script>
 
 {#if $isActive}
+  {#if $sessionMode === 'immersive'}
   <div
     class="focus-overlay"
     role="dialog"
@@ -399,42 +409,100 @@
         </div>
       {/if}
     </footer>
+  </div>
+  {:else}
+    <!-- Widget mode (#2757): the session runs as a floating bottom card —
+         no overlay, no keyboard capture, no nav guard. The user keeps
+         studying in the app while the linked pomodoro counts; the same
+         pomodoro mirror also surfaces in the status-bar timers widget. -->
+    <div
+      class="focus-widget"
+      role="dialog"
+      aria-label={$t('focus.modeLabel')}
+      tabindex="-1"
+      in:enter={{ y: 8 }}
+    >
+      {#if completed}
+        <div class="fw-done">
+          <Target size={14} />
+          <span class="fw-done-xp mono">+{earnedXp} XP</span>
+        </div>
+      {:else}
+        <span class="fw-title">
+          <Target size={12} />
+          <span class="fw-title-text">{activeNoteTitle ?? $t('focus.session')}</span>
+        </span>
+        <span class="fw-time mono" role="timer" aria-label={PHASE_LABEL[$phase] ?? ''}>
+          {timeLeft}
+        </span>
+        <span class="fw-phase mono">{PHASE_LABEL[$phase] ?? ''}</span>
+        <div class="fw-actions">
+          <button
+            type="button"
+            class="fw-btn"
+            onclick={toggleTimer}
+            aria-label={$running ? $t('timers.timer.pause') : $t('timers.timer.resume')}
+            title={$running ? $t('timers.timer.pause') : $t('timers.timer.resume')}
+          >
+            {#if $running}<Pause size={12} />{:else}<Play size={12} />{/if}
+          </button>
+          <button
+            type="button"
+            class="fw-btn"
+            onclick={() => sessionMode.set('immersive')}
+            aria-label={$t('focus.expand')}
+            title={$t('focus.expand')}
+          >
+            <Maximize size={12} />
+          </button>
+          <button
+            type="button"
+            class="fw-btn fw-stop"
+            onclick={handleExit}
+            aria-label={$t('focus.exit')}
+            title={$t('focus.exit')}
+          >
+            <X size={12} />
+          </button>
+        </div>
+      {/if}
+    </div>
+  {/if}
 
-    <!-- Explicit abandon confirmation (#1912): Esc, the exit button and the
-         navigation guard all land here — there is no silent way out. Rendered
-         inside the overlay because it sits above --z-modal. -->
-    {#if $abandonConfirmOpen}
+  <!-- Explicit abandon confirmation (#1912): Esc, the exit button and the
+       navigation guard all land here — there is no silent way out. Shared by
+       both presentation modes; it sits above --z-modal on its own layer. -->
+  {#if $abandonConfirmOpen}
+    <div
+      class="abandon-scrim"
+      in:backdropIn
+      role="presentation"
+    >
       <div
-        class="abandon-scrim"
-        in:backdropIn
-        role="presentation"
+        class="abandon-card"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="abandon-title"
+        aria-describedby="abandon-desc"
+        {@attach fromAction(focusTrap, () => ({ initialFocus: '.abandon-actions .btn', restoreFocus: false }))}
+        in:dialogIn
       >
-        <div
-          class="abandon-card"
-          role="alertdialog"
-          aria-modal="true"
-          aria-labelledby="abandon-title"
-          aria-describedby="abandon-desc"
-          {@attach fromAction(focusTrap, () => ({ initialFocus: '.abandon-actions .btn', restoreFocus: false }))}
-          in:dialogIn
-        >
-          <div class="abandon-icon"><TriangleAlert size={22} /></div>
-          <h2 id="abandon-title" class="abandon-title">{$t('focus.abandonTitle')}</h2>
-          <p id="abandon-desc" class="abandon-desc">
-            {$t('focus.abandonDesc', { values: { count: $distractionCount } })}
-          </p>
-          <div class="abandon-actions">
-            <button class="btn" type="button" onclick={cancelAbandon}>
-              {$t('focus.abandonStay')}
-            </button>
-            <button class="btn abandon-danger" type="button" onclick={handleConfirmAbandon}>
-              {$t('focus.abandonConfirm')}
-            </button>
-          </div>
+        <div class="abandon-icon"><TriangleAlert size={22} /></div>
+        <h2 id="abandon-title" class="abandon-title">{$t('focus.abandonTitle')}</h2>
+        <p id="abandon-desc" class="abandon-desc">
+          {$t('focus.abandonDesc', { values: { count: $distractionCount } })}
+        </p>
+        <div class="abandon-actions">
+          <button class="btn" type="button" onclick={cancelAbandon}>
+            {$t('focus.abandonStay')}
+          </button>
+          <button class="btn abandon-danger" type="button" onclick={handleConfirmAbandon}>
+            {$t('focus.abandonConfirm')}
+          </button>
         </div>
       </div>
-    {/if}
-  </div>
+    </div>
+  {/if}
 {/if}
 
 <style>
@@ -739,8 +807,9 @@
 
   /* ── Abandon confirmation (#1912) ── */
   .abandon-scrim {
-    position: absolute;
+    position: fixed;
     inset: 0;
+    z-index: var(--z-tooltip);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -791,5 +860,102 @@
     background: var(--error);
     border-color: var(--error);
     color: var(--surface);
+  }
+
+  /* ── Widget mode (#2757) — floating bottom card in the same fixed-overlay
+     family as .sticky-note-panel / .update-toast-stack. ── */
+  .focus-widget {
+    position: fixed;
+    right: var(--s4);
+    bottom: calc(var(--statusbar-h) + var(--s3));
+    z-index: var(--z-dropdown);
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    max-width: calc(100vw - var(--s6));
+    padding: var(--s2) var(--s3);
+    background: var(--elevated);
+    border: 1px solid var(--xp);
+    border-radius: var(--r);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    color: var(--text-secondary);
+  }
+  /* ≤768px the statusbar is hidden and the nav rail becomes the bottom bar —
+     lift the card above it (mirrors .sticky-note-panel). */
+  @media (max-width: 768px) {
+    .focus-widget {
+      bottom: calc(60px + var(--s3) + env(safe-area-inset-bottom, 0px));
+    }
+  }
+  @media (max-height: 500px) and (orientation: landscape) {
+    .focus-widget {
+      bottom: var(--s3);
+    }
+  }
+
+  .fw-title {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s1_5);
+    color: var(--xp);
+    min-width: 0;
+  }
+  .fw-title-text {
+    color: var(--text-secondary);
+    font-size: 11px;
+    max-width: 140px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .fw-time {
+    font-size: 13px;
+    color: var(--text-primary);
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+  }
+  .fw-phase {
+    font-size: 9px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
+  .fw-actions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .fw-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border: none;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    transition:
+      color var(--t-fast),
+      background var(--t-fast);
+  }
+  .fw-btn:hover {
+    color: var(--text-primary);
+    background: var(--surface-hover);
+  }
+  .fw-btn.fw-stop:hover {
+    color: var(--error);
+  }
+  .fw-done {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s1_5);
+    color: var(--xp);
+  }
+  .fw-done-xp {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--xp);
   }
 </style>
