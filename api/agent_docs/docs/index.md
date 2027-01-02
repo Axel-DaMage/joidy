@@ -67,6 +67,7 @@ Joidy es un sistema personal de gestión del conocimiento que integra:
 | 26 | [Importar desde Notion](import.md) | Importador de exports "Markdown & CSV" de Notion al vault |
 | 27 | [Agent Skill Packs](agent-skills.md) | Packs de conocimiento del agente (vault/dominio/producto), endpoint `/agent/docs` y gate de drift (#2550) |
 | 28 | [Share Tunnel](share-tunnel.md) | Ingress público solo-para-compartir (#2572): túnel efímero `*.trycloudflare.com`, whitelist de rutas y ciclo de vida |
+| 29 | [Android](android.md) | Cliente Android: canal de distribución (GitHub Releases), sideload y comprobación de actualizaciones en la app |
 
 ### Architecture Decision Records
 
