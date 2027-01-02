@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Joidy is self-hosted: on a home LAN or tailnet the server may legitimately
+  be plain HTTP. Android's network-security config cannot express
+  "RFC1918 / *.local / *.ts.net only", so cleartext stays permitted at the
+  platform level and the real policy is enforced in code — CleartextPolicy
+  plus the CleartextGate OkHttp interceptor refuse HTTP to non-private hosts
+  before a byte hits the wire.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

@@ -1,0 +1,266 @@
+package com.joidy.app.ui.shell
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.joidy.app.AppContainer
+import com.joidy.app.data.ServerProfile
+import com.joidy.app.feature.capture.CaptureScreen
+import com.joidy.app.feature.chat.ChatScreen
+import com.joidy.app.feature.focus.FocusScreen
+import com.joidy.app.feature.timers.TimerOverlay
+import com.joidy.app.feature.timers.TimerScreen
+import com.joidy.app.feature.timers.TimerService
+import com.joidy.app.feature.today.TodayScreen
+import com.joidy.app.net.WsClient
+import kotlinx.coroutines.launch
+
+private data class Tab(
+    val route: String,
+    val label: String,
+    val icon: @Composable () -> Unit,
+    val featureIssue: String,
+)
+
+private val TABS = listOf(
+    Tab("focus", "Focus", { Icon(Icons.Filled.PlayArrow, contentDescription = null) }, "#2735"),
+    Tab("capture", "Capture", { Icon(Icons.Filled.Add, contentDescription = null) }, "#2736"),
+    Tab("today", "Today", { Icon(Icons.Filled.DateRange, contentDescription = null) }, "#2737"),
+    Tab("chat", "Chat", { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null) }, "#2736"),
+)
+
+/**
+ * App shell: top bar (Joidy + active profile + WS status + menu) over a
+ * bottom-nav scaffold. Feature screens land in #2735–#2738 — this is the
+ * navigation skeleton and the realtime connection owner.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AppShell(
+    profile: ServerProfile,
+    container: AppContainer,
+    captureLink: String? = null,
+    onCaptureLinkConsumed: () -> Unit = {},
+) {
+    val navController = rememberNavController()
+    val scope = rememberCoroutineScope()
+    val wsState by container.wsClient.connection.collectAsStateWithLifecycle()
+    val profiles by container.profileStore.profiles.collectAsStateWithLifecycle(initialValue = emptyList())
+    var menuOpen by remember { mutableStateOf(false) }
+
+    // The /ws connection lives while the shell is shown — real-time events
+    // drive the surfaces added in later issues. While the timers service is
+    // foreground (#2738) it holds the connection for the notification bridge,
+    // so the shell only stops it when no service owns it.
+    LaunchedEffect(profile.id) {
+        container.wsClient.start()
+        container.timers.ensureService()
+    }
+    DisposableEffect(Unit) {
+        onDispose { if (!TimerService.isRunning) container.wsClient.stop() }
+    }
+
+    // Notification deep-links (#2738): a tapped notification lands here as a
+    // nav route ("timer", "today", "capture", …); consumed once.
+    LaunchedEffect(Unit) {
+        container.deepLinkRoute.collect { route ->
+            if (route != null) {
+                container.deepLinkRoute.value = null
+                runCatching { navController.navigate(route) { launchSingleTop = true } }
+            }
+        }
+    }
+
+    // A launcher-shortcut deep link targets the capture tab (#2736). Await a
+    // frame first so NavHost's graph is guaranteed set before navigating.
+    LaunchedEffect(captureLink) {
+        if (captureLink != null) {
+            withFrameNanos { }
+            navController.navigate("capture") { launchSingleTop = true }
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text("Joidy")
+                        Text(
+                            profile.name,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
+                actions = {
+                    ConnectionDot(wsState)
+                    IconButton(onClick = { menuOpen = true }) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = "Menu")
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        profiles.filter { it.id != profile.id }.forEach { p ->
+                            DropdownMenuItem(
+                                text = { Text("${p.name} — ${p.baseUrl}") },
+                                onClick = {
+                                    menuOpen = false
+                                    scope.launch { container.sessionManager.switchProfile(p) }
+                                },
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("Add server") },
+                            onClick = {
+                                menuOpen = false
+                                scope.launch { container.sessionManager.addServer() }
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Sign out") },
+                            onClick = {
+                                menuOpen = false
+                                scope.launch { container.sessionManager.logout(container.apiFactory) }
+                            },
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                ),
+            )
+        },
+        bottomBar = {
+            NavigationBar {
+                val backStackEntry by navController.currentBackStackEntryAsState()
+                val currentRoute = backStackEntry?.destination?.route
+                TABS.forEach { tab ->
+                    NavigationBarItem(
+                        selected = currentRoute == tab.route,
+                        onClick = {
+                            navController.navigate(tab.route) {
+                                popUpTo(navController.graph.findStartDestination().id) {
+                                    saveState = true
+                                }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
+                        icon = tab.icon,
+                        label = { Text(tab.label) },
+                    )
+                }
+            }
+        },
+    ) { padding ->
+        Box(Modifier.padding(padding)) {
+            NavHost(
+                navController = navController,
+                startDestination = TABS.first().route,
+            ) {
+                TABS.forEach { tab ->
+                    composable(tab.route) {
+                        when (tab.route) {
+                            "focus" -> FocusScreen()
+                            "today" -> TodayScreen(container)
+                            "capture" -> CaptureScreen(
+                                apiFactory = container.apiFactory,
+                                deepLink = captureLink,
+                                onDeepLinkConsumed = onCaptureLinkConsumed,
+                            )
+                            "chat" -> ChatScreen(
+                                profile = profile,
+                                apiFactory = container.apiFactory,
+                            )
+                            else -> PlaceholderScreen(label = tab.label, featureIssue = tab.featureIssue)
+                        }
+                    }
+                }
+                // Hidden timers destination (#2738): notification deep-links
+                // and the overlay chip, not a bottom-nav tab.
+                composable("timer") { TimerScreen(container.timers) }
+            }
+            TimerOverlay(
+                controller = container.timers,
+                onOpenTimer = { navController.navigate("timer") { launchSingleTop = true } },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ConnectionDot(state: WsClient.Connection) {
+    val color = when (state) {
+        WsClient.Connection.Connected -> MaterialTheme.colorScheme.primary
+        WsClient.Connection.Connecting -> MaterialTheme.colorScheme.secondary
+        WsClient.Connection.Disconnected -> MaterialTheme.colorScheme.error
+    }
+    Box(
+        Modifier
+            .padding(horizontal = 8.dp)
+            .size(10.dp)
+            .clip(CircleShape)
+            .background(color),
+    )
+}
+
+@Composable
+private fun PlaceholderScreen(label: String, featureIssue: String) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(label, style = MaterialTheme.typography.headlineMedium)
+        Text(
+            "This surface is implemented in $featureIssue.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+    }
+}

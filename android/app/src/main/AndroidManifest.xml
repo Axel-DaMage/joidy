@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- QR pairing scanner is optional: the manual-URL fallback keeps the app
+         usable on camera-less devices. -->
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- QR onboarding (#2734) -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Focus Mode DND control (#2735) -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <!-- Native notifications for timers/realtime events (#2738) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Timers + realtime bridge foreground service (#2738): the specialUse
+         type covers "holds an authenticated /ws connection + runs exact
+         pomodoro deadlines" — no better declared type exists. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <!-- ── Focus Mode (#2735) ────────────────────────────────────────────
+         PACKAGE_USAGE_STATS: foreground-app distraction detection (granted
+           via Settings → Usage access deep-link; never install-time).
+         FOREGROUND_SERVICE + _SPECIAL_USE: the session HUD / UsageStats
+           polling service. No WAKE_LOCK — distraction detection only needs
+           the CPU while the user is interacting with the device. -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+
+    <application
+        android:name=".JoidyApp"
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Joidy">
+
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- joidy-pair:// deep links — also fires when a pairing URL is
+                 opened from a browser instead of scanned in-app. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="joidy-pair" />
+            </intent-filter>
+        </activity>
+
+        <!-- #2738 — timers + realtime notification bridge. specialUse is the
+             only honest type for "persistent /ws connection + exact timer
+             deadlines"; Android 14 requires the subtype property. -->
+        <service
+            android:name=".feature.timers.TimerService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Pomodoro/focus countdown timers with exact alarms and the realtime WebSocket bridge that turns server events into native notifications" />
+        </service>
+
+        <receiver
+            android:name=".feature.timers.TimerAlarmReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".feature.timers.BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- ── Focus Mode (#2735) ───────────────────────────────────────
+             Session HUD + DND + UsageStats distraction monitor. specialUse
+             is the correct Android 14+ type: this is neither data sync nor
+             media — it is user-facing session enforcement. -->
+        <service
+            android:name=".feature.focus.FocusService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Focus Mode enforcement: polls the foreground app via UsageStats for distraction detection and manages Do Not Disturb for the session duration." />
+        </service>
+    </application>
+</manifest>

@@ -1,0 +1,41 @@
+package com.joidy.app
+
+import android.app.Application
+import android.content.Context
+import com.joidy.app.data.ProfileStore
+import com.joidy.app.data.TokenStore
+import com.joidy.app.feature.capture.CaptureShortcuts
+import com.joidy.app.feature.timers.TimerController
+import com.joidy.app.net.ApiFactory
+import com.joidy.app.net.SessionManager
+import com.joidy.app.net.WsClient
+import kotlinx.coroutines.flow.MutableStateFlow
+
+class JoidyApp : Application() {
+
+    lateinit var container: AppContainer
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        container = AppContainer(this)
+        // Launcher quick actions (#2736): "New note" / "Check-in" deep-link
+        // into the capture tab via joidy-capture:// intents on MainActivity.
+        CaptureShortcuts.register(this)
+    }
+}
+
+/** Manual service locator — the app is deliberately small; no DI framework. */
+class AppContainer(context: Context) {
+    val appContext: Context = context.applicationContext
+    val profileStore = ProfileStore(appContext)
+    val tokenStore = TokenStore(appContext)
+    val sessionManager = SessionManager(profileStore, tokenStore)
+    val apiFactory = ApiFactory(profileStore, tokenStore, sessionManager)
+    val wsClient = WsClient(profileStore, tokenStore, sessionManager, apiFactory)
+    val timers = TimerController(appContext)
+
+    /** Notification deep-links (#2738): MainActivity writes the tapped
+     *  notification's target route; AppShell consumes + clears it. */
+    val deepLinkRoute = MutableStateFlow<String?>(null)
+}

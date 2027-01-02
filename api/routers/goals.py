@@ -1159,6 +1159,15 @@ def complete_goal(
         user_id=user_id,
     )
     db.commit()
+    # Realtime fan-out (#2738): the Android companion maps this broadcast to a
+    # native notification. Best-effort — a dropped frame never fails the
+    # completion itself (matches the xp_gained broadcast inside process_event).
+    try:
+        from routers.websocket import broadcast_goal_completed
+
+        broadcast_goal_completed(goal.id, goal.title, user_id=user_id)
+    except Exception:
+        logger.warning("Failed to broadcast goal_completed", exc_info=True)
     # Ritual wiring (#1816): if this goal is the primary of today's completed
     # Startup plan, pay ``ritual_primary_completed`` (dedup-keyed per ritual day).
     ritual_service.award_primary_completion(db, goal_id=goal_id, user_id=user_id)

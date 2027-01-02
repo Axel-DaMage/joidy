@@ -379,6 +379,24 @@ async def notify_streak_updated(streak: int, user_id: int = 1) -> None:
     )
 
 
+async def notify_goal_completed(goal_id: int, title: str, user_id: int = 1) -> None:
+    """Broadcast goal completion to the owner's clients (#2738).
+
+    Emitted by POST /goals/{id}/complete so connected devices (Android
+    companion, web sessions) can surface a real-time notification. The
+    companion maps it to a native notification deep-linking the Today tab;
+    ``xp_gained`` still carries the XP side of the same event.
+    """
+    await manager.broadcast(
+        {
+            "type": "goal_completed",
+            "goal_id": goal_id,
+            "title": title,
+        },
+        user_id=user_id,
+    )
+
+
 async def notify_vault_synced(note_id: int, title: str, source_path: str | None = None, user_id: int = 1) -> None:
     """Broadcast a vault-synced note to the note owner's clients (#73, #2591).
 
@@ -438,6 +456,11 @@ def broadcast_xp_gained(xp: int, total_xp: int, level: int | None = None, user_i
 def broadcast_streak_updated(streak: int, user_id: int = 1) -> None:
     """Synchronous trigger to broadcast streak update."""
     _schedule_broadcast(notify_streak_updated(streak, user_id))
+
+
+def broadcast_goal_completed(goal_id: int, title: str, user_id: int = 1) -> None:
+    """Synchronous trigger to broadcast goal completion (#2738)."""
+    _schedule_broadcast(notify_goal_completed(goal_id, title, user_id))
 
 
 def broadcast_vault_synced(note_id: int, title: str, source_path: str | None = None, user_id: int = 1) -> None:
