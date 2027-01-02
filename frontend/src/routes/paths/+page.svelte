@@ -36,7 +36,7 @@
 
   // Active paths (started or actionable) float to the top, most progressed
   // first; untouched paths keep catalog order below.
-  let sortedPaths = $derived(
+  const sortedPaths = $derived(
     [...(data?.paths ?? [])].sort((a, b) => {
       const aActive = a.mastered_count > 0 || a.available_count > 0;
       const bActive = b.mastered_count > 0 || b.available_count > 0;
