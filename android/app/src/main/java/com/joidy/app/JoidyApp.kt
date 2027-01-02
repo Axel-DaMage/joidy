@@ -2,6 +2,7 @@ package com.joidy.app
 
 import android.app.Application
 import android.content.Context
+import com.joidy.app.data.LockStore
 import com.joidy.app.data.ProfileStore
 import com.joidy.app.data.ThemeStore
 import com.joidy.app.data.TokenStore
@@ -32,6 +33,10 @@ class AppContainer(context: Context) {
     val appContext: Context = context.applicationContext
     val profileStore = ProfileStore(appContext)
     val themeStore = ThemeStore(appContext)
+    // Biometric app lock (#2778): LockStore persists the opt-in flag,
+    // AppLockController owns the in-memory locked state.
+    val lockStore = LockStore(appContext)
+    val appLock = com.joidy.app.feature.lock.AppLockController(lockStore)
     val tokenStore = TokenStore(appContext)
     val sessionManager = SessionManager(profileStore, tokenStore)
     val apiFactory = ApiFactory(profileStore, tokenStore, sessionManager)
