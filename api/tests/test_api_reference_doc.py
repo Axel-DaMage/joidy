@@ -27,5 +27,5 @@ def test_api_md_endpoint_index_is_current():
 
 def test_every_route_module_is_listed():
     rendered = gen.render(gen.load_schema())
-    for prefix in ("/focus/", "/ritual/", "/inbox/", "/telegram/", "/achievements/", "/analytics/", "/calendar/"):
+    for prefix in ("/focus/", "/ritual/", "/inbox/", "/achievements/", "/analytics/", "/calendar/"):
         assert f"`{prefix}" in rendered, prefix

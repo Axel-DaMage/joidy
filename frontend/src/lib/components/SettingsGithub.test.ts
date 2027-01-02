@@ -58,8 +58,6 @@ function makeConfig(): SystemConfig {
     openai_base_url: '',
     llm_model: '',
     embedding_model: '',
-    telegram_bot_token: '',
-    telegram_allowed_user_id: '',
     git_sync_enabled: 'false',
     git_sync_commit_interval: '900',
     git_sync_push_interval: '3600',

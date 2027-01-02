@@ -38,7 +38,6 @@ Endpoints without a user JWT (the `Auth` column shows `No`):
 | `GET /integrations/{google,strava,spotify}/callback`, `GET /integrations/gmail/accounts/callback` | OAuth browser redirects, verified by the signed `state` parameter |
 | `POST /integrations/github/webhook` | `X-Hub-Signature-256` HMAC |
 | `GET`/`POST /integrations/strava/webhook` | Strava subscription verify token |
-| `POST /telegram/webhook` | Telegram secret-token header |
 | `POST /webhook/vault` (deprecated alias `POST /webhook/obsidian`) | Shared secret, JWT fallback |
 | `WS /ws` | `Sec-WebSocket-Protocol` subprotocol `["bearer", token]` — the JWT is verified in the WebSocket handshake itself, not by the HTTP auth middleware (WebSocket routes are not in the OpenAPI schema). `?token=` query credentials are rejected (#1285); non-loopback clients need a valid token even in dev (#1282); the resolved account's `users` row is re-checked at handshake so deactivated/deleted accounts lose access (#2674) |
 
@@ -73,7 +72,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 <!-- BEGIN GENERATED ENDPOINTS (api/scripts/gen_api_reference.py) -->
 <!-- Do not edit by hand: run `make api-docs` to regenerate. -->
 
-367 operations in 47 groups (grouped by OpenAPI tag; integrations by provider).
+360 operations in 46 groups (grouped by OpenAPI tag; integrations by provider).
 
 ### core
 
@@ -606,18 +605,6 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | POST | `/tags/` | JWT | Create Tag | — | `TagCreate` | (201) |
 | PUT | `/tags/{tag_id}/parent` | JWT | Set Parent | `parent_id` | — | — |
 | GET | `/tags/graph` | JWT | Get Tag Graph | — | — | — |
-
-### telegram
-
-| Method | Path | Auth | Summary | Query | Body | Response |
-|--------|------|------|---------|-------|------|----------|
-| POST | `/telegram/webhook` | No | Receive a Telegram update. Always answers 200 once authenticated by secret so Telegram does not retry deliveries we already processed. | — | — | — |
-| PUT | `/telegram/webhook` | JWT | Register `url` as the Telegram webhook via `setWebhook`. | — | `WebhookUrl` | — |
-| DELETE | `/telegram/webhook` | JWT | Remove the registered Telegram webhook. | — | — | — |
-| GET | `/telegram/status` | JWT | Report whether the bot is configured (no secrets disclosed). | — | — | — |
-| GET | `/telegram/link` | JWT | Whether the caller has a Telegram account linked. | — | — | — |
-| POST | `/telegram/link` | JWT | Mint a `/link` code for the caller. | — | — | — |
-| DELETE | `/telegram/link` | JWT | Remove the caller's Telegram link. | — | — | — |
 
 ### upload
 

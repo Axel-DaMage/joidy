@@ -35,7 +35,6 @@ def _full_handler(request: httpx.Request) -> httpx.Response:
             "contacts_write": None,
         },
         "/integrations/github/status": {"connected": False},
-        "/telegram/status": {"configured": False},
         "/integrations/strava/status": {"connected": False},
         "/integrations/spotify/status": {"connected": False},
     }
@@ -51,7 +50,7 @@ def test_status_aggregates_all_integrations(invoke, api):
     assert result.exit_code == 0, combined(result)
 
     data = output_json(result)
-    assert set(data) == {"google", "calendar", "gmail", "contacts", "github", "telegram", "strava", "spotify"}
+    assert set(data) == {"google", "calendar", "gmail", "contacts", "github", "strava", "spotify"}
     assert data["google"]["connected"] is False
     assert data["gmail"]["accounts"] == []
     assert data["contacts"]["contacts_read"] is None
@@ -63,7 +62,6 @@ def test_status_aggregates_all_integrations(invoke, api):
         "/integrations/gmail/status",
         "/integrations/contacts/status",
         "/integrations/github/status",
-        "/telegram/status",
         "/integrations/strava/status",
         "/integrations/spotify/status",
     }
@@ -82,14 +80,13 @@ def test_list_integrations(invoke, api):
     result = invoke("integrations", "list")
     assert result.exit_code == 0, combined(result)
     rows = output_json(result)
-    assert len(rows) == 8
+    assert len(rows) == 7
     assert {r["name"] for r in rows} == {
         "google",
         "calendar",
         "gmail",
         "contacts",
         "github",
-        "telegram",
         "strava",
         "spotify",
     }

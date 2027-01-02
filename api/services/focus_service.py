@@ -283,13 +283,11 @@ def _mark_nag_attempt(db: Session, session: FocusSession) -> None:
 
 
 async def send_distraction_nag(db: Session, user_id: int, session: FocusSession) -> bool:
-    """Best-effort "you left focus mode" nag over every configured channel.
+    """Best-effort "you left focus mode" nag over Web Push.
 
-    Web Push (all subscriptions) + Telegram (when the bot is configured and
-    restricted to a known user id, which doubles as the private chat id).
     Never raises — a notification outage must not fail the event request.
     Server-side throttling lives in the JSON ledger so retried/offline events
-    cannot spam push/Telegram channels.
+    cannot spam the push channel.
     """
     if _nag_recently_attempted(session):
         return False
@@ -311,20 +309,6 @@ async def send_distraction_nag(db: Session, user_id: int, session: FocusSession)
             sent = True
         except Exception:
             logger.warning("Focus nag: web push failed", exc_info=True)
-
-    try:
-        from services import telegram_service
-
-        # Per-user Telegram routing (#2594): the nag goes to the user's
-        # claimed link chat; the env allowlist stays the fallback.
-        chat_id = telegram_service.chat_id_for_user(db, user_id)
-        if telegram_service.is_configured() and chat_id is not None:
-            try:
-                sent = await telegram_service.send_message(chat_id, f"⚠️ {body}") or sent
-            except Exception:
-                logger.warning("Focus nag: telegram send failed", exc_info=True)
-    except Exception:
-        logger.warning("Focus nag: telegram channel unavailable", exc_info=True)
 
     return sent
 

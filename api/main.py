@@ -53,7 +53,6 @@ from routers import (
     sync,
     system,
     tags,
-    telegram,
     upload,
     user_settings,
     users,
@@ -63,7 +62,6 @@ from routers import (
 )
 from routers.integrations import contacts, github, gmail, google, spotify, strava
 from routers.integrations import health as integration_health
-from services import telegram_service
 from services.auth_service import (
     _connection_host,
     _effective_auth_password,
@@ -289,11 +287,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Startup warning (#2246): AUTH_PASSWORD is bcrypt-only — a non-bcrypt
     # value locks everyone out, so flag it at boot instead of at login time.
     warn_if_unusable_auth_password()
-
-    # Startup warning (#2143): a configured Telegram bot with no webhook
-    # guards is an unauthenticated write path — the endpoint refuses all
-    # deliveries, and this log tells the operator why.
-    telegram_service.warn_if_webhook_unguarded()
 
     # Run on a worker thread: init_db() blocks on pg_advisory_lock +
     # `alembic upgrade head`, and doing it inline froze the event loop for
@@ -660,14 +653,10 @@ app.include_router(websocket.router)
 app.include_router(vault_webhook.router)
 # Deprecated /webhook/obsidian alias kept for one release (#2492).
 app.include_router(vault_webhook.deprecated_router)
-# Telegram's servers call /telegram/webhook without a JWT; the webhook
-# verifies the secret header itself and management routes require auth
-# at the endpoint level (#1132).
-app.include_router(telegram.router)
 app.include_router(auth.router)
 # Sessions API (#2588): self-service routes are JWT-protected at router level;
 # the admin revocation route enforces its own role check per endpoint
-# (per-route auth, like telegram/google).
+# (per-route auth, like google).
 app.include_router(sessions.router, dependencies=[Depends(get_current_user)])
 app.include_router(sessions.admin_router)
 app.include_router(export.router, dependencies=[Depends(get_current_user)])

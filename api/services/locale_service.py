@@ -3,8 +3,8 @@
 The frontend stores the UI locale in the synced user-settings blob —
 ``PUT /user-settings/ui-preferences`` persists ``appearance.locale`` as a
 full BCP-47 tag (e.g. ``es-CL``) via ``ConfigRepository`` (#2568). Backend
-surfaces that emit user-facing text — AI prompts, Telegram replies,
-generated vault files — resolve that same pref here instead of staying
+surfaces that emit user-facing text — AI prompts, generated
+vault files — resolve that same pref here instead of staying
 hardcoded. Since the tenancy wave (#2594) the blob is namespaced per user
 (``user_settings:{user_id}:ui-preferences``), so the lookup is scoped to
 the requesting tenant.
@@ -86,8 +86,8 @@ def get_user_locale(db: Session, user_id: int = 1) -> str:
 def tr(locale: str | None, messages: dict[str, str]) -> str:
     """Pick ``messages[locale]`` with default-locale fallback.
 
-    Small lookup helper for per-surface string catalogs (Telegram replies,
-    generated vault text, AI fallback messages): ``{"es": ..., "en": ...}``
+    Small lookup helper for per-surface string catalogs (generated
+    vault text, AI fallback messages): ``{"es": ..., "en": ...}``
     keyed by the same base subtags as ``SUPPORTED_LOCALES``.
     """
     return messages.get(normalize_locale(locale)) or messages[DEFAULT_LOCALE]

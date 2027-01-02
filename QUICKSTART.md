@@ -116,7 +116,7 @@ estructura inicial en el primer arranque. Abre http://localhost:3000.
 | `GEMINI_API_KEY` | IA (chat, embeddings, resúmenes) | No — sin ella la IA queda desactivada |
 | `JOIDY_VAULT_PATH` | Ruta a un vault existente | No — sin ella Joidy usa su vault integrado auto-provisionado |
 | `GOOGLE_CLIENT_ID` / `SECRET` | Google propio (Gmail + scopes completos) | No — el cliente compartido cubre Calendar/Tasks/Contacts sin configurar nada |
-| `GITHUB_TOKEN`, `TELEGRAM_BOT_TOKEN` | Otras integraciones | No |
+| `GITHUB_TOKEN` | Otras integraciones | No |
 
 ### Primeros pasos en la app
 

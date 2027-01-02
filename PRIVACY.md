@@ -22,7 +22,7 @@ it is used, and when (if ever) it leaves your machine.
 - **No sale, no ads.** Your data is never sold, rented, or used for
   advertising.
 - **Third parties only on your request.** External services (Google, Gemini,
-  GitHub, Telegram, Spotify, Strava, AI providers) are contacted **only** when
+  GitHub, Spotify, Strava, AI providers) are contacted **only** when
   you explicitly configure the corresponding credentials. With no credentials
   configured, Joidy makes no third-party API calls at all.
 - **You are the data controller.** Because you host the software, you decide
@@ -40,7 +40,6 @@ Joidy stores the following user data, all of it inside your own deployment:
 | Google Calendar data (cached copy) | `google_calendar_events`, `google_calendar_sync_state`, `calendar_tasks` tables |
 | Gmail messages | read live via the Gmail API (`integrations/gmail`) — not stored locally; the legacy `email_messages` table (subject, sender, snippet, body text, labels) is dormant since #1508 and no longer written |
 | GitHub synced items | `github_repos`, `github_items`, `github_events` tables |
-| Telegram bot activity | `telegram_events` table (command, sender, status, response) |
 | AI chat history | `chat_sessions` table |
 | App settings, API keys, OAuth client secrets | the `.env` file on your host filesystem (git clone: `./.env`; system install: `~/.config/joidy/.env`) and the `system_config` table |
 | Session token, UI preferences | your browser's `localStorage` |
@@ -106,14 +105,6 @@ classification, semantic search or chat, the relevant note content is sent to
 the provider you configured. With Ollama, processing stays on your own host.
 With no AI key configured, this data never leaves your deployment.
 
-### Telegram
-
-Configured via `TELEGRAM_BOT_TOKEN`. When enabled, the bot registers an
-authenticated webhook (`POST /telegram/webhook`, verified with
-`TELEGRAM_WEBHOOK_SECRET`) and replies only to your
-`TELEGRAM_ALLOWED_USER_ID`. Message content sent to your bot is processed by
-Telegram under Telegram's own privacy policy.
-
 ### Spotify and Strava (scaffolded integrations)
 
 Configured via `SPOTIFY_CLIENT_ID/SECRET` and `STRAVA_CLIENT_ID/SECRET`.
@@ -130,7 +121,7 @@ are the third-party API calls listed above, each of which:
 - sends only the data required for the feature you invoked.
 
 Each third-party processor handles that data under its own privacy policy
-(Google, GitHub, Telegram, Spotify, Strava, your chosen AI provider).
+(Google, GitHub, Spotify, Strava, your chosen AI provider).
 
 - **Google consent screen:** when using the shared client, Google's
   authorization page shows "Joidy", an OAuth client operated by the project

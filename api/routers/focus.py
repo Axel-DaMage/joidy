@@ -1,7 +1,7 @@
 """Focus Mode v2 router (#1912, Phase 1).
 
 Sessions are client-keyed and idempotent; distraction events trigger a
-best-effort nag (web push + Telegram) that can never fail the request. The
+best-effort nag (web push) that can never fail the request. The
 ruleset endpoints serve the deterministic filter contract — rules are data
 for the future Tauri enforcement layer, not traffic the API filters.
 """

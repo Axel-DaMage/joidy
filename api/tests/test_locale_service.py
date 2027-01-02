@@ -24,7 +24,7 @@ def _clear_pref(db_session: Session) -> None:
     """Drop the ui-preferences row so resolution exercises the default.
 
     The savepoint fixture isolates tests, but the local SQLite fallback can
-    leak commits across tests (see test_telegram_service.py's note), so an
+    leak commits across tests, so an
     explicit delete keeps the "no pref" cases deterministic.
     """
     db_session.query(SystemConfig).filter(SystemConfig.key == _UI_PREFERENCES_STORAGE_KEY).delete()

@@ -106,7 +106,7 @@ class TestEvents:
     def test_nag_not_sent_when_unconfigured(self, client: TestClient):
         session = _start(client)
         res = client.post(f"/focus/sessions/{session['id']}/events", json={"type": "blur"})
-        # No VAPID key / Telegram token in tests → nothing to dispatch.
+        # No VAPID key in tests → nothing to dispatch.
         assert res.json()["nag_sent"] is False
 
     def test_nag_failure_does_not_fail_request(self, client: TestClient, monkeypatch):

@@ -104,13 +104,13 @@ def test_github_device_polling_redacts_exception_and_logs_traceback(client: Test
 def test_config_update_redacts_validation_and_write_env_exceptions(client: TestClient, persisted_env, caplog):
     sentinel = "not-a-number-leaked-token"
     with caplog.at_level(logging.WARNING, logger="routers.config"):
-        resp = client.post("/config", json={"telegram_allowed_user_id": sentinel})
+        resp = client.post("/config", json={"ritual_day_cutoff_hour": sentinel})
 
     assert resp.status_code == 400
-    assert resp.json()["detail"] == "Invalid value for 'telegram_allowed_user_id'"
+    assert resp.json()["detail"] == "Invalid value for 'ritual_day_cutoff_hour'"
     assert sentinel not in resp.text
     assert sentinel not in caplog.text
-    assert "TELEGRAM_ALLOWED_USER_ID" not in resp.text
+    assert "RITUAL_DAY_CUTOFF_HOUR" not in resp.text
 
     secret_sentinel = "sk-super-secret-value-with-bad-char!"
     caplog.clear()

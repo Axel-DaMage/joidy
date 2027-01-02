@@ -110,7 +110,7 @@ def test_validate_env_value_legacy_obsidian_names_still_validate():
         ("JOIDY_VAULT_PATH", "C:\\vault"),
         ("DAILY_NOTES_FOLDER", "/etc"),  # must stay relative
         ("DAILY_NOTES_FOLDER", "../outside"),
-        ("TELEGRAM_ALLOWED_USER_ID", "123abc"),
+        ("LLM_MAX_TOKENS", "123abc"),
         ("GOOGLE_REDIRECT_URI", "not-a-url"),
         ("GOOGLE_REDIRECT_URI", "ftp://example.com"),
         ("AI_SERVICE_ENABLED", "maybe"),
@@ -126,7 +126,7 @@ def test_validate_env_value_per_key_rejections(key, value):
 @pytest.mark.parametrize(
     "key,value",
     [
-        ("TELEGRAM_ALLOWED_USER_ID", "123456789"),
+        ("LLM_MAX_TOKENS", "123456789"),
         ("GOOGLE_REDIRECT_URI", "http://localhost:8000/integrations/google/callback"),
         ("OPENAI_BASE_URL", "https://api.stdcmpt.com/v1"),
         ("AI_SERVICE_ENABLED", "false"),
@@ -134,7 +134,7 @@ def test_validate_env_value_per_key_rejections(key, value):
         ("LLM_MODEL", "openrouter:anthropic/claude-3-opus"),
         ("GEMINI_API_KEY", "AIzaSy-aB_c.dEfG"),
         ("AUTH_PASSWORD", "$2b$12$LJ3m4y9Q2mQ0f8XwV1JkOeJ3m4y9Q2mQ0f8XwV1JkOeJ3m4y9Q2mQ0f"),
-        ("TELEGRAM_BOT_TOKEN", "123456:ABC-def_ghi"),
+        ("INTERNAL_SECRET", "123456:ABC-def_ghi"),
         ("UNKNOWN_KEY", "anything goes"),
         ("GEMINI_API_KEY", ""),  # empty = cleared, always allowed
     ],
@@ -162,9 +162,9 @@ def test_post_config_rejects_command_substitution(client: TestClient, persisted_
 
 
 def test_post_config_rejects_per_key_violations(client: TestClient, persisted_env):
-    resp = client.post("/config", json={"telegram_allowed_user_id": "not-a-number"})
+    resp = client.post("/config", json={"ritual_day_cutoff_hour": "not-an-hour"})
     assert resp.status_code == 400
-    assert "telegram_allowed_user_id" in resp.json()["detail"]
+    assert "ritual_day_cutoff_hour" in resp.json()["detail"]
     assert persisted_env.read_text() == ""
 
 

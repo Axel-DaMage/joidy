@@ -3110,8 +3110,6 @@ export const api = {
       openai_base_url?: string;
       llm_model?: string;
       embedding_model?: string;
-      telegram_bot_token?: string;
-      telegram_allowed_user_id?: string;
       ritual_day_cutoff_hour?: string;
       git_sync_enabled?: string;
       git_sync_commit_interval?: string;

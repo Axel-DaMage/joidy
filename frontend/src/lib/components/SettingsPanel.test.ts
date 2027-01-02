@@ -157,7 +157,7 @@ describe('SettingsPanel — reactividad de configuredKeys', () => {
 // #1304 — el listener global de Ctrl+S no comprobaba `open`: el panel vivía
 // montado en +layout, así que Ctrl+S en cualquier página disparaba saveConfig()
 // y posteaba systemConfig con los secretos en '' (GET /config no los devuelve),
-// borrando GEMINI_API_KEY, JOIDY_VAULT_PATH y la config de Telegram en .env.
+// borrando GEMINI_API_KEY y JOIDY_VAULT_PATH en .env.
 // Con la ruta /settings (#1671) el componente solo existe montado en esa página,
 // pero el guard sobre configLoaded sigue siendo necesario: un Ctrl+S antes de
 // que resuelva GET /config no debe postear nada.
@@ -202,8 +202,7 @@ describe('SettingsPanel — guard de Ctrl+S (#1304)', () => {
     // Los secretos vacíos no se envían (GET /config nunca los devuelve).
     const payload = apiMock.config.update.mock.calls[0][0];
     expect(payload).not.toHaveProperty('gemini_api_key');
-    expect(payload).not.toHaveProperty('telegram_bot_token');
-    expect(payload).not.toHaveProperty('telegram_allowed_user_id');
+    expect(payload).not.toHaveProperty('github_client_secret');
   });
 });
 

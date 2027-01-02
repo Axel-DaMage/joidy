@@ -126,8 +126,6 @@
     openai_base_url: '',
     llm_model: '',
     embedding_model: '',
-    telegram_bot_token: '',
-    telegram_allowed_user_id: '',
     git_sync_enabled: 'false',
     git_sync_commit_interval: '900',
     git_sync_push_interval: '3600',
@@ -198,8 +196,6 @@
         openai_base_url: config.openai_base_url || '',
         llm_model: config.llm_model || '',
         embedding_model: config.embedding_model || '',
-        telegram_bot_token: '',
-        telegram_allowed_user_id: '',
         git_sync_enabled: (config.git_sync_enabled || 'false').trim().replace(/^['"]|['"]$/g, '').toLowerCase(),
         git_sync_commit_interval: (config.git_sync_commit_interval || '900').trim().replace(/^['"]|['"]$/g, ''),
         git_sync_push_interval: (config.git_sync_push_interval || '3600').trim().replace(/^['"]|['"]$/g, ''),
@@ -233,8 +229,6 @@
       if (!configToSave.google_client_id) delete configToSave.google_client_id;
       if (!configToSave.google_client_secret) delete configToSave.google_client_secret;
       if (!configToSave.openai_api_key) delete configToSave.openai_api_key;
-      if (!configToSave.telegram_bot_token) delete configToSave.telegram_bot_token;
-      if (!configToSave.telegram_allowed_user_id) delete configToSave.telegram_allowed_user_id;
       // git_sync_* are managed by the Git Sync tab itself (SettingsVaultGit
       // self-saves via api.config.update) — the global footer must not write
       // placeholder defaults over real .env values on unrelated saves (#769).
@@ -267,7 +261,7 @@
       configuredKeys = Object.entries(systemConfig)
         .filter(
           ([k, v]) =>
-            (v || isConfigured(k)) && k !== 'telegram_bot_token' && k !== 'telegram_allowed_user_id'
+            (v || isConfigured(k))
         )
         .map(([k]) => k);
       if (result.requires_restart && result.restart_reason) {
