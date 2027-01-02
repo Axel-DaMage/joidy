@@ -134,6 +134,13 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
+    // Biometric app lock (#2778) — BiometricPrompt with BIOMETRIC_STRONG +
+    // DEVICE_CREDENTIAL fallback. The prompt API requires a FragmentActivity
+    // host, so fragment is pinned explicitly rather than relying on the
+    // biometric AAR's transitive copy.
+    implementation("androidx.biometric:biometric:1.1.0")
+    implementation("androidx.fragment:fragment-ktx:1.8.5")
+
     // QR pairing onboarding — CameraX preview/analysis + ML Kit barcode
     // scanning (the standard on-device QR pipeline, no extra permissions).
     implementation("androidx.camera:camera-core:1.4.0")

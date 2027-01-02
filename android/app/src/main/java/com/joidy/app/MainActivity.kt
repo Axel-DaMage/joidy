@@ -2,7 +2,6 @@ package com.joidy.app
 
 import android.content.Intent
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
@@ -13,12 +12,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.joidy.app.data.ThemeSettings
 import com.joidy.app.feature.capture.CaptureShortcuts
+import com.joidy.app.feature.lock.AppLockController
+import com.joidy.app.feature.lock.LockScreen
 import com.joidy.app.feature.timers.DeepLinks
 import com.joidy.app.login.LoginScreen
 import com.joidy.app.net.SessionState
@@ -28,7 +30,9 @@ import com.joidy.app.ui.shell.AppShell
 import com.joidy.app.ui.theme.JoidyTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 
-class MainActivity : ComponentActivity() {
+// FragmentActivity (a ComponentActivity) because BiometricPrompt requires a
+// FragmentActivity host (#2778).
+class MainActivity : FragmentActivity() {
 
     /** joidy-pair:// links arriving while the activity is already running
      *  (singleTask-safe: forwarded via onNewIntent). */
@@ -73,40 +77,24 @@ class MainActivity : ComponentActivity() {
                 val pairLink by pendingPairLink.collectAsStateWithLifecycle()
                 val captureLink by pendingCaptureLink.collectAsStateWithLifecycle()
 
+                // App lock gate (#2778): CHECKING shows Splash until the
+                // DataStore flag resolves; LOCKED replaces all content.
+                val lockState by container.appLock.state.collectAsStateWithLifecycle()
+
                 LaunchedEffect(Unit) { container.sessionManager.bootstrap() }
 
-                when (val s = state) {
-                    SessionState.Loading -> Splash()
-
-                    SessionState.NeedsServer -> {
-                        val vm: OnboardingViewModel = viewModel(
-                            factory = viewModelFactory {
-                                initializer {
-                                    OnboardingViewModel(
-                                        container.profileStore,
-                                        container.sessionManager,
-                                        container.apiFactory,
-                                    )
-                                }
-                            },
-                        )
-                        OnboardingScreen(
-                            viewModel = vm,
-                            pendingPairLink = pairLink,
-                            onPairLinkConsumed = { pendingPairLink.value = null },
-                        )
-                    }
-
-                    is SessionState.NeedsLogin -> LoginScreen(
-                        profile = s.profile,
-                        apiFactory = container.apiFactory,
-                        sessionManager = container.sessionManager,
+                when (lockState) {
+                    AppLockController.State.CHECKING -> Splash()
+                    AppLockController.State.LOCKED -> LockScreen(
+                        controller = container.appLock,
+                        lockStore = container.lockStore,
                     )
-
-                    is SessionState.Active -> AppShell(
-                        profile = s.profile,
+                    AppLockController.State.UNLOCKED -> SessionContent(
+                        state = state,
                         container = container,
+                        pairLink = pairLink,
                         captureLink = captureLink,
+                        onPairLinkConsumed = { pendingPairLink.value = null },
                         onCaptureLinkConsumed = { pendingCaptureLink.value = null },
                     )
                 }
@@ -114,9 +102,67 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        // App lock (#2778): re-lock when returning from >5 min in background.
+        (application as JoidyApp).container.appLock.onForegrounded()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        (application as JoidyApp).container.appLock.onBackgrounded()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         routeIncomingLink(intent)
+    }
+}
+
+/** Session-routed content — only composed once the app lock gate is open. */
+@Composable
+private fun SessionContent(
+    state: SessionState,
+    container: AppContainer,
+    pairLink: String?,
+    captureLink: String?,
+    onPairLinkConsumed: () -> Unit,
+    onCaptureLinkConsumed: () -> Unit,
+) {
+    when (val s = state) {
+        SessionState.Loading -> Splash()
+
+        SessionState.NeedsServer -> {
+            val vm: OnboardingViewModel = viewModel(
+                factory = viewModelFactory {
+                    initializer {
+                        OnboardingViewModel(
+                            container.profileStore,
+                            container.sessionManager,
+                            container.apiFactory,
+                        )
+                    }
+                },
+            )
+            OnboardingScreen(
+                viewModel = vm,
+                pendingPairLink = pairLink,
+                onPairLinkConsumed = onPairLinkConsumed,
+            )
+        }
+
+        is SessionState.NeedsLogin -> LoginScreen(
+            profile = s.profile,
+            apiFactory = container.apiFactory,
+            sessionManager = container.sessionManager,
+        )
+
+        is SessionState.Active -> AppShell(
+            profile = s.profile,
+            container = container,
+            captureLink = captureLink,
+            onCaptureLinkConsumed = onCaptureLinkConsumed,
+        )
     }
 }
 

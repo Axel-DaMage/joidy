@@ -54,6 +54,7 @@ import com.joidy.app.feature.capture.CaptureOutbox
 import com.joidy.app.feature.capture.CaptureScreen
 import com.joidy.app.feature.chat.ChatScreen
 import com.joidy.app.feature.focus.FocusScreen
+import com.joidy.app.feature.lock.LockSettingsDialog
 import com.joidy.app.feature.permissions.PermissionCenterScreen
 import com.joidy.app.feature.settings.ThemeSettingsDialog
 import com.joidy.app.feature.timers.TimerOverlay
@@ -101,6 +102,7 @@ fun AppShell(
     val profiles by container.profileStore.profiles.collectAsStateWithLifecycle(initialValue = emptyList())
     var menuOpen by remember { mutableStateOf(false) }
     var themeDialogOpen by remember { mutableStateOf(false) }
+    var lockDialogOpen by remember { mutableStateOf(false) }
 
     // The /ws connection lives while the shell is shown — real-time events
     // drive the surfaces added in later issues. While the timers service is
@@ -174,6 +176,13 @@ fun AppShell(
                             onClick = {
                                 menuOpen = false
                                 navController.navigate("permissions") { launchSingleTop = true }
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("App lock") },
+                            onClick = {
+                                menuOpen = false
+                                lockDialogOpen = true
                             },
                         )
                         DropdownMenuItem(
@@ -276,6 +285,12 @@ fun AppShell(
         ThemeSettingsDialog(
             store = container.themeStore,
             onDismiss = { themeDialogOpen = false },
+        )
+    }
+    if (lockDialogOpen) {
+        LockSettingsDialog(
+            store = container.lockStore,
+            onDismiss = { lockDialogOpen = false },
         )
     }
 }
