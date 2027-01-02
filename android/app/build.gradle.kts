@@ -5,6 +5,34 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+/** Reads a value from a Gradle project property first, then from the
+ *  environment — project properties win so local ~/.gradle/gradle.properties
+ *  can pin a value while CI still overrides via -P. Blank counts as unset. */
+fun propOrEnv(name: String): String? =
+    (findProperty(name) as? String)?.takeIf { it.isNotBlank() }
+        ?: System.getenv(name)?.takeIf { it.isNotBlank() }
+
+// Versioning (#2776): overridable per build via -PjoidyVersionCode /
+// -PjoidyVersionName (or the same keys in gradle.properties) so release builds
+// can be stamped without editing this file. Bump process: android/README.md.
+val joidyVersionCode = propOrEnv("joidyVersionCode")?.toIntOrNull() ?: 1
+val joidyVersionName = propOrEnv("joidyVersionName") ?: "1.0.0"
+
+// Release signing (#2776): credentials live in ~/.gradle/gradle.properties or
+// the environment — never in this repo. All four are required; when any is
+// missing the release buildType stays unsigned (assembleRelease still runs
+// minify/shrink and produces an unsigned APK for verification).
+val releaseStoreFile = propOrEnv("JOIDY_ANDROID_KEYSTORE")
+val releaseStorePassword = propOrEnv("JOIDY_ANDROID_KEYSTORE_PASSWORD")
+val releaseKeyAlias = propOrEnv("JOIDY_ANDROID_KEY_ALIAS")
+val releaseKeyPassword = propOrEnv("JOIDY_ANDROID_KEY_PASSWORD")
+val releaseSigningConfigured = listOf(
+    releaseStoreFile,
+    releaseStorePassword,
+    releaseKeyAlias,
+    releaseKeyPassword,
+).all { it != null }
+
 android {
     namespace = "com.joidy.app"
     compileSdk = 35
@@ -15,18 +43,47 @@ android {
         // Focus Mode, #2735) and UsageStats both require API 23+.
         minSdk = 23
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = joidyVersionCode
+        versionName = joidyVersionName
+    }
+
+    signingConfigs {
+        create("release") {
+            if (releaseSigningConfigured) {
+                storeFile = file(releaseStoreFile!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            if (releaseSigningConfigured) {
+                signingConfig = signingConfigs.getByName("release")
+            } else {
+                logger.warn(
+                    "JOIDY_ANDROID_KEYSTORE* not configured — release APK " +
+                        "will be unsigned (see android/README.md).",
+                )
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
         }
+    }
+
+    lint {
+        // Pre-existing findings are snapshotted in lint-baseline.xml — only
+        // NEW errors fail `lint` (same ratchet convention as the frontend
+        // eslint-baseline). Regenerate deliberately, never as a bypass:
+        // ./gradlew updateLintBaseline
+        baseline = file("lint-baseline.xml")
+        abortOnError = true
     }
 
     compileOptions {
