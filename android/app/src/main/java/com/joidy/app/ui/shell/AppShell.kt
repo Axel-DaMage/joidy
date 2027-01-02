@@ -54,6 +54,7 @@ import com.joidy.app.feature.capture.CaptureOutbox
 import com.joidy.app.feature.capture.CaptureScreen
 import com.joidy.app.feature.chat.ChatScreen
 import com.joidy.app.feature.focus.FocusScreen
+import com.joidy.app.feature.permissions.PermissionCenterScreen
 import com.joidy.app.feature.settings.ThemeSettingsDialog
 import com.joidy.app.feature.timers.TimerOverlay
 import com.joidy.app.feature.timers.TimerScreen
@@ -169,6 +170,13 @@ fun AppShell(
                             },
                         )
                         DropdownMenuItem(
+                            text = { Text("Permissions") },
+                            onClick = {
+                                menuOpen = false
+                                navController.navigate("permissions") { launchSingleTop = true }
+                            },
+                        )
+                        DropdownMenuItem(
                             text = { Text("Add server") },
                             onClick = {
                                 menuOpen = false
@@ -228,7 +236,11 @@ fun AppShell(
                 TABS.forEach { tab ->
                     composable(tab.route) {
                         when (tab.route) {
-                            "focus" -> FocusScreen()
+                            "focus" -> FocusScreen(
+                                onOpenPermissions = {
+                                    navController.navigate("permissions") { launchSingleTop = true }
+                                },
+                            )
                             "today" -> TodayScreen(container)
                             "capture" -> CaptureScreen(
                                 apiFactory = container.apiFactory,
@@ -247,6 +259,11 @@ fun AppShell(
                 // Hidden timers destination (#2738): notification deep-links
                 // and the overlay chip, not a bottom-nav tab.
                 composable("timer") { TimerScreen(container.timers) }
+                // Guided permission center (#2784): overflow-menu destination,
+                // also deep-linked from Focus Mode's grant card.
+                composable("permissions") {
+                    PermissionCenterScreen(onBack = { navController.popBackStack() })
+                }
             }
             TimerOverlay(
                 controller = container.timers,
