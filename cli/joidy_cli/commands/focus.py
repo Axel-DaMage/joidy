@@ -18,6 +18,13 @@ def ls(
     ctx: typer.Context,
     limit: Annotated[int, typer.Option("--limit", min=1, max=200)] = 50,
     offset: Annotated[int, typer.Option("--offset", min=0)] = 0,
+    updated_since: Annotated[
+        str | None,
+        typer.Option(
+            "--updated-since",
+            help="Incremental sync cursor (ISO-8601, inclusive): only sessions changed since then, oldest first.",
+        ),
+    ] = None,
     json: JSONOpt = False,
     output_format: OutputOpt = None,
     jq: JQOpt = None,
@@ -26,11 +33,14 @@ def ls(
     api_url: ApiUrlOpt = None,
     token: TokenOpt = None,
 ) -> None:
-    """List focus sessions (newest first)."""
+    """List focus sessions (newest first; ``--updated-since`` switches to the incremental sync pull)."""
     flags = Flags.make(
         ctx, json=json, output_format=output_format, jq=jq, yes=yes, no_color=no_color, api_url=api_url, token=token
     )
-    flags.emit(client_mod.call(flags.client(), "GET", "/focus/sessions", params={"limit": limit, "offset": offset}))
+    params: dict[str, Any] = {"limit": limit, "offset": offset}
+    if updated_since is not None:
+        params["updated_since"] = updated_since
+    flags.emit(client_mod.call(flags.client(), "GET", "/focus/sessions", params=params))
 
 
 @focus_app.command("start")

@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 from config import settings
 from models.calendar_task import CalendarTask, CalendarTaskPriority
+from models.client_sync import SyncTombstone
 from models.focus import FOCUS_COMPLETED, FocusSession
 from models.gamification import StreakRecord, UserStats, XPEvent
 from models.goal import Goal, GoalState, GoalTemporality
@@ -55,8 +56,11 @@ QUERY_BUDGETS: dict[str, int] = {
     # #2571 — +1: completing a task triggers write_daily, whose get_user_locale
     # performs the same per-tenant ui-preferences IN lookup as write-daily.
     "POST /calendar/tasks/{id}/done": 33,
-    "DELETE /notes/{id}": 17,
-    "POST /notes/bulk-delete": 19,
+    # #2793 — +1: every note delete now also inserts a sync_tombstones row so
+    # offline clients learn about removals via GET /sync/tombstones.
+    "DELETE /notes/{id}": 18,
+    # #2793 — +1: bulk delete writes one executemany tombstone batch.
+    "POST /notes/bulk-delete": 20,
     # #2018 (#2160) — Analytics (sync DB work offloaded via asyncio.to_thread)
     "GET /analytics/dashboard": 18,
     "GET /analytics/overview": 14,
@@ -71,6 +75,8 @@ QUERY_BUDGETS: dict[str, int] = {
     "GET /notes/": 4,
     "GET /tags/graph": 6,
     "GET /sync/status": 3,
+    # #2793 — count + one page of tombstone rows.
+    "GET /sync/tombstones": 2,
     # #2275 — Inbox owner map, mood window scan, conflict LIMIT, vault batch
     "GET /inbox": 9,
     "GET /mood/stats": 2,
@@ -1192,4 +1198,41 @@ class TestLearnQueryBudgets:
         with assert_num_queries(budget, label=label) as large:
             resp = client.get("/learn/next")
         assert resp.status_code == 200
+        assert large.count == small.count
+
+
+# ---------------------------------------------------------------------------
+# #2793 — client sync tombstones pull
+# ---------------------------------------------------------------------------
+
+
+def _seed_tombstones(db: Session, *, count: int, offset: int = 0, user_id: int = 1) -> None:
+    for i in range(offset, offset + count):
+        db.add(
+            SyncTombstone(
+                entity_type="note",
+                entity_id=10_000 + i,
+                user_id=user_id,
+                deleted_by="api",
+            )
+        )
+    db.commit()
+
+
+class TestIssue2793QueryBudgets:
+    def test_sync_tombstones_budget_and_constant_scaling(self, client, db_session, assert_num_queries):
+        label = "GET /sync/tombstones"
+        budget = QUERY_BUDGETS[label]
+
+        _seed_tombstones(db_session, count=3)
+        with assert_num_queries(budget, label=label) as small:
+            resp = client.get("/sync/tombstones")
+        assert resp.status_code == 200
+        assert len(resp.json()) == 3
+
+        _seed_tombstones(db_session, count=17, offset=3)
+        with assert_num_queries(budget, label=label) as large:
+            resp = client.get("/sync/tombstones")
+        assert resp.status_code == 200
+        assert len(resp.json()) == 20
         assert large.count == small.count

@@ -3,6 +3,7 @@ from .agent_action import *
 from .agent_memory import *
 from .calendar_task import *
 from .chat_session import *
+from .client_sync import *
 from .config import *
 from .daily_session import *
 from .device_pairing import *

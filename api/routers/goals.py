@@ -1,6 +1,7 @@
 import logging
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
+from uuid import UUID
 
 from database import get_db
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
@@ -18,6 +19,7 @@ from models.note import Note
 from pydantic import BaseModel, ConfigDict, field_validator
 from services import ritual_service, task_google_sync
 from services.auth_service import get_current_user
+from services.client_sync import ENDPOINT_GOALS_CREATE, ENTITY_GOAL, find_replay, store_replay
 from services.gamification_engine import no_award_result, process_event
 from services.goal_service import (
     MAX_ACTIVE_GOAL_CAP,
@@ -41,7 +43,7 @@ from services.joidy_vault_writer import (
 )
 from services.note_service import write_to_vault
 from services.sanitizer import sanitize_color, sanitize_content, sanitize_emoji, sanitize_theme, sanitize_title
-from services.sync_service import update_local_mtime
+from services.sync_service import to_utc_naive, update_local_mtime
 from services.timezone_utils import get_local_now, get_logical_today
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -138,6 +140,10 @@ class GoalCreate(BaseModel):
     parent_id: int | None = None
     max_assignment_days: int | None = None
     priority: int = 0
+    # Optional idempotency key (#2793): replaying a POST with the same
+    # (user, endpoint, key) returns the stored first response instead of
+    # creating a second goal. Not a Goal column — popped before model_dump.
+    client_request_id: UUID | None = None
 
     @field_validator("title")
     @classmethod
@@ -373,9 +379,17 @@ def list_goals(
     limit: int = Query(100, ge=1, le=1000),
     state: GoalState | None = Query(None),
     context: GoalContext | None = Query(None),
+    updated_since: datetime | None = Query(None),
     user_id: int = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Any:
+    """List goals. ACTIVE rows are the current period instances.
+
+    ``updated_since`` (ISO-8601, inclusive) turns this into the incremental
+    sync pull (#2793): only rows changed since the cursor, ordered
+    oldest→newest by ``updated_at`` so the client can page forward and
+    store the last seen timestamp as its next cursor.
+    """
     # #1519 — goal evaluation (expiry, rollover/snowball, vault writes)
     # runs on the periodic background pass; reads serve persisted state.
     query = db.query(Goal).filter(Goal.user_id == user_id)
@@ -383,9 +397,16 @@ def list_goals(
         query = query.filter(Goal.state == state)
     if context is not None:
         query = query.filter(Goal.context == context)
-    goals = (
-        query.order_by(Goal.is_completed, Goal.priority.desc(), Goal.created_at.desc()).offset(skip).limit(limit).all()
-    )
+    if updated_since is not None:
+        query = query.filter(Goal.updated_at >= to_utc_naive(updated_since))
+        goals = query.order_by(Goal.updated_at.asc(), Goal.id.asc()).offset(skip).limit(limit).all()
+    else:
+        goals = (
+            query.order_by(Goal.is_completed, Goal.priority.desc(), Goal.created_at.desc())
+            .offset(skip)
+            .limit(limit)
+            .all()
+        )
     progress_map = get_bulk_goal_progress(goals, db)
     return [_serialize_goal(g, db, precalculated_progress=progress_map.get(g.id)) for g in goals]
 
@@ -397,6 +418,23 @@ def goal_streak(user_id: int = Depends(get_current_user), db: Session = Depends(
 
 @router.post("/", status_code=201)
 def create_goal(data: GoalCreate, user_id: int = Depends(get_current_user), db: Session = Depends(get_db)) -> Any:
+    """Create a goal.
+
+    ``client_request_id`` (optional UUID) makes the write idempotent
+    (#2793): a retried POST replays the stored first response instead of
+    creating a duplicate goal.
+    """
+    # Idempotent retry (#2793): a client_request_id that already completed
+    # replays its stored response instead of creating a second goal.
+    if data.client_request_id is not None:
+        replay = find_replay(
+            db,
+            user_id=user_id,
+            endpoint=ENDPOINT_GOALS_CREATE,
+            client_request_id=str(data.client_request_id),
+        )
+        if replay is not None:
+            return replay
     # New goal has no id yet, so only parent existence can be violated, but
     # validate anyway for consistency and to reject non-existent parents.
     validate_goal_parent(db, goal_id=None, parent_id=data.parent_id, user_id=user_id)
@@ -432,7 +470,9 @@ def create_goal(data: GoalCreate, user_id: int = Depends(get_current_user), db: 
         # create_note's signature admits the sentinel — stay defensive.
         note_id = note.id if note is not None else None
 
-    goal_data = data.model_dump()
+    # client_request_id is transport metadata, not a Goal column — it is
+    # excluded here and keyed through client_idempotency instead (#2793).
+    goal_data = data.model_dump(exclude={"client_request_id"})
     goal_data["note_id"] = note_id
     goal_data["user_id"] = user_id
     goal = Goal(**goal_data)
@@ -457,7 +497,22 @@ def create_goal(data: GoalCreate, user_id: int = Depends(get_current_user), db: 
         db.rollback()
         logger.exception("Failed to write goal file")
 
-    return _serialize_goal(goal, db)
+    response_payload = _serialize_goal(goal, db)
+    if data.client_request_id is not None:
+        # Lost a same-key race → replay the winner's stored response so both
+        # callers converge on the canonical first write (#2793).
+        winner = store_replay(
+            db,
+            user_id=user_id,
+            endpoint=ENDPOINT_GOALS_CREATE,
+            client_request_id=str(data.client_request_id),
+            entity_type=ENTITY_GOAL,
+            entity_id=goal.id,
+            response=response_payload,
+        )
+        if winner is not None:
+            return winner
+    return response_payload
 
 
 @router.put("/{goal_id}")
@@ -1259,6 +1314,10 @@ def delete_goal(goal_id: int, user_id: int = Depends(get_current_user), db: Sess
         else:
             task.goal_id = None
             task.google_event_id = None
+    # Tombstone for client-sync pulls (#2793) — same transaction as the row.
+    from services.client_sync import ENTITY_GOAL, record_tombstone
+
+    record_tombstone(db, entity_type=ENTITY_GOAL, entity_id=goal.id, user_id=user_id)
     db.delete(goal)
     db.commit()
 

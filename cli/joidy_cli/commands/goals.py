@@ -55,6 +55,13 @@ def ls(
     context: Annotated[str | None, typer.Option("--context", help=f"Filter by context: {', '.join(CONTEXTS)}.")] = None,
     limit: Annotated[int, typer.Option("--limit", min=1, max=1000)] = 100,
     skip: Annotated[int, typer.Option("--skip", min=0)] = 0,
+    updated_since: Annotated[
+        str | None,
+        typer.Option(
+            "--updated-since",
+            help="Incremental sync cursor (ISO-8601, inclusive): only goals changed since then, oldest first.",
+        ),
+    ] = None,
     json: JSONOpt = False,
     output_format: OutputOpt = None,
     jq: JQOpt = None,
@@ -79,6 +86,8 @@ def ls(
         params["state"] = _choice("state", state, STATES)
     if context:
         params["context"] = _choice("context", context, CONTEXTS)
+    if updated_since:
+        params["updated_since"] = updated_since
     flags.emit(client_mod.call(flags.client(), "GET", "/goals/", params=params))
 
 
@@ -104,6 +113,13 @@ def new(
         int | None, typer.Option("--tag-id", help="Link a tag (COUNT goals measure tagged notes).")
     ] = None,
     parent_id: Annotated[int | None, typer.Option("--parent-id", help="Parent goal ID.")] = None,
+    client_request_id: Annotated[
+        str | None,
+        typer.Option(
+            "--client-request-id",
+            help="Idempotency key (UUID): retrying with the same key replays the first response, no duplicate.",
+        ),
+    ] = None,
     json: JSONOpt = False,
     output_format: OutputOpt = None,
     jq: JQOpt = None,
@@ -140,6 +156,8 @@ def new(
         body["tag_id"] = tag_id
     if parent_id is not None:
         body["parent_id"] = parent_id
+    if client_request_id is not None:
+        body["client_request_id"] = client_request_id
     flags.emit(client_mod.call(flags.client(), "POST", "/goals/", body=body))
 
 

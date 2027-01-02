@@ -2,6 +2,7 @@ import json
 import logging
 import os
 import re
+from datetime import UTC, datetime
 
 from config import settings
 from models.note import EmbeddingFailure, Note, NoteEmbedding, NoteLink, NoteTag, Tag
@@ -469,6 +470,7 @@ def update_note(
     rebuild_derived_data: bool = True,
     from_vault: bool = False,
     user_id: int = 1,
+    expected_updated_at: str | None = None,
 ) -> tuple[Note | None, GamificationResult | None]:
     note = db.query(Note).filter(Note.id == note_id, Note.user_id == user_id).first()
     if note is None:
@@ -482,6 +484,23 @@ def update_note(
         return None, None
     if source_path is not None and is_objectives_vault_path(source_path, user_id):
         return None, None
+
+    # Optimistic-concurrency precondition (#2793): ``expected_updated_at``
+    # is the same etag ``DELETE /notes/by-path`` already honors — when the
+    # stored row changed since the client's read, refuse the write with 409
+    # (ConflictError → HTTP 409 via the DomainError handler) instead of a
+    # silent last-writer-wins overwrite.
+    if expected_updated_at:
+        try:
+            expected: datetime | None = datetime.fromisoformat(expected_updated_at.replace("Z", "+00:00"))
+        except ValueError:
+            expected = None
+        if expected is not None and expected.tzinfo is not None:
+            expected = expected.astimezone(UTC).replace(tzinfo=None)
+        if expected is None or expected != note.updated_at:
+            from services.exceptions import ConflictError
+
+            raise ConflictError("Note changed since lookup")
 
     # Echo suppression (#2620): a vault write Joidy itself performed
     # round-trips through the watcher (~2s debounce) and comes back as a
@@ -599,7 +618,7 @@ def update_note(
     return note, gami
 
 
-def delete_note(db: Session, note_id: int, user_id: int = 1) -> bool:
+def delete_note(db: Session, note_id: int, user_id: int = 1, deleted_by: str = "api") -> bool:
     note = db.query(Note).filter(Note.id == note_id, Note.user_id == user_id).first()
     if note is None:
         return False
@@ -608,6 +627,12 @@ def delete_note(db: Session, note_id: int, user_id: int = 1) -> bool:
     # API must not expose them for deletion either.
     if is_objectives_vault_path(note.source_path, user_id):
         return False
+
+    # Tombstone for client-sync pulls (#2793) — inside the same transaction
+    # as the row delete so a sync client always learns about the removal.
+    from services.client_sync import ENTITY_NOTE, record_tombstone
+
+    record_tombstone(db, entity_type=ENTITY_NOTE, entity_id=note.id, user_id=user_id, deleted_by=deleted_by)
 
     touched_tag_ids = {nt.tag_id for nt in note.tags}
 
@@ -813,6 +838,11 @@ def bulk_delete_notes(db: Session, note_ids: list[int], user_id: int = 1) -> int
         {GitHubItem.note_id: None}, synchronize_session=False
     )
     db.query(Note).filter(Note.user_id == user_id, Note.id.in_(deleted_ids)).delete(synchronize_session=False)
+    # Tombstones for client-sync pulls (#2793) — one executemany INSERT in
+    # the same transaction as the row deletes.
+    from services.client_sync import ENTITY_NOTE, record_tombstones_bulk
+
+    record_tombstones_bulk(db, entity_type=ENTITY_NOTE, entity_ids=deleted_ids, user_id=user_id)
     # The co-occurrence resync reads note_tags via raw SQL — flush the bulk
     # deletes first so it never recomputes from pre-delete rows (prod
     # sessions run with autoflush=False).

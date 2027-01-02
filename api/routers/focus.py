@@ -20,6 +20,7 @@ from services import focus_service
 from services.auth_service import get_current_user
 from services.focus_service import FocusError
 from services.pagination import add_pagination_headers
+from services.sync_service import to_utc_naive
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -119,11 +120,17 @@ def get_sessions(
     response: Response,
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
+    updated_since: datetime | None = Query(None),
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
 ) -> Any:
-    """Session history, newest first. Counts ride along as headers (#579)."""
-    items, total = focus_service.list_sessions(db, user_id, limit, offset)
+    """Session history, newest first. Counts ride along as headers (#579).
+
+    ``updated_since`` (ISO-8601, inclusive) turns this into the incremental
+    sync pull (#2793): only sessions changed since the cursor, ordered
+    oldest→newest by ``updated_at``.
+    """
+    items, total = focus_service.list_sessions(db, user_id, limit, offset, to_utc_naive(updated_since))
     add_pagination_headers(response, total=total, limit=limit, offset=offset)
     return [_serialize_session(s) for s in items]
 

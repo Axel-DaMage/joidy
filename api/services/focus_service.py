@@ -420,8 +420,18 @@ def finish_session(
     return session, awards
 
 
-def list_sessions(db: Session, user_id: int, limit: int, offset: int) -> tuple[list[FocusSession], int]:
+def list_sessions(
+    db: Session, user_id: int, limit: int, offset: int, updated_since: datetime | None = None
+) -> tuple[list[FocusSession], int]:
     query = db.query(FocusSession).filter(FocusSession.user_id == user_id)
+    if updated_since is not None:
+        # Incremental sync pull (#2793): change stream ordered oldest→newest
+        # with a stable id tiebreak so the client can page forward and store
+        # the last ``updated_at`` as its next cursor.
+        query = query.filter(FocusSession.updated_at >= updated_since)
+        total = query.count()
+        items = query.order_by(FocusSession.updated_at.asc(), FocusSession.id.asc()).offset(offset).limit(limit).all()
+        return items, total
     total = query.count()
     items = query.order_by(FocusSession.started_at.desc(), FocusSession.id.desc()).offset(offset).limit(limit).all()
     return items, total
