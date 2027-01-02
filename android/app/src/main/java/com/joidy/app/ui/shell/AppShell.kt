@@ -56,7 +56,6 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.joidy.app.AppContainer
 import com.joidy.app.data.ServerProfile
-import com.joidy.app.feature.capture.CaptureOutbox
 import com.joidy.app.feature.capture.CaptureScreen
 import com.joidy.app.feature.chat.ChatScreen
 import com.joidy.app.feature.focus.FocusScreen
@@ -66,6 +65,7 @@ import com.joidy.app.feature.notes.NotesRepository
 import com.joidy.app.feature.notes.NotesScreen
 import com.joidy.app.feature.permissions.PermissionCenterScreen
 import com.joidy.app.feature.settings.ThemeSettingsDialog
+import com.joidy.app.feature.sync.SyncConflictsDialog
 import com.joidy.app.feature.timers.TimerOverlay
 import com.joidy.app.feature.timers.TimerScreen
 import com.joidy.app.feature.timers.TimerService
@@ -113,11 +113,15 @@ fun AppShell(
     // #2794 sync engine will put its Room cache behind this same surface.
     val notesRepo = remember(container.apiFactory) { NotesRepository(container.apiFactory) }
     val wsState by container.wsClient.connection.collectAsStateWithLifecycle()
-    // Offline capture queue (#2777): badge the Capture tab with the number of
-    // sends still waiting to go out.
-    val outboxPending = container.captureOutbox.entries
-        .collectAsStateWithLifecycle()
-        .value.count { it.status == CaptureOutbox.Status.PENDING }
+    // Offline write queue (#2794, generalized from the #2777 capture outbox):
+    // badge the Capture tab with sends still waiting to go out.
+    val queueEntries = container.sync.queue.collectAsStateWithLifecycle(initialValue = emptyList()).value
+    val outboxPending = queueEntries.count { it.status == com.joidy.app.sync.STATUS_PENDING }
+    // Conflict surface (#2794): writes the server refused with 409 wait for an
+    // explicit keep-mine/keep-server choice — the menu row appears only when
+    // there is something to resolve.
+    val syncConflicts = container.sync.conflicts.collectAsStateWithLifecycle(initialValue = emptyList()).value
+    var conflictsDialogOpen by remember { mutableStateOf(false) }
     val profiles by container.profileStore.profiles.collectAsStateWithLifecycle(initialValue = emptyList())
     var menuOpen by remember { mutableStateOf(false) }
     var themeDialogOpen by remember { mutableStateOf(false) }
@@ -214,6 +218,15 @@ fun AppShell(
                                 lockDialogOpen = true
                             },
                         )
+                        if (syncConflicts.isNotEmpty()) {
+                            DropdownMenuItem(
+                                text = { Text("Sync conflicts (${syncConflicts.size})") },
+                                onClick = {
+                                    menuOpen = false
+                                    conflictsDialogOpen = true
+                                },
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text("Add server") },
                             onClick = {
@@ -292,7 +305,7 @@ fun AppShell(
                             "today" -> TodayScreen(container)
                             "capture" -> CaptureScreen(
                                 apiFactory = container.apiFactory,
-                                outbox = container.captureOutbox,
+                                sync = container.sync,
                                 deepLink = captureLink,
                                 onDeepLinkConsumed = onCaptureLinkConsumed,
                                 onViewAllNotes = {
@@ -360,6 +373,19 @@ fun AppShell(
         LockSettingsDialog(
             store = container.lockStore,
             onDismiss = { lockDialogOpen = false },
+        )
+    }
+
+    if (conflictsDialogOpen && syncConflicts.isNotEmpty()) {
+        SyncConflictsDialog(
+            conflicts = syncConflicts,
+            onKeepMine = { id ->
+                scope.launch { container.sync.resolveConflict(id, keepLocal = true) }
+            },
+            onKeepServer = { id ->
+                scope.launch { container.sync.resolveConflict(id, keepLocal = false) }
+            },
+            onDismiss = { conflictsDialogOpen = false },
         )
     }
 

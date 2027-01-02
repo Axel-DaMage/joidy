@@ -3,6 +3,7 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
+    id("com.google.devtools.ksp")
 }
 
 /** Reads a value from a Gradle project property first, then from the
@@ -118,6 +119,12 @@ android {
     }
 }
 
+ksp {
+    // Room schema JSONs are committed under app/schemas/ so every entity
+    // change is reviewable and migrations are diffable (#2794).
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)
@@ -141,6 +148,14 @@ dependencies {
     // Server profiles — Preferences DataStore (see ProfileStore for the
     // DataStore-over-Room rationale).
     implementation("androidx.datastore:datastore-preferences:1.1.1")
+
+    // Offline-first sync cache (#2794): Room is the local source of truth for
+    // syncable entities + the ordered mutation queue. Small record stores
+    // (profiles, tokens, settings) stay on Preferences DataStore — Room is
+    // justified here by relational queries, Flow reads and schema versioning.
+    implementation("androidx.room:room-runtime:2.7.2")
+    implementation("androidx.room:room-ktx:2.7.2")
+    ksp("androidx.room:room-compiler:2.7.2")
 
     // Networking — Retrofit + OkHttp + kotlinx.serialization. Retrofit chosen
     // over Ktor client: mature OkHttp Authenticator for the 401→refresh→retry

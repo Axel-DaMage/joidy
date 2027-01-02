@@ -62,7 +62,7 @@ import java.time.format.DateTimeFormatter
 fun TodayScreen(container: AppContainer) {
     val vm: TodayViewModel = viewModel(
         factory = viewModelFactory {
-            initializer { TodayViewModel(container.apiFactory, container.wsClient) }
+            initializer { TodayViewModel(container.apiFactory, container.wsClient, container.sync) }
         },
     )
     val state by vm.ui.collectAsStateWithLifecycle()

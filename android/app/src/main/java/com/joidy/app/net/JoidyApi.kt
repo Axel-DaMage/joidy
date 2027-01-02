@@ -28,6 +28,9 @@ interface JoidyApi {
     suspend fun listSessions(
         @Query("limit") limit: Int = 50,
         @Query("offset") offset: Int = 0,
+        /** Incremental sync pull (#2793): inclusive ISO-8601 cursor — rows
+         *  changed since it, ordered `updated_at ASC, id ASC`. */
+        @Query("updated_since") updatedSince: String? = null,
     ): List<FocusSession>
 
     @POST("focus/sessions/{id}/events")
@@ -49,22 +52,27 @@ interface JoidyApi {
     @POST("notes/")
     suspend fun createNote(@Body body: NoteCreate): NoteDto
 
-    /** Response wrapper (not a bare List) so the caller can read the
-     *  X-Total-Count / X-Has-More pagination headers (services/pagination.py).
-     *  List items carry metadata only — the server defers `content`. */
+    /** Response wrapper (not a bare List) so callers can read the
+     *  X-Total-Count / X-Has-More pagination headers (services/pagination.py)
+     *  and the body for sync pulls. List items defer `content` server-side
+     *  unless [includeContent] is set. */
     @GET("notes/")
     suspend fun listNotes(
         @Query("skip") skip: Int = 0,
-        @Query("limit") limit: Int = 50,
+        @Query("limit") limit: Int = 100,
         @Query("tag") tag: String? = null,
         @Query("source_path") sourcePath: String? = null,
+        /** Incremental sync pull (#2793): inclusive ISO-8601 cursor — rows
+         *  changed since it, ordered `updated_at ASC, id ASC`. */
+        @Query("updated_since") updatedSince: String? = null,
+        /** `content` is deferred server-side by default; sync pulls need the
+         *  full body so the local cache is self-sufficient offline. */
+        @Query("include_content") includeContent: Boolean = false,
     ): Response<List<NoteDto>>
 
     /** Full note incl. markdown content. */
     @GET("notes/{id}")
     suspend fun getNote(@Path("id") noteId: Int): NoteDto
-
-    /** Partial update — null fields in [body] stay untouched server-side. */
     @PUT("notes/{id}")
     suspend fun updateNote(
         @Path("id") noteId: Int,
@@ -78,7 +86,6 @@ interface JoidyApi {
     /** Notes that [[wikilink]] to this one (list shape — no content). */
     @GET("notes/{id}/backlinks")
     suspend fun noteBacklinks(@Path("id") noteId: Int): List<NoteDto>
-
     // ── Goals ──
     @POST("goals/")
     suspend fun createGoal(@Body body: GoalCreate): GoalDto
@@ -89,7 +96,22 @@ interface JoidyApi {
         @Query("limit") limit: Int = 100,
         @Query("state") state: String? = null,
         @Query("context") context: String? = null,
+        /** Incremental sync pull (#2793): inclusive ISO-8601 cursor — rows
+         *  changed since it, ordered `updated_at ASC, id ASC`. */
+        @Query("updated_since") updatedSince: String? = null,
     ): List<GoalDto>
+
+    @GET("goals/{id}")
+    suspend fun getGoal(@Path("id") goalId: Int): GoalDto
+
+    @PUT("goals/{id}")
+    suspend fun updateGoal(
+        @Path("id") goalId: Int,
+        @Body body: GoalUpdate,
+    ): GoalDto
+
+    @DELETE("goals/{id}")
+    suspend fun deleteGoal(@Path("id") goalId: Int)
 
     @GET("goals/execution-queue")
     suspend fun executionQueue(): JsonElement
@@ -154,10 +176,28 @@ interface JoidyApi {
     suspend fun todayMood(): MoodEntry?
 
     @GET("mood/history")
-    suspend fun moodHistory(@Query("days") days: Int = 30): List<MoodEntry>
+    suspend fun moodHistory(
+        @Query("days") days: Int = 30,
+        /** Incremental sync pull (#2793): inclusive ISO-8601 cursor — the
+         *  `days` window is dropped server-side and every changed entry is
+         *  returned, ordered `updated_at ASC, id ASC`. */
+        @Query("updated_since") updatedSince: String? = null,
+    ): List<MoodEntry>
 
     @GET("mood/stats")
     suspend fun moodStats(): JsonElement
+
+    // ── Client sync (#2793) ──
+    /** Hard-delete records for incremental sync. `since` is inclusive;
+     *  ordered `deleted_at ASC` + id tiebreak. Page until a short page —
+     *  totals ride pagination headers the client doesn't need. */
+    @GET("sync/tombstones")
+    suspend fun listTombstones(
+        @Query("since") since: String? = null,
+        @Query("entity_type") entityType: String? = null,
+        @Query("limit") limit: Int = 200,
+        @Query("offset") offset: Int = 0,
+    ): List<TombstoneDto>
 
     // ── AI chat ──
     @POST("ai/chat")
