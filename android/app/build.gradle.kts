@@ -18,6 +18,13 @@ fun propOrEnv(name: String): String? =
 val joidyVersionCode = propOrEnv("joidyVersionCode")?.toIntOrNull() ?: 1
 val joidyVersionName = propOrEnv("joidyVersionName") ?: "1.0.0"
 
+// In-app update check (#2780): which GitHub repo the app polls for a newer
+// APK. Overridable so forks/GHES installs can repoint without a source edit:
+//   ./gradlew assembleRelease -PjoidyUpdateRepo=myfork/joidy \
+//     -PjoidyUpdateApiBase=https://ghes.example.com/api/v3/
+val joidyUpdateRepo = propOrEnv("joidyUpdateRepo") ?: "Axel-DaMage/joidy"
+val joidyUpdateApiBase = propOrEnv("joidyUpdateApiBase") ?: "https://api.github.com/"
+
 // Release signing (#2776): credentials live in ~/.gradle/gradle.properties or
 // the environment — never in this repo. All four are required; when any is
 // missing the release buildType stays unsigned (assembleRelease still runs
@@ -45,6 +52,14 @@ android {
         targetSdk = 35
         versionCode = joidyVersionCode
         versionName = joidyVersionName
+
+        // Exposed to the update checker (#2780). The JOIDY_ prefix keeps the
+        // own-stamped copy unambiguous — BuildConfig.VERSION_NAME is legacy
+        // surface we don't rely on.
+        buildConfigField("int", "JOIDY_VERSION_CODE", "$joidyVersionCode")
+        buildConfigField("String", "JOIDY_VERSION_NAME", "\"$joidyVersionName\"")
+        buildConfigField("String", "JOIDY_UPDATE_REPO", "\"$joidyUpdateRepo\"")
+        buildConfigField("String", "JOIDY_UPDATE_API_BASE", "\"$joidyUpdateApiBase\"")
     }
 
     signingConfigs {
@@ -99,6 +114,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

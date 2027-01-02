@@ -85,3 +85,31 @@ Bump process for a release:
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 # release: only installable when signed (Android refuses unsigned APKs)
 ```
+
+## Distribution & in-app updates (#2780)
+
+Near-term channel: **signed APK attached to GitHub Releases** (sideload).
+Full rationale + Play Store / F-Droid evaluation: `docs/android.md`.
+
+At startup (once per session, remote call throttled to 24h in DataStore) the
+app queries `GET <apiBase>/repos/<owner>/<repo>/releases/latest` and prompts
+only when the release carries an `.apk` asset whose version — parsed from the
+asset filename, falling back to `tag_name` — is newer than the installed
+`versionName`. Desktop-only releases carry no APK and are ignored, so the
+project tag scheme never false-positives.
+
+"Download APK" opens the asset URL in the browser via `ACTION_VIEW`; the
+download and the unknown-sources prompt belong to Android, so
+`REQUEST_INSTALL_PACKAGES` is deliberately **not** declared.
+
+Build-time overrides (forks / GitHub Enterprise):
+
+```bash
+./gradlew assembleRelease \
+  -PjoidyUpdateRepo=myfork/joidy \
+  -PjoidyUpdateApiBase=https://ghes.example.com/api/v3/
+```
+
+Shipping an update: stamp the build (`-PjoidyVersionCode`/`-PjoidyVersionName`,
+see Versioning) and attach the APK to the release with a filename containing
+the version — e.g. `Joidy_1.1.0_android.apk`.
