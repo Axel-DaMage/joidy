@@ -40,6 +40,8 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -297,17 +299,22 @@ fun AppShell(
 
 @Composable
 private fun ConnectionDot(state: WsClient.Connection) {
-    val color = when (state) {
-        WsClient.Connection.Connected -> MaterialTheme.colorScheme.primary
-        WsClient.Connection.Connecting -> MaterialTheme.colorScheme.secondary
-        WsClient.Connection.Disconnected -> MaterialTheme.colorScheme.error
+    val (color, label) = when (state) {
+        WsClient.Connection.Connected ->
+            MaterialTheme.colorScheme.primary to "Connected"
+        WsClient.Connection.Connecting ->
+            MaterialTheme.colorScheme.secondary to "Connecting"
+        WsClient.Connection.Disconnected ->
+            MaterialTheme.colorScheme.error to "Disconnected"
     }
+    // Colour alone carried this signal — announced to TalkBack (#2779).
     Box(
         Modifier
             .padding(horizontal = 8.dp)
             .size(10.dp)
             .clip(CircleShape)
-            .background(color),
+            .background(color)
+            .semantics { contentDescription = "Realtime connection: $label" },
     )
 }
 

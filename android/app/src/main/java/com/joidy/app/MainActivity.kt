@@ -4,14 +4,10 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -26,6 +22,7 @@ import com.joidy.app.login.LoginScreen
 import com.joidy.app.net.SessionState
 import com.joidy.app.onboarding.OnboardingScreen
 import com.joidy.app.onboarding.OnboardingViewModel
+import com.joidy.app.ui.components.BrandedLoadingScreen
 import com.joidy.app.ui.shell.AppShell
 import com.joidy.app.ui.theme.JoidyTheme
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,11 +54,18 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Branded system splash (#2779): must be installed before
+        // super.onCreate. Held until the local session bootstrap resolves so
+        // the user never sees a spinner flash between splash and first frame.
+        val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         routeIncomingLink(intent)
 
         val container = (application as JoidyApp).container
+        splashScreen.setKeepOnScreenCondition {
+            container.sessionManager.state.value == SessionState.Loading
+        }
 
         setContent {
             // Theme prefs (#2775): collected outside JoidyTheme so a change
@@ -84,7 +88,9 @@ class MainActivity : FragmentActivity() {
                 LaunchedEffect(Unit) { container.sessionManager.bootstrap() }
 
                 when (lockState) {
-                    AppLockController.State.CHECKING -> Splash()
+                    // Lock flag resolving or session bootstrap: branded
+                    // loading, same visual as onboarding (#2772).
+                    AppLockController.State.CHECKING -> BrandedLoadingScreen("Starting up…")
                     AppLockController.State.LOCKED -> LockScreen(
                         controller = container.appLock,
                         lockStore = container.lockStore,
@@ -130,7 +136,8 @@ private fun SessionContent(
     onCaptureLinkConsumed: () -> Unit,
 ) {
     when (val s = state) {
-        SessionState.Loading -> Splash()
+        // Fallback frame while the kept-on-screen splash exits (#2772).
+        SessionState.Loading -> BrandedLoadingScreen("Starting up…")
 
         SessionState.NeedsServer -> {
             val vm: OnboardingViewModel = viewModel(
@@ -163,12 +170,5 @@ private fun SessionContent(
             captureLink = captureLink,
             onCaptureLinkConsumed = onCaptureLinkConsumed,
         )
-    }
-}
-
-@Composable
-private fun Splash() {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator()
     }
 }
