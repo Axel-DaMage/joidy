@@ -54,6 +54,7 @@ import com.joidy.app.feature.capture.CaptureOutbox
 import com.joidy.app.feature.capture.CaptureScreen
 import com.joidy.app.feature.chat.ChatScreen
 import com.joidy.app.feature.focus.FocusScreen
+import com.joidy.app.feature.settings.ThemeSettingsDialog
 import com.joidy.app.feature.timers.TimerOverlay
 import com.joidy.app.feature.timers.TimerScreen
 import com.joidy.app.feature.timers.TimerService
@@ -98,6 +99,7 @@ fun AppShell(
         .value.count { it.status == CaptureOutbox.Status.PENDING }
     val profiles by container.profileStore.profiles.collectAsStateWithLifecycle(initialValue = emptyList())
     var menuOpen by remember { mutableStateOf(false) }
+    var themeDialogOpen by remember { mutableStateOf(false) }
 
     // The /ws connection lives while the shell is shown — real-time events
     // drive the surfaces added in later issues. While the timers service is
@@ -159,6 +161,13 @@ fun AppShell(
                                 },
                             )
                         }
+                        DropdownMenuItem(
+                            text = { Text("Appearance") },
+                            onClick = {
+                                menuOpen = false
+                                themeDialogOpen = true
+                            },
+                        )
                         DropdownMenuItem(
                             text = { Text("Add server") },
                             onClick = {
@@ -244,6 +253,13 @@ fun AppShell(
                 onOpenTimer = { navController.navigate("timer") { launchSingleTop = true } },
             )
         }
+    }
+
+    if (themeDialogOpen) {
+        ThemeSettingsDialog(
+            store = container.themeStore,
+            onDismiss = { themeDialogOpen = false },
+        )
     }
 }
 

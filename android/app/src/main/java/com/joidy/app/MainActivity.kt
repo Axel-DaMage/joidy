@@ -17,6 +17,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.lifecycle.viewmodel.initializer
+import com.joidy.app.data.ThemeSettings
 import com.joidy.app.feature.capture.CaptureShortcuts
 import com.joidy.app.feature.timers.DeepLinks
 import com.joidy.app.login.LoginScreen
@@ -59,7 +60,15 @@ class MainActivity : ComponentActivity() {
         val container = (application as JoidyApp).container
 
         setContent {
-            JoidyTheme {
+            // Theme prefs (#2775): collected outside JoidyTheme so a change
+            // recomposes the whole tree with the new color scheme.
+            val themeSettings by container.themeStore.settings
+                .collectAsStateWithLifecycle(initialValue = ThemeSettings())
+
+            JoidyTheme(
+                themeMode = themeSettings.mode,
+                dynamicColor = themeSettings.dynamicColor,
+            ) {
                 val state by container.sessionManager.state.collectAsStateWithLifecycle()
                 val pairLink by pendingPairLink.collectAsStateWithLifecycle()
                 val captureLink by pendingCaptureLink.collectAsStateWithLifecycle()
