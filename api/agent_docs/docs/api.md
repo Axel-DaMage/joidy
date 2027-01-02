@@ -72,7 +72,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 <!-- BEGIN GENERATED ENDPOINTS (api/scripts/gen_api_reference.py) -->
 <!-- Do not edit by hand: run `make api-docs` to regenerate. -->
 
-363 operations in 46 groups (grouped by OpenAPI tag; integrations by provider).
+364 operations in 46 groups (grouped by OpenAPI tag; integrations by provider).
 
 ### core
 
@@ -463,6 +463,7 @@ when `POWER_MANAGEMENT_ENABLED=true` (the `docker-compose.power.yml` overlay).
 | PATCH | `/learn/concepts/{concept_id}` | JWT | Update mutable fields of a concept inside a user-owned path. | — | `ConceptUpdate` | — |
 | DELETE | `/learn/concepts/{concept_id}` | JWT | Delete a concept — cascades its edges and progress rows. | — | — | (204) |
 | POST | `/learn/concepts/{concept_id}/requires` | JWT | Add a prerequisite edge; rejects self-edges, cycles and cross-path links. | — | `RequiresCreate` | — |
+| DELETE | `/learn/concepts/{concept_id}/requires/{prerequisite_id}` | JWT | Drop one prerequisite edge; removing it can unlock the dependent. | — | — | (204) |
 | POST | `/learn/concepts/{concept_id}/open` | JWT | Idempotent open: materializes the progress row and returns the checklist. | — | — | — |
 | PUT | `/learn/concepts/{concept_id}/items` | JWT | Persist checked `study_items` indices; rejected while `locked`. | — | `ItemsUpdate` | — |
 | POST | `/learn/concepts/{concept_id}/master` | JWT | Mark the concept mastered and propagate availability to dependents. | — | — | — |

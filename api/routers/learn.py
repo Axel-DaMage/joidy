@@ -273,6 +273,19 @@ def add_requirement(
     return result
 
 
+@router.delete("/concepts/{concept_id}/requires/{prerequisite_id}", status_code=204)
+def remove_requirement(
+    concept_id: int,
+    prerequisite_id: int,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user),
+) -> Response:
+    """Drop one prerequisite edge; removing it can unlock the dependent."""
+    learn_service.remove_requirement(db, user_id, concept_id, prerequisite_id)
+    _invalidate()
+    return Response(status_code=204)
+
+
 # ─── Progress & study ────────────────────────────────────────────────────────
 
 
