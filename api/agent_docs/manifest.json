@@ -330,6 +330,14 @@
       "bytes": 5280
     },
     {
+      "id": "skills/mobile-setup",
+      "kind": "skill",
+      "path": "skills/mobile-setup.md",
+      "source": "ai-service/skills/packs/mobile-setup.md",
+      "sha256": "6adb082c0afd8cf323712207ccc6fbac16b07ac9d5d692101d0d2eb26db21b64",
+      "bytes": 5866
+    },
+    {
       "id": "skills/obsidian-vault",
       "kind": "skill",
       "path": "skills/obsidian-vault.md",

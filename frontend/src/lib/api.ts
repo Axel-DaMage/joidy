@@ -605,6 +605,9 @@ export interface AgentActionView {
   status: 'pending' | 'executed' | 'rejected' | 'failed' | 'expired' | (string & {});
   auto_confirmed: boolean;
   result_summary?: string | null;
+  /** Execution payload — populated client-side from the confirm response
+   * (the audit listing only serializes `result_summary`). */
+  result?: Record<string, unknown> | null;
   error?: string | null;
   actor: string;
   created_at?: string | null;

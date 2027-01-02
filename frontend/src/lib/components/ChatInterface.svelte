@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount, onDestroy, tick } from 'svelte';
-  import { Send, Sparkles, Trash2, LoaderCircle, RotateCcw, Brain, Wrench, Check } from '$lib/icons';
+  import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
+  import { Send, Sparkles, Trash2, LoaderCircle, RotateCcw, Brain, Wrench, Check, Smartphone } from '$lib/icons';
           import { Marked } from 'marked';
   import DOMPurify from 'dompurify';
   import { authorizeUploadUrls } from '$lib/utils/markdown';
@@ -24,6 +26,11 @@
   import { t } from 'svelte-i18n';
   import ConfirmDialog from './ConfirmDialog.svelte';
   import AgentActionCard from './AgentActionCard.svelte';
+  import type { AiStatusView } from '$lib/utils/aiStatus';
+
+  /** AI reachability from the page-level status pill (#1460) — the mobile
+   * setup chip deep-links to Settings when the agent can't run (#2742). */
+  const { aiStatus }: { aiStatus?: AiStatusView } = $props();
 
   // Restore the persisted conversation from the backend (#1131).
   onMount(() => {
@@ -55,6 +62,25 @@
 
   const isEmpty = $derived($messages.length === 0);
   const activeSuggestions = $derived(isEmpty ? defaultSuggestions : $suggestions);
+
+  // Mobile-setup chip (#2742, epic #2733): seeds the guided pairing flow when
+  // the agent can run; otherwise deep-links to the manual Settings → Mobile
+  // app section — graceful degradation, never a dead end.
+  const mobileChipLabel = $derived($t('chat.suggestions.mobileSetup'));
+  const agentUsable = $derived(
+    $agentMode && aiStatus !== 'disabled' && aiStatus !== 'unavailable'
+  );
+
+  async function handleMobileSetup() {
+    if ($isLoading) return;
+    input = '';
+    if (!agentUsable) {
+      // eslint-disable-next-line svelte/no-navigation-without-resolve -- hash deep-link; resolve() cannot express fragments
+      void goto(`${resolve('/settings')}#mobile`);
+      return;
+    }
+    await sendMessage(mobileChipLabel);
+  }
 
   async function scrollToBottom() {
     await tick();
@@ -150,7 +176,14 @@
                       : r.status === 'error'
                         ? 'failed'
                         : r.status;
-                  return { ...a, status: resolved as typeof a.status, error: r.error ?? a.error };
+                  return {
+                    ...a,
+                    status: resolved as typeof a.status,
+                    error: r.error ?? a.error,
+                    // Keep the execution payload — the QR card renders when
+                    // it carries a joidy-pair:// pair_url (#2742).
+                    result: r.result ?? a.result,
+                  };
                 }),
               }
             : m
@@ -216,6 +249,13 @@
               {s}
             </button>
           {/each}
+          <button
+            class="suggestion-chip mobile-chip"
+            onclick={handleMobileSetup}
+            disabled={$isLoading}
+          >
+            <Smartphone size={14} /> {mobileChipLabel}
+          </button>
         </div>
       </div>
     {:else}
@@ -304,6 +344,9 @@
               {s}
             </button>
           {/each}
+          <button class="suggestion-chip small mobile-chip" onclick={handleMobileSetup}>
+            <Smartphone size={12} /> {mobileChipLabel}
+          </button>
         </div>
       {/if}
     {/if}
@@ -518,6 +561,11 @@
   .suggestion-chip.small {
     padding: var(--s2, 8px) var(--s3, 12px);
     font-size: 0.8rem;
+  }
+  .suggestion-chip.mobile-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s1, 4px);
   }
   .followup-suggestions {
     display: flex;

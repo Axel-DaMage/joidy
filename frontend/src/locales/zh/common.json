@@ -2051,7 +2051,8 @@
       "learn": "这周我该学什么？",
       "goal": "帮我定义一个新目标",
       "organize": "怎样更好地整理我的笔记？",
-      "progress": "给我一份进度总结"
+      "progress": "给我一份进度总结",
+      "mobileSetup": "设置移动应用"
     },
     "emptyHint": "询问你的笔记、目标和进度。Joidy 会用你的个人上下文来回答。",
     "contactError": "抱歉，联系助手时出错了。",

@@ -507,6 +507,35 @@ TOOL_REGISTRY: dict[str, ToolSpec] = {
                 "additionalProperties": False,
             },
         ),
+        # ── #2742: mobile device pairing (epic #2733) ──
+        ToolSpec(
+            name="mobile_pairing_status",
+            description=(
+                "Report device-pairing state for mobile-app onboarding: whether "
+                "pairing is available, the pending code and its expiry, the "
+                "effective base URL the app could reach (public_url or the "
+                "request-derived origin) and remote-access signals (share tunnel)."
+            ),
+            parameters={"type": "object", "properties": {}, "additionalProperties": False},
+        ),
+        ToolSpec(
+            name="mobile_create_pairing_code",
+            description=(
+                "Mint a single-use mobile pairing code (10-minute TTL) for the "
+                "companion app and return it with the joidy-pair://v1 pair_url "
+                "for QR rendering. Credential-adjacent — requires user confirmation."
+            ),
+            parameters={"type": "object", "properties": {}, "additionalProperties": False},
+        ),
+        ToolSpec(
+            name="system_connectivity_hints",
+            description=(
+                "Best-effort remote-access signals for connectivity guidance: "
+                "configured public_url, share-tunnel state and the effective base "
+                "URL. Read-only hints — never mutates settings."
+            ),
+            parameters={"type": "object", "properties": {}, "additionalProperties": False},
+        ),
     )
 }
 
@@ -595,7 +624,13 @@ def _api_tools_url(name: str) -> str:
     return f"{base.rstrip('/')}/internal/agent-tools/{safe_name}"
 
 
-async def execute_tool(name: str, arguments: dict[str, Any], user_id: int = 1) -> dict[str, Any]:
+async def execute_tool(
+    name: str,
+    arguments: dict[str, Any],
+    user_id: int = 1,
+    *,
+    client_origin: str | None = None,
+) -> dict[str, Any]:
     """Run a registered tool by POSTing its arguments to the api (#2549).
 
     This is the *only* data path agent tool calls take: no direct DB or vault
@@ -603,12 +638,22 @@ async def execute_tool(name: str, arguments: dict[str, Any], user_id: int = 1) -
     requesting user resolved by the api caller — the api re-scopes every
     query by it (#2591) and scopes pending actions and owner-aware
     executors by it (#2552).
+
+    ``client_origin`` is the browser origin the user-facing api caller
+    observed (#2742), forwarded out-of-band like ``user_id`` — tools that
+    build user-facing URLs (the joidy-pair:// QR payload) resolve the same
+    base the UI would.
     """
     client = _get_tool_client()
+    # Sent only when present — the field postdates the internal contract, so
+    # absent means "unknown origin" to api builds that predate #2742.
+    body: dict[str, Any] = {"arguments": arguments, "user_id": user_id}
+    if client_origin:
+        body["client_origin"] = client_origin
     try:
         response = await client.post(
             _api_tools_url(name),
-            json={"arguments": arguments, "user_id": user_id},
+            json=body,
             headers=_internal_headers(),
         )
     except httpx.HTTPError as exc:

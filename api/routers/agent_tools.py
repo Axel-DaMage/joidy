@@ -26,11 +26,12 @@ from __future__ import annotations
 import asyncio
 import logging
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 from config import settings
 from database import get_db
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from services import agent_tools
 from services.ai_status import ai_module_available
@@ -63,6 +64,25 @@ def _check_tool_names(names: list[str]) -> None:
     unknown = [n for n in names if n not in agent_tools.TOOL_SPECS]
     if unknown:
         raise HTTPException(status_code=422, detail=f"Unknown tools: {', '.join(sorted(unknown))}")
+
+
+def _request_origin(request: Request) -> str | None:
+    """Browser origin for user-facing URL building (#2742).
+
+    Browsers attach ``Origin`` to POSTs — for the split-port dev layout it is
+    exactly the ``window.location.origin`` the pairing QR contract uses as
+    its base fallback. ``Referer`` is the same-origin fallback. Returns a
+    normalized http(s) origin or ``None``.
+    """
+    origin = (request.headers.get("origin") or "").strip().rstrip("/")
+    if origin.startswith(("http://", "https://")):
+        return origin
+    referer = (request.headers.get("referer") or "").strip()
+    if referer.startswith(("http://", "https://")):
+        parsed = urlsplit(referer)
+        if parsed.netloc:
+            return f"{parsed.scheme}://{parsed.netloc}"
+    return None
 
 
 @router.get("", dependencies=[Depends(get_current_user)])
@@ -119,6 +139,7 @@ def get_actions(
 @router.post("/actions/confirm")
 def confirm_actions(
     payload: ConfirmActionsIn,
+    request: Request,
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user),
 ) -> dict[str, Any]:
@@ -128,7 +149,15 @@ def confirm_actions(
     agent staged in a turn ("create a goal AND schedule focus time" = one
     approval). Each result reports independently.
     """
-    return {"results": agent_tools.confirm_actions(db, payload.ids, actor=f"user:{user_id}", user_id=user_id)}
+    return {
+        "results": agent_tools.confirm_actions(
+            db,
+            payload.ids,
+            actor=f"user:{user_id}",
+            user_id=user_id,
+            request_origin=_request_origin(request),
+        )
+    }
 
 
 @router.post("/actions/{action_id}/reject")
@@ -149,6 +178,7 @@ def reject_action(
 @router.post("/chat")
 async def agent_chat(
     req: ChatRequest,
+    request: Request,
     user_id: int = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Any:
@@ -205,6 +235,9 @@ async def agent_chat(
                     # ignored by ai-service builds that predate the field.
                     "user_id": user_id,
                     "locale": user_locale,
+                    # The browser origin, forwarded to tool callbacks so the
+                    # pairing QR resolves the same base the UI would (#2742).
+                    "client_origin": _request_origin(request),
                 },
                 headers=internal_headers(),
             )

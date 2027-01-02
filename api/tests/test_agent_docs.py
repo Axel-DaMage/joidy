@@ -17,6 +17,7 @@ def test_docs_index_lists_bundle(client):
     assert "skills/obsidian-vault" in ids
     assert "skills/joidy-domain" in ids
     assert "skills/joidy-product" in ids
+    assert "skills/mobile-setup" in ids
     assert "docs/vault-format" in ids
     assert "adr/0001-sveltekit-for-frontend" in ids
     assert "AGENTS" in ids
@@ -27,7 +28,7 @@ def test_docs_index_kind_filter(client):
     resp = client.get("/agent/docs", params={"kind": "skill"})
     assert resp.status_code == 200
     body = resp.json()
-    assert body["count"] == 3
+    assert body["count"] == 4
     assert all(e["kind"] == "skill" for e in body["entries"])
 
 
@@ -35,7 +36,12 @@ def test_skills_index(client):
     resp = client.get("/agent/skills")
     assert resp.status_code == 200
     names = {e["id"] for e in resp.json()["entries"]}
-    assert names == {"skills/obsidian-vault", "skills/joidy-domain", "skills/joidy-product"}
+    assert names == {
+        "skills/obsidian-vault",
+        "skills/joidy-domain",
+        "skills/joidy-product",
+        "skills/mobile-setup",
+    }
 
 
 def test_fetch_doc_json(client):

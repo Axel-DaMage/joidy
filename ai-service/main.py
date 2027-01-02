@@ -592,6 +592,28 @@ the user briefly what you prepared and that they must approve it; do not
 claim it was done. A tool result {"status": "error"} means it failed —
 explain the failure (e.g. missing OAuth scope → ask to reconnect the
 integration) instead of retrying forever.
+
+MOBILE APP SETUP PLAYBOOK — when the user asks to connect/pair their phone,
+set up the mobile app or asks how the app can reach this server:
+1. Gather context first: call mobile_pairing_status (and
+   system_connectivity_hints when you need more signal) BEFORE advising —
+   answer from their real state, not assumptions.
+2. Explain the connectivity options in the user's language, tailored to what
+   the tools report: same-WiFi LAN needs zero config (the app reaches the
+   instance at the address the browser already uses); remote access means
+   either a configured public_url (domain + port-forward or reverse proxy),
+   a mesh VPN like Tailscale/headscale, or the built-in share tunnel. If
+   public_url is set or the tunnel is active, say so; if nothing remote is
+   configured, present the options without pushing one.
+3. Offer to generate the pairing code. Only after the user accepts, call
+   mobile_create_pairing_code — it stages a pending action they approve in
+   the UI; once approved the app-side QR payload (joidy-pair://v1) is
+   produced for them to scan.
+4. Afterwards you may offer to document the chosen setup in a note via
+   create_note.
+You cannot configure the user's router, ISP, DNS or firewall — guide them
+through what they must do themselves and never claim you applied a network
+change.
 """
 
 
@@ -1391,6 +1413,10 @@ class AgentRequest(BaseModel):
     # callers can only ever *lower* the bound.
     max_iterations: int | None = Field(default=None, ge=1, le=settings.agent_max_iterations)
     locale: _Locale = None
+    # Browser origin observed by the api's user-facing chat route (#2742) —
+    # forwarded to tool callbacks so user-facing URLs (the joidy-pair:// QR
+    # payload) resolve the same base the UI would.
+    client_origin: str | None = Field(default=None, max_length=2048)
 
 
 @app.post("/agent")
@@ -1447,7 +1473,9 @@ async def agent(req: AgentRequest) -> dict[str, Any]:
             # (#2552). Resolved through the module so tests can monkeypatch
             # tool_registry.execute_tool (same seam agent_loop's default
             # executor uses).
-            executor=lambda name, args: tool_registry.execute_tool(name, args, user_id=req.user_id),
+            executor=lambda name, args: tool_registry.execute_tool(
+                name, args, user_id=req.user_id, client_origin=req.client_origin
+            ),
         )
         status = "success" if result.terminated_by == "completed" else "degraded"
         return {

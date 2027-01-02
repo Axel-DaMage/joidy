@@ -2051,7 +2051,8 @@
       "learn": "What should I learn this week?",
       "goal": "Help me define a new goal",
       "organize": "How can I organize my notes better?",
-      "progress": "Give me a summary of my progress"
+      "progress": "Give me a summary of my progress",
+      "mobileSetup": "Set up mobile app"
     },
     "emptyHint": "Ask about your notes, goals and progress. Joidy uses your personal context to answer.",
     "contactError": "Sorry, something went wrong while contacting the assistant.",

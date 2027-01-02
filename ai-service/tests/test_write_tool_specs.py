@@ -35,6 +35,8 @@ WRITE_TOOLS = {
     "contacts_create",
     "contacts_update",
     "contacts_delete",
+    # #2742: credential-adjacent — confirmation-gated like every write tool.
+    "mobile_create_pairing_code",
 }
 
 NEW_READ_TOOLS = {
@@ -48,6 +50,9 @@ NEW_READ_TOOLS = {
     "gmail_search",
     "gcal_list_events",
     "contacts_list",
+    # #2742: mobile onboarding reads (epic #2733).
+    "mobile_pairing_status",
+    "system_connectivity_hints",
 }
 
 
@@ -115,6 +120,23 @@ class TestWriteDispatch(unittest.IsolatedAsyncioTestCase):
         with patch.object(tool_registry, "_tool_client", client):
             result = await tool_registry.execute_tool("gmail_send", {"to": "a@b.c", "body": "x"})
         self.assertEqual(result, payload)
+
+    async def test_client_origin_forwarded_when_present(self):
+        """#2742: the browser origin rides the callback body out-of-band so
+        the pairing tools can resolve the QR base the UI would use."""
+        client = self._client(_FakeResponse(200, {"result": {"pending": False}}))
+        with patch.object(tool_registry, "_tool_client", client):
+            await tool_registry.execute_tool("mobile_pairing_status", {}, client_origin="http://192.168.1.10:3000")
+        body = client.post.call_args.kwargs["json"]
+        self.assertEqual(body["client_origin"], "http://192.168.1.10:3000")
+
+    async def test_client_origin_omitted_when_absent(self):
+        """Backward compat: no origin → the field is absent from the wire body."""
+        client = self._client(_FakeResponse(200, {"result": {"pending": False}}))
+        with patch.object(tool_registry, "_tool_client", client):
+            await tool_registry.execute_tool("mobile_pairing_status", {})
+        body = client.post.call_args.kwargs["json"]
+        self.assertNotIn("client_origin", body)
 
 
 if __name__ == "__main__":
