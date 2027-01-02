@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -31,6 +30,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import com.joidy.app.data.LockStore
+import com.joidy.app.ui.components.JoidyButton
+import com.joidy.app.ui.theme.joidy
 import kotlinx.coroutines.launch
 
 private const val ALLOWED_AUTHENTICATORS =
@@ -97,7 +98,7 @@ fun LockScreen(controller: AppLockController, lockStore: LockStore) {
         if (canAuthenticate) prompt?.authenticate(promptInfo)
     }
 
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    Surface(Modifier.fillMaxSize(), color = joidy().bg) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -123,7 +124,7 @@ fun LockScreen(controller: AppLockController, lockStore: LockStore) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp, bottom = 24.dp),
                 )
-                Button(onClick = { prompt?.authenticate(promptInfo) }) {
+                JoidyButton(onClick = { prompt?.authenticate(promptInfo) }) {
                     Text("Unlock")
                 }
             } else {
@@ -135,7 +136,7 @@ fun LockScreen(controller: AppLockController, lockStore: LockStore) {
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(top = 8.dp, bottom = 24.dp),
                 )
-                Button(onClick = {
+                JoidyButton(onClick = {
                     runCatching {
                         context.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
                     }

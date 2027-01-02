@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.joidy.app.BuildConfig
+import com.joidy.app.ui.components.JoidyButton
 import com.joidy.app.data.KnownUpdate
 
 /**
@@ -105,7 +106,8 @@ fun UpdateDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            JoidyButton(
+                compact = true,
                 onClick = {
                     openDownload()
                     onClose(skipThis)

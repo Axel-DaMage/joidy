@@ -1,6 +1,5 @@
 package com.joidy.app.feature.today
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,7 +19,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -29,15 +27,12 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -47,6 +42,13 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.joidy.app.AppContainer
+import com.joidy.app.ui.components.JoidyButton
+import com.joidy.app.ui.components.JoidyButtonVariant
+import com.joidy.app.ui.components.JoidyCard
+import com.joidy.app.ui.components.JoidySectionHeader
+import com.joidy.app.ui.theme.JoidyTextStyles
+import com.joidy.app.ui.theme.joidy
+import com.joidy.app.ui.theme.JoidyAppear
 import com.joidy.app.net.GamificationStats
 import com.joidy.app.net.GoalDto
 import java.time.LocalDate
@@ -115,13 +117,31 @@ private fun Dashboard(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        var index = 0
+        fun nextIndex() = index++
         if (state.refreshFailed) {
-            item(key = "refresh-failed") { RefreshFailedBanner(onRefresh) }
+            item(key = "refresh-failed") {
+                JoidyAppear(index = nextIndex()) {
+                    RefreshFailedBanner(onRefresh)
+                }
+            }
         }
-        item(key = "today-card") { TodayCard(state) }
-        item(key = "focus-card") { FocusCard(state) }
+        item(key = "today-card") {
+            JoidyAppear(index = nextIndex()) {
+                TodayCard(state)
+            }
+        }
+        item(key = "focus-card") {
+            JoidyAppear(index = nextIndex()) {
+                FocusCard(state)
+            }
+        }
         if (isFreshAccount(state)) {
-            item(key = "welcome") { WelcomeCard() }
+            item(key = "welcome") {
+                JoidyAppear(index = nextIndex()) {
+                    WelcomeCard()
+                }
+            }
         }
     }
 }
@@ -152,11 +172,11 @@ private fun TodayCard(state: TodayViewModel.UiState) {
             GamificationRow(gami)
         }
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+        HorizontalDivider(color = joidy().borderLight)
 
         GoalsSection(state)
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+        HorizontalDivider(color = joidy().borderLight)
 
         StreaksSection(state)
     }
@@ -416,39 +436,21 @@ private fun formatMinutes(minutes: Double): String =
  *  `border: 1px solid var(--border); background: var(--surface)`. */
 @Composable
 private fun Panel(content: @Composable ColumnScope.() -> Unit) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            content = content,
-        )
+    JoidyCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            content()
+        }
     }
 }
 
 @Composable
 private fun SectionHeader(title: String, trailing: String?) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            title,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            // Section titles are TalkBack traversal landmarks (#2779).
-            modifier = Modifier.semantics { heading() },
-        )
+    JoidySectionHeader(title = title) {
         trailing?.let {
             Text(
                 it,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
+                style = JoidyTextStyles.Label,
+                color = joidy().accentText,
             )
         }
     }
@@ -465,11 +467,12 @@ private fun MutedText(text: String) {
 
 @Composable
 private fun RefreshFailedBanner(onRetry: () -> Unit) {
+    val tokens = joidy()
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
+        shape = MaterialTheme.shapes.small,
         color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+        border = androidx.compose.foundation.BorderStroke(1.dp, tokens.error.copy(alpha = 0.4f)),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -487,7 +490,7 @@ private fun RefreshFailedBanner(onRetry: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = onRetry) { Text("Retry") }
+            JoidyButton(onClick = onRetry, variant = JoidyButtonVariant.Ghost, compact = true) { Text("Retry") }
         }
     }
 }
@@ -506,7 +509,7 @@ private fun ErrorState(message: String?, onRetry: () -> Unit) {
         textAlign = TextAlign.Center,
         modifier = Modifier.padding(top = 12.dp),
     )
-    Button(onClick = onRetry, modifier = Modifier.padding(top = 16.dp)) {
+    JoidyButton(onClick = onRetry, modifier = Modifier.padding(top = 16.dp)) {
         Text("Retry")
     }
 }

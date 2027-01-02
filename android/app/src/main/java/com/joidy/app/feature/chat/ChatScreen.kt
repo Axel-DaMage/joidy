@@ -23,9 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,6 +42,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.joidy.app.data.ServerProfile
+import com.joidy.app.ui.components.JoidyChip
+import com.joidy.app.ui.components.JoidyTextField
+import com.joidy.app.ui.theme.JoidyRadius
+import com.joidy.app.ui.theme.joidy
 import com.joidy.app.net.ApiFactory
 
 /**
@@ -145,10 +147,7 @@ fun ChatScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 suggestions.forEach { hint ->
-                    SuggestionChip(
-                        onClick = { vm.send(hint) },
-                        label = { Text(hint) },
-                    )
+                    JoidyChip(label = hint, onClick = { vm.send(hint) })
                 }
             }
         }
@@ -160,7 +159,7 @@ fun ChatScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            OutlinedTextField(
+            JoidyTextField(
                 value = input,
                 onValueChange = { input = it },
                 placeholder = { Text("Message Joidy…") },
@@ -189,15 +188,16 @@ fun ChatScreen(
 @Composable
 private fun ChatBubble(msg: ChatViewModel.UiMessage) {
     val isUser = msg.role == "user"
+    val tokens = joidy()
     val containerColor = when {
         msg.isError -> MaterialTheme.colorScheme.errorContainer
-        isUser -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.surfaceVariant
+        isUser -> tokens.accent
+        else -> tokens.hover
     }
     val contentColor = when {
         msg.isError -> MaterialTheme.colorScheme.onErrorContainer
-        isUser -> MaterialTheme.colorScheme.onPrimary
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
+        isUser -> tokens.accentContrastText
+        else -> tokens.textSecondary
     }
     Box(
         modifier = Modifier.fillMaxWidth(),
@@ -206,10 +206,10 @@ private fun ChatBubble(msg: ChatViewModel.UiMessage) {
         Surface(
             color = containerColor,
             shape = RoundedCornerShape(
-                topStart = 16.dp,
-                topEnd = 16.dp,
-                bottomStart = if (isUser) 16.dp else 4.dp,
-                bottomEnd = if (isUser) 4.dp else 16.dp,
+                topStart = JoidyRadius.Xl,
+                topEnd = JoidyRadius.Xl,
+                bottomStart = if (isUser) JoidyRadius.Xl else JoidyRadius.R,
+                bottomEnd = if (isUser) JoidyRadius.R else JoidyRadius.Xl,
             ),
             modifier = Modifier.widthIn(max = 320.dp),
         ) {

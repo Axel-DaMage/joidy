@@ -4,10 +4,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -15,6 +12,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.joidy.app.ui.components.JoidyButton
+import com.joidy.app.ui.components.JoidyButtonVariant
 
 /**
  * Floating timer affordance over every tab (#2738) — the feature's UI
@@ -32,17 +31,20 @@ fun BoxScope.TimerOverlay(
     val status by controller.status.collectAsStateWithLifecycle()
     val alignment = Alignment.BottomEnd
     when (val s = status) {
-        TimerStatus.Idle -> SmallFloatingActionButton(
+        TimerStatus.Idle -> JoidyButton(
+            variant = JoidyButtonVariant.Outline,
+            compact = true,
             onClick = onOpenTimer,
             modifier = Modifier
                 .align(alignment)
                 .padding(16.dp),
-            containerColor = MaterialTheme.colorScheme.surfaceVariant,
         ) {
             Icon(Icons.Filled.PlayArrow, contentDescription = "Timer")
         }
 
-        is TimerStatus.Running -> FilledTonalButton(
+        is TimerStatus.Running -> JoidyButton(
+            variant = JoidyButtonVariant.Outline,
+            compact = true,
             onClick = onOpenTimer,
             modifier = Modifier
                 .align(alignment)
@@ -51,7 +53,9 @@ fun BoxScope.TimerOverlay(
             Text("${s.timer.label} ${TimerNotifications.formatRemaining(s.remainingMs)}")
         }
 
-        is TimerStatus.Done -> FilledTonalButton(
+        is TimerStatus.Done -> JoidyButton(
+            variant = JoidyButtonVariant.Primary,
+            compact = true,
             onClick = onOpenTimer,
             modifier = Modifier
                 .align(alignment)

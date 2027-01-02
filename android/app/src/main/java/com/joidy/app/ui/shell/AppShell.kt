@@ -24,6 +24,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -65,6 +66,8 @@ import com.joidy.app.feature.timers.TimerService
 import com.joidy.app.feature.today.TodayScreen
 import com.joidy.app.feature.update.UpdateDialog
 import com.joidy.app.net.WsClient
+import com.joidy.app.ui.theme.JoidyTextStyles
+import com.joidy.app.ui.theme.joidy
 import kotlinx.coroutines.launch
 
 private data class Tab(
@@ -143,16 +146,19 @@ fun AppShell(
         }
     }
 
+    val tokens = joidy()
+
     Scaffold(
+        containerColor = tokens.bg,
         topBar = {
             TopAppBar(
                 title = {
                     Column {
-                        Text("Joidy")
+                        Text("Joidy", style = MaterialTheme.typography.titleMedium)
                         Text(
                             profile.name,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = JoidyTextStyles.Caption,
+                            color = tokens.textMuted,
                         )
                     }
                 },
@@ -209,12 +215,14 @@ fun AppShell(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
+                    containerColor = tokens.bg,
+                    titleContentColor = tokens.textPrimary,
+                    actionIconContentColor = tokens.textSecondary,
                 ),
             )
         },
         bottomBar = {
-            NavigationBar {
+            NavigationBar(containerColor = tokens.surface) {
                 val backStackEntry by navController.currentBackStackEntryAsState()
                 val currentRoute = backStackEntry?.destination?.route
                 TABS.forEach { tab ->
@@ -239,6 +247,14 @@ fun AppShell(
                             }
                         },
                         label = { Text(tab.label) },
+                        colors = NavigationBarItemDefaults.colors(
+                            // .nav-item.active twin — the xp-tint pill.
+                            indicatorColor = tokens.accentTint,
+                            selectedIconColor = tokens.accentText,
+                            selectedTextColor = tokens.accentText,
+                            unselectedIconColor = tokens.textMuted,
+                            unselectedTextColor = tokens.textMuted,
+                        ),
                     )
                 }
             }

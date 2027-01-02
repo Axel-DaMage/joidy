@@ -11,11 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,6 +29,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.joidy.app.onboarding.OnboardingViewModel.UiState
+import com.joidy.app.ui.components.JoidyButton
+import com.joidy.app.ui.components.JoidyButtonVariant
+import com.joidy.app.ui.components.JoidyCard
+import com.joidy.app.ui.components.JoidySectionHeader
+import com.joidy.app.ui.components.JoidyTextField
 import com.joidy.app.ui.components.BrandedLoadingInline
 
 /**
@@ -109,7 +110,8 @@ fun OnboardingScreen(
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedButton(
+                JoidyButton(
+                    variant = JoidyButtonVariant.Outline,
                     onClick = { manualMode = true },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -121,14 +123,16 @@ fun OnboardingScreen(
 
             if (profiles.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
-                Text("Saved servers", style = MaterialTheme.typography.titleSmall)
+                JoidySectionHeader(title = "Saved servers")
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(profiles, key = { it.id }) { profile ->
-                        Card(onClick = { viewModel.selectProfile(profile) }) {
+                        JoidyCard(
+                            compact = true,
+                            onClick = { viewModel.selectProfile(profile) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(12.dp),
+                                modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -164,7 +168,7 @@ fun OnboardingScreen(
                 )
             },
             confirmButton = {
-                Button(onClick = { viewModel.confirmCleartext(confirm.pending) }) {
+                JoidyButton(onClick = { viewModel.confirmCleartext(confirm.pending) }) {
                     Text("Continue over HTTP")
                 }
             },
@@ -180,7 +184,7 @@ private fun ManualEntry(viewModel: OnboardingViewModel, busy: Boolean) {
     var url by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
 
-    OutlinedTextField(
+    JoidyTextField(
         value = url,
         onValueChange = { url = it },
         label = { Text("Server URL") },
@@ -189,7 +193,7 @@ private fun ManualEntry(viewModel: OnboardingViewModel, busy: Boolean) {
         modifier = Modifier.fillMaxWidth(),
         enabled = !busy,
     )
-    OutlinedTextField(
+    JoidyTextField(
         value = name,
         onValueChange = { name = it },
         label = { Text("Name (optional)") },
@@ -198,7 +202,7 @@ private fun ManualEntry(viewModel: OnboardingViewModel, busy: Boolean) {
         modifier = Modifier.fillMaxWidth(),
         enabled = !busy,
     )
-    Button(
+    JoidyButton(
         onClick = { viewModel.submitManualUrl(url, name) },
         enabled = !busy && url.isNotBlank(),
         modifier = Modifier.fillMaxWidth(),

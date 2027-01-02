@@ -69,7 +69,7 @@ fun ThemeSettingsDialog(store: ThemeStore, onDismiss: () -> Unit) {
                         Text("Dynamic color")
                         Text(
                             if (dynamicSupported) {
-                                "Material You wallpaper colors"
+                                "Accent follows wallpaper (Material You)"
                             } else {
                                 "Requires Android 12+"
                             },
