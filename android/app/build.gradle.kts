@@ -152,6 +152,11 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
+    // Home-screen widgets (#2796): Glance renders the RemoteViews; no
+    // WorkManager — refresh is event-driven (WS + app foreground) plus the
+    // widget's own refresh action and the 30-min updatePeriodMillis floor.
+    implementation("androidx.glance:glance-appwidget:1.2.0")
+
     // Biometric app lock (#2778) — BiometricPrompt with BIOMETRIC_STRONG +
     // DEVICE_CREDENTIAL fallback. The prompt API requires a FragmentActivity
     // host, so fragment is pinned explicitly rather than relying on the

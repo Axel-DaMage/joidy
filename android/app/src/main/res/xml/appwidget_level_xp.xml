@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Level/XP widget (#2796) — 4x2 target cell, freely resizable.
+     updatePeriodMillis 1800000 (30 min) is the platform minimum: the real
+     refresh path is event-driven via WidgetSync (WS events + app
+     foreground) plus the widget's refresh chip. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="250dp"
+    android:minHeight="110dp"
+    android:targetCellWidth="4"
+    android:targetCellHeight="2"
+    android:resizeMode="horizontal|vertical"
+    android:updatePeriodMillis="1800000"
+    android:previewLayout="@layout/widget_preview_level_xp"
+    android:description="@string/widget_level_xp_desc"
+    android:widgetCategory="home_screen" />
