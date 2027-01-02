@@ -280,6 +280,22 @@ class ConceptRepository(BaseRepository[Concept]):
     def get_by_path_and_slug(self, path_id: int, slug: str) -> Concept | None:
         return self._db.query(Concept).filter(Concept.path_id == path_id, Concept.slug == slug).first()
 
+    def remove_edge(self, concept_id: int, prerequisite_id: int) -> bool:
+        """Delete one ``(concept_id, prerequisite_id)`` prerequisite row.
+
+        Returns True when a row was actually removed — the service maps False
+        to a 404 (the edge never existed).
+        """
+        deleted = (
+            self._db.query(concept_prerequisites)
+            .filter(
+                concept_prerequisites.c.concept_id == concept_id,
+                concept_prerequisites.c.prerequisite_id == prerequisite_id,
+            )
+            .delete(synchronize_session=False)
+        )
+        return deleted > 0
+
 
 class ConceptProgressRepository(BaseRepository[ConceptProgress]):
     def __init__(self, db: Session) -> None:

@@ -400,6 +400,44 @@ def test_requires_cross_path_rejected(client: TestClient, db_session):
     assert client.post(f"/learn/concepts/{x.id}/requires", json={"prerequisite_id": 999999}).status_code == 404
 
 
+def test_requires_rm_drops_edge_and_unlocks(client: TestClient, db_session):
+    path = _path(db_session, user_id=USER, is_system=False)
+    a = _concept(db_session, path, "a", is_system=False, user_id=USER)
+    b = _concept(db_session, path, "b", requires=[a], is_system=False, user_id=USER)
+    _progress(db_session, b, "locked")
+
+    resp = client.delete(f"/learn/concepts/{b.id}/requires/{a.id}")
+    assert resp.status_code == 204
+    assert db_session.query(concept_prerequisites).count() == 0
+    # Removing B's lone prerequisite unlocks it — same refresh the add path runs.
+    detail = client.get(f"/learn/paths/{path.slug}").json()
+    by_slug = {c["slug"]: c for c in detail["concepts"]}
+    assert by_slug["b"]["state"] == "available"
+    assert by_slug["b"]["prerequisite_ids"] == []
+    # Re-removing the same edge is a 404 — edge removal is not idempotent.
+    assert client.delete(f"/learn/concepts/{b.id}/requires/{a.id}").status_code == 404
+
+
+def test_requires_rm_missing_edge_404(client: TestClient, db_session):
+    path = _path(db_session, user_id=USER, is_system=False)
+    a = _concept(db_session, path, "a", is_system=False, user_id=USER)
+    b = _concept(db_session, path, "b", is_system=False, user_id=USER)
+
+    assert client.delete(f"/learn/concepts/{b.id}/requires/{a.id}").status_code == 404
+    assert client.delete("/learn/concepts/999999/requires/1").status_code == 404
+    assert client.delete(f"/learn/concepts/{b.id}/requires/999999").status_code == 404
+
+
+def test_requires_rm_system_catalog_and_foreign(client: TestClient, db_session):
+    _path_, a, b, _c = _chain(db_session)  # system catalog — read-only
+    assert client.delete(f"/learn/concepts/{b.id}/requires/{a.id}").status_code == 403
+
+    foreign = _path(db_session, user_id=7, is_system=False)
+    fa = _concept(db_session, foreign, "fa", is_system=False, user_id=7)
+    fb = _concept(db_session, foreign, "fb", requires=[fa], is_system=False, user_id=7)
+    assert client.delete(f"/learn/concepts/{fb.id}/requires/{fa.id}").status_code == 404
+
+
 def test_system_catalog_is_read_only(client: TestClient, db_session):
     path, a, _b, _c = _chain(db_session)  # system path, user_id=None
 

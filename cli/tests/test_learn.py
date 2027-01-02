@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import re
+import tomllib
 
 import httpx
 import pytest
@@ -45,11 +47,14 @@ CONCEPTS_JS = [
         "id": 1,
         "slug": "variables",
         "title": "Variables",
+        "summary": "let/const declarations and primitive types.",
+        "sort_order": 0,
         "state": "mastered",
         "progress_pct": 100,
         "done_items": [0, 1],
         "total_items": 2,
         "study_items": ["Declare with let", "Prefer const"],
+        "prerequisite_ids": [],
         "is_custom": False,
         "note_path": "learn/javascript/variables.md",
         "mastered_at": "2026-01-01T00:00:00",
@@ -59,11 +64,14 @@ CONCEPTS_JS = [
         "id": 2,
         "slug": "functions",
         "title": "Functions",
+        "summary": None,
+        "sort_order": 1,
         "state": "available",
         "progress_pct": 0,
         "done_items": [],
         "total_items": 2,
         "study_items": ["Write a function", "Understand closures"],
+        "prerequisite_ids": [1],
         "is_custom": False,
         "note_path": None,
         "mastered_at": None,
@@ -73,11 +81,14 @@ CONCEPTS_JS = [
         "id": 3,
         "slug": "closures",
         "title": "Closures",
+        "summary": "Lexical scope capture.",
+        "sort_order": 2,
         "state": "locked",
         "progress_pct": 0,
         "done_items": [],
         "total_items": 0,
         "study_items": [],
+        "prerequisite_ids": [2],
         "is_custom": False,
         "note_path": None,
         "mastered_at": None,
@@ -91,11 +102,14 @@ CONCEPTS_CUSTOM = [
         "id": 10,
         "slug": "functions",
         "title": "Functions (custom)",
+        "summary": "Custom summary.",
+        "sort_order": 0,
         "state": "available",
         "progress_pct": 0,
         "done_items": [],
         "total_items": 0,
         "study_items": [],
+        "prerequisite_ids": [],
         "is_custom": True,
         "note_path": None,
         "mastered_at": None,
@@ -105,7 +119,10 @@ CONCEPTS_CUSTOM = [
 
 GRAPH_JS = {
     "path": {**PATHS[0]},
-    "nodes": [{k: v for k, v in c.items() if k != "study_items"} for c in CONCEPTS_JS],
+    # Graph nodes carry the compact node payload — no checklist/sort/edge detail.
+    "nodes": [
+        {k: v for k, v in c.items() if k not in ("study_items", "sort_order", "prerequisite_ids")} for c in CONCEPTS_JS
+    ],
     "edges": [{"source": 2, "target": 1}, {"source": 3, "target": 2}],
 }
 
@@ -126,6 +143,11 @@ FRONTIER = [
 ]
 
 
+# Ids assigned to concepts created via POST /learn/paths/{id}/concepts —
+# reset per test by the learn_api fixture so expectations stay deterministic.
+_STATE = {"next_concept_id": 100}
+
+
 def _handler(req: httpx.Request) -> httpx.Response:
     path, method = req.url.path, req.method
     if path == "/learn/paths" and method == "GET":
@@ -142,18 +164,23 @@ def _handler(req: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=GLOBAL_GRAPH)
     if path == "/learn/next" and method == "GET":
         return httpx.Response(200, json=FRONTIER)
-    if path == "/learn/paths/9" and method == "PATCH":
-        return httpx.Response(200, json={**PATHS[1], **json.loads(req.content)})
-    if path == "/learn/paths/9" and method == "DELETE":
+    if re.fullmatch(r"/learn/paths/\d+", path) and method == "PATCH":
+        base = PATHS[1] if path == "/learn/paths/9" else {"id": int(path.rsplit("/", 1)[1])}
+        return httpx.Response(200, json={**base, **json.loads(req.content)})
+    if re.fullmatch(r"/learn/paths/\d+", path) and method == "DELETE":
         return httpx.Response(204)
-    if path == "/learn/paths/9/concepts" and method == "POST":
-        return httpx.Response(201, json={"id": 12, **json.loads(req.content)})
-    if path == "/learn/concepts/10" and method == "PATCH":
-        return httpx.Response(200, json={**CONCEPTS_CUSTOM[0], **json.loads(req.content)})
+    if re.fullmatch(r"/learn/paths/\d+/concepts", path) and method == "POST":
+        _STATE["next_concept_id"] += 1
+        return httpx.Response(201, json={"id": _STATE["next_concept_id"], **json.loads(req.content)})
+    if re.fullmatch(r"/learn/concepts/\d+", path) and method == "PATCH":
+        base = CONCEPTS_CUSTOM[0] if path == "/learn/concepts/10" else {"id": int(path.rsplit("/", 1)[1])}
+        return httpx.Response(200, json={**base, **json.loads(req.content)})
     if path == "/learn/concepts/10" and method == "DELETE":
         return httpx.Response(204)
-    if path == "/learn/concepts/3/requires" and method == "POST":
-        return httpx.Response(200, json={"id": 3, "prerequisite_ids": [1]})
+    if re.fullmatch(r"/learn/concepts/\d+/requires", path) and method == "POST":
+        return httpx.Response(200, json={"prerequisite_ids": [json.loads(req.content)["prerequisite_id"]]})
+    if re.fullmatch(r"/learn/concepts/\d+/requires/\d+", path) and method == "DELETE":
+        return httpx.Response(204)
     if path == "/learn/concepts/2/open" and method == "POST":
         return httpx.Response(200, json={**CONCEPTS_JS[1], "note_path": "learn/javascript/functions.md"})
     if path == "/learn/concepts/2/items" and method == "PUT":
@@ -172,6 +199,7 @@ def _handler(req: httpx.Request) -> httpx.Response:
 @pytest.fixture
 def learn_api(api):
     api.respond["fn"] = _handler
+    _STATE["next_concept_id"] = 100
     return api
 
 
@@ -343,6 +371,245 @@ def test_learn_requires_add(invoke, learn_api):
     assert last_body(learn_api) == {"prerequisite_id": 1}
 
 
+CURRICULUM_TOML = """\
+slug = "fresh-path"
+title = "Fresh Path"
+domain = "testing"
+sort_order = 7
+
+[[concepts]]
+slug = "base"
+title = "Base"
+study_items = ["Read the intro"]
+
+[[concepts]]
+slug = "next-step"
+title = "Next"
+summary = "Builds on base."
+study_items = ["Do the exercise"]
+requires = ["base"]
+"""
+
+
+def _write(tmp_path, text: str, name: str = "curriculum.toml"):
+    target = tmp_path / name
+    target.write_text(text, encoding="utf-8")
+    return target
+
+
+def test_learn_export_toml_round_trip(invoke, learn_api):
+    # --raw keeps the TOML on stdout even in the piped (json) resolved mode.
+    result = invoke("learn", "paths", "export", "javascript", "--raw")
+    assert result.exit_code == 0, combined(result)
+    doc = tomllib.loads(result.output)
+    assert doc["slug"] == "javascript"
+    assert doc["title"] == "JavaScript"
+    assert doc["domain"] == "programming"
+    assert doc["icon"] == "code"
+    assert doc["sort_order"] == 0
+    by_slug = {c["slug"]: c for c in doc["concepts"]}
+    assert list(by_slug) == ["variables", "functions", "closures"]
+    assert by_slug["variables"]["requires"] == []
+    assert by_slug["variables"]["summary"] == "let/const declarations and primitive types."
+    assert by_slug["functions"]["requires"] == ["variables"]
+    assert by_slug["functions"]["study_items"] == ["Write a function", "Understand closures"]
+    assert by_slug["closures"]["requires"] == ["functions"]
+    assert "summary" not in by_slug["functions"]  # null fields are omitted
+
+
+def test_learn_export_json_envelope_and_out(invoke, learn_api, tmp_path):
+    data = output_json(invoke("learn", "paths", "export", "javascript"))
+    assert data["slug"] == "javascript"
+    assert data["concepts"] == 3
+    assert tomllib.loads(data["toml"])["concepts"][0]["slug"] == "variables"
+
+    target = tmp_path / "js.toml"
+    result = invoke("learn", "paths", "export", "javascript", "--out", str(target))
+    assert result.exit_code == 0, combined(result)
+    assert output_json(result)["path"] == str(target)
+    assert tomllib.loads(target.read_text())["slug"] == "javascript"
+    # Refusing to clobber an existing file without --yes.
+    assert invoke("learn", "paths", "export", "javascript", "--out", str(target)).exit_code == 2
+
+
+def test_learn_export_unknown_path(invoke, learn_api):
+    assert invoke("learn", "paths", "export", "nope").exit_code == 4
+
+
+def test_learn_create_from_file_orchestration_order(invoke, learn_api, tmp_path):
+    target = _write(tmp_path, CURRICULUM_TOML)
+    result = invoke("learn", "paths", "create", "--file", str(target))
+    assert result.exit_code == 0, combined(result)
+    summary = output_json(result)
+    assert summary["path_action"] == "create"
+    assert summary["concepts_created"] == 2
+    assert summary["edges_added"] == 1
+    mutating = [(r.method, r.url.path) for r in learn_api.records if r.method != "GET"]
+    assert mutating == [
+        ("POST", "/learn/paths"),
+        ("PATCH", "/learn/paths/11"),  # sort_order from the file
+        ("POST", "/learn/paths/11/concepts"),
+        ("POST", "/learn/paths/11/concepts"),
+        ("POST", "/learn/concepts/102/requires"),
+    ]
+    assert last_body(learn_api) == {"prerequisite_id": 101}
+
+
+def test_learn_create_from_file_converges_on_existing(invoke, learn_api, tmp_path):
+    # custom-path already exists with concept 'functions' (id 10, no edges).
+    target = _write(
+        tmp_path,
+        """\
+slug = "custom-path"
+title = "Custom Path"
+
+[[concepts]]
+slug = "functions"
+title = "Functions (custom)"
+
+[[concepts]]
+slug = "closures"
+title = "Closures"
+requires = ["functions"]
+""",
+    )
+    result = invoke("learn", "paths", "create", "--file", str(target))
+    assert result.exit_code == 0, combined(result)
+    summary = output_json(result)
+    assert summary["path_action"] == "reuse"
+    assert summary["concepts_created"] == 1
+    assert summary["concepts_skipped"] == 1  # 'functions' already exists
+    assert summary["edges_added"] == 1
+    mutating = [(r.method, r.url.path) for r in learn_api.records if r.method != "GET"]
+    assert mutating == [
+        ("POST", "/learn/paths/9/concepts"),
+        ("POST", "/learn/concepts/101/requires"),
+    ]
+    assert last_body(learn_api) == {"prerequisite_id": 10}
+
+
+def test_learn_create_from_file_update_flag(invoke, learn_api, tmp_path):
+    target = _write(
+        tmp_path,
+        """\
+slug = "custom-path"
+title = "Custom Path"
+
+[[concepts]]
+slug = "functions"
+title = "Functions (rewritten)"
+""",
+    )
+    # Without --update the existing concept is only skipped (no PATCH).
+    result = invoke("learn", "paths", "create", "--file", str(target))
+    assert output_json(result)["concepts_skipped"] == 1
+    assert not [r for r in learn_api.records if r.method == "PATCH"]
+
+    result = invoke("learn", "paths", "create", "--file", str(target), "--update")
+    assert result.exit_code == 0, combined(result)
+    assert output_json(result)["concepts_updated"] == 1
+    patch = learn_api.records[-1]
+    assert patch.method == "PATCH" and patch.url.path == "/learn/concepts/10"
+    assert last_body(learn_api)["title"] == "Functions (rewritten)"
+
+
+def test_learn_create_from_file_dry_run(invoke, learn_api, tmp_path):
+    target = _write(tmp_path, CURRICULUM_TOML)
+    result = invoke("learn", "paths", "create", "--file", str(target), "--dry-run")
+    assert result.exit_code == 0, combined(result)
+    plan = output_json(result)
+    assert plan["dry_run"] is True
+    assert plan["path_action"] == "create"
+    assert plan["concepts_create"] == ["base", "next-step"]
+    assert plan["edges_add"] == 1
+    assert plan["edges_skip"] == 0
+    assert all(r.method == "GET" for r in learn_api.records)
+
+
+def test_learn_create_from_file_validation_errors(invoke, learn_api, tmp_path):
+    bad = _write(tmp_path, "slug = [", name="bad.toml")
+    result = invoke("learn", "paths", "create", "--file", str(bad))
+    assert result.exit_code == 2
+    assert "malformed TOML" in combined(result)
+
+    dup = _write(
+        tmp_path,
+        'slug = "p"\ntitle = "P"\n\n[[concepts]]\nslug = "a"\ntitle = "A"\n\n[[concepts]]\nslug = "a"\ntitle = "A2"\n',
+        name="dup.toml",
+    )
+    result = invoke("learn", "paths", "create", "--file", str(dup))
+    assert result.exit_code == 2
+    assert "duplicate slug" in combined(result)
+
+    dangling = _write(
+        tmp_path,
+        'slug = "p"\ntitle = "P"\n\n[[concepts]]\nslug = "a"\ntitle = "A"\nrequires = ["missing"]\n',
+        name="dangling.toml",
+    )
+    result = invoke("learn", "paths", "create", "--file", str(dangling))
+    assert result.exit_code == 2
+    assert "dangling requires" in combined(result)
+
+    cyclic = _write(
+        tmp_path,
+        'slug = "p"\ntitle = "P"\n\n[[concepts]]\nslug = "a"\ntitle = "A"\nrequires = ["b"]\n\n'
+        '[[concepts]]\nslug = "b"\ntitle = "B"\nrequires = ["a"]\n',
+        name="cyclic.toml",
+    )
+    result = invoke("learn", "paths", "create", "--file", str(cyclic))
+    assert result.exit_code == 2
+    assert "cyclic" in combined(result)
+
+    # Validation happens before any API mutation.
+    assert all(r.method == "GET" for r in learn_api.records)
+
+
+def test_learn_create_from_file_flag_conflicts(invoke, learn_api, tmp_path):
+    target = _write(tmp_path, CURRICULUM_TOML)
+    assert invoke("learn", "paths", "create", "--file", str(target), "--title", "x").exit_code == 2
+    assert invoke("learn", "paths", "create", "--dry-run").exit_code == 2
+
+    # A file slug held by the system catalog is refused (no mutations).
+    system = _write(tmp_path, 'slug = "javascript"\ntitle = "JS copy"\n', name="system.toml")
+    result = invoke("learn", "paths", "create", "--file", str(system))
+    assert result.exit_code == 1
+    assert "system catalog" in combined(result)
+    assert all(r.method == "GET" for r in learn_api.records)
+
+
+def test_learn_concepts_add_requires_inline(invoke, learn_api):
+    result = invoke("learn", "concepts", "add", "custom-path", "--title", "Chains", "--requires", "functions")
+    assert result.exit_code == 0, combined(result)
+    created = output_json(result)
+    assert created["requires_added"] == 1
+    posts = [(r.method, r.url.path) for r in learn_api.records if r.method == "POST"]
+    assert posts[-2] == ("POST", "/learn/paths/9/concepts")
+    assert posts[-1] == ("POST", "/learn/concepts/101/requires")
+    assert last_body(learn_api) == {"prerequisite_id": 10}
+
+    # Comma-separated and repeatable forms both flatten.
+    learn_api.records.clear()
+    result = invoke(
+        "learn", "concepts", "add", "custom-path", "--title", "More", "--requires", "functions,10", "--requires", "10"
+    )
+    assert result.exit_code == 0, combined(result)
+    assert output_json(result)["requires_added"] == 3
+
+
+def test_learn_concepts_add_requires_unknown_ref(invoke, learn_api):
+    result = invoke("learn", "concepts", "add", "custom-path", "--title", "X", "--requires", "nope")
+    assert result.exit_code == 4
+
+
+def test_learn_requires_rm(invoke, learn_api):
+    assert invoke("learn", "requires", "rm", "closures", "variables", "--path", "javascript").exit_code == 2
+    result = invoke("learn", "requires", "rm", "closures", "variables", "--path", "javascript", "--yes")
+    assert result.exit_code == 0, combined(result)
+    assert output_json(result) == {"status": "deleted", "concept_id": 3, "prerequisite_id": 1}
+    delete = learn_api.records[-1]
+    assert delete.method == "DELETE" and delete.url.path == "/learn/concepts/3/requires/1"
+
+
 def test_learn_in_commands_manifest(invoke):
     data = output_json(invoke("--commands-json"))
     commands = {c["command"] for c in data["commands"]}
@@ -351,6 +618,7 @@ def test_learn_in_commands_manifest(invoke):
         "learn paths create",
         "learn paths edit",
         "learn paths rm",
+        "learn paths export",
         "learn show",
         "learn tree",
         "learn graph",
@@ -365,5 +633,6 @@ def test_learn_in_commands_manifest(invoke):
         "learn concepts edit",
         "learn concepts rm",
         "learn requires add",
+        "learn requires rm",
     ):
         assert expected in commands, f"missing {expected} from --commands-json"

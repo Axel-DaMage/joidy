@@ -1051,6 +1051,20 @@ def add_requirement(db: Session, user_id: int, concept_id: int, prerequisite_id:
     return _concept_with_context(db, user_id, concept)
 
 
+def remove_requirement(db: Session, user_id: int, concept_id: int, prerequisite_id: int) -> None:
+    """DELETE …/requires/{prerequisite_id} — drop one edge in an owned path.
+
+    Removing a prerequisite can unlock the dependent (and transitively its
+    dependents), so availability refreshes exactly like edge additions and
+    concept deletes. A missing edge is a 404 — re-removing is not idempotent.
+    """
+    concept = _get_owned_concept(db, user_id, concept_id)
+    if not ConceptRepository(db).remove_edge(concept_id, prerequisite_id):
+        raise ResourceNotFoundError("Prerequisite edge not found")
+    refresh_availability(db, user_id, concept.path_id)
+    db.commit()
+
+
 __all__ = [
     "CONCEPT_MASTERED_EVENT_TYPES",
     "CONCEPT_STUDY_SESSION_EVENT",
@@ -1076,6 +1090,7 @@ __all__ = [
     "open_concept",
     "path_completed_dedup_key",
     "refresh_availability",
+    "remove_requirement",
     "reset_concept",
     "set_done_items",
     "update_concept",
