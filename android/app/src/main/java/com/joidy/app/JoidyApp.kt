@@ -3,6 +3,7 @@ package com.joidy.app
 import android.app.Application
 import android.content.Context
 import com.joidy.app.data.ProfileStore
+import com.joidy.app.data.ThemeStore
 import com.joidy.app.data.TokenStore
 import com.joidy.app.feature.capture.CaptureShortcuts
 import com.joidy.app.feature.timers.TimerController
@@ -29,6 +30,7 @@ class JoidyApp : Application() {
 class AppContainer(context: Context) {
     val appContext: Context = context.applicationContext
     val profileStore = ProfileStore(appContext)
+    val themeStore = ThemeStore(appContext)
     val tokenStore = TokenStore(appContext)
     val sessionManager = SessionManager(profileStore, tokenStore)
     val apiFactory = ApiFactory(profileStore, tokenStore, sessionManager)

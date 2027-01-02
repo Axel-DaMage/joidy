@@ -1,11 +1,16 @@
 package com.joidy.app.ui.theme
 
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import com.joidy.app.data.ThemeMode
 
 // Joidy accent — the XP gold from the web app (--xp / --accent-gradient: #c8a96e).
 private val JoidyGold = Color(0xFFC8A96E)
@@ -37,10 +42,32 @@ private val LightColors = lightColorScheme(
     outline = Color(0xFFD6D0C2),
 )
 
+/**
+ * #2775 — System/Light/Dark selection + Material You dynamic color on API 31+.
+ * LocalContext resolves to the Activity here (MainActivity.setContent root),
+ * which is what dynamic*ColorScheme requires; the Joidy gold schemes remain
+ * the fallback when dynamic color is off or unavailable.
+ */
 @Composable
-fun JoidyTheme(content: @Composable () -> Unit) {
+fun JoidyTheme(
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    dynamicColor: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    val darkTheme = when (themeMode) {
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
+    val context = LocalContext.current
+    val colorScheme = when {
+        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        darkTheme -> DarkColors
+        else -> LightColors
+    }
     MaterialTheme(
-        colorScheme = if (isSystemInDarkTheme()) DarkColors else LightColors,
+        colorScheme = colorScheme,
         content = content,
     )
 }
